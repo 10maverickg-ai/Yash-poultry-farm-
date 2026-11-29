@@ -9,6 +9,16 @@ export interface Change {
 export const CHANGES: Change[] = [
   {
     date: "2026-11-28",
+    title: "The app's alerts on WhatsApp (ready, switched off until you set it up)",
+    points: [
+      "New screen Settings → WhatsApp alerts. Add Papa (and, if you like, yourself) with the WhatsApp number and +91, and choose English, Hindi or Both. Only the last 4 digits of a number are ever shown.",
+      "Twice a day, at 8:30 in the morning and 8:30 in the evening, each person gets ONE WhatsApp message with every new alert the Analytics board shows, in short words: “BAB-4: 21 birds died on 16 Nov (usual 9)”. Papa, set to Both, gets each line in English and then in Hindi. If nothing is new, no message is sent. An alert is not sent twice, unless it gets worse (for example the deaths were corrected upwards).",
+      "In the evening, if no register figures came in for the day, a short reminder goes once: “No register photos for 29 Nov yet”.",
+      "Nothing is sent yet: it needs Meta's WhatsApp set-up, two approved message templates and four settings in Vercel. The steps are in the guide WHATSAPP_SETUP.md. Until sending is switched on there, the app only writes down what it would send (“dry run”), and the screen shows that list. A “Send a test message” button checks the set-up.",
+    ],
+  },
+  {
+    date: "2026-11-28",
     title: "The bottom bar stays at the bottom on iPhone",
     points: [
       "On iPhone the bar with Upload · Day · Sales · Buy · Meds · Flocks · Analytics could jump into the middle of the screen, with the page running on underneath it and “Analytics” cut off at the edge. It now stays at the bottom on every page, and “Analytics” is shown in full.",

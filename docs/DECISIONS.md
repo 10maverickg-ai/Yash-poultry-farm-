@@ -2672,3 +2672,48 @@ change is NOT reflected here.
 
   It needs the app running and is listed as skipped otherwise.
 
+
+## V21 — the app's alerts on WhatsApp (28 Nov 2026)
+- **Channel: Meta's WhatsApp Cloud API** (owner, 28 Nov 2026), not Twilio.
+  - Calls: `POST https://graph.facebook.com/v23.0/{WHATSAPP_PHONE_NUMBER_ID}/messages` with `Authorization: Bearer {WHATSAPP_TOKEN}`. The version is one constant (`GRAPH_VERSION`, `lib/whatsapp/send.ts`).
+  - Only approved templates are sent: a business may start a conversation only with a template.
+- **Four settings, none with a default, all read only from the environment:**
+  - `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`: needed to send.
+  - `WHATSAPP_ALERTS_ENABLED`: only the exact text `true` sends. Anything else, or nothing, is a **dry run**: deliveries are written as `dry_run` and the log says "dry run: would send N alerts to M recipients".
+  - `CRON_SECRET`: the job refuses to run (503) while it is not set. This is unlike the weather job, which runs without it, because this job can message people.
+  - The app never sets them; the owner adds them in Vercel (`docs/WHATSAPP_SETUP.md`).
+- **The alerts are the engine's own** (`alertsFor`): the same alerts and rules as the Analytics board, including V18 FCR. There is no second set of rules.
+  - Each alert now also carries its numbers (`facts`), so a message can be short: "BAB-4: 21 birds died on 16 Nov (usual 9)". No rule, number or key changed.
+  - A run takes the alerts of the **latest day with figures** (the board's as-of day), and only when that day is today or yesterday in India time. When the register stops, old alerts are not sent again; the evening reminder covers it. A day entered late, behind a newer day, is not sent on its own (it is on the board).
+- **One message per person, template `farm_alerts_summary`**: header date; body = number of alerts + the list.
+  - WhatsApp does not allow a new line, a tab or more than 4 spaces in a row inside a template variable. So the list is **one line**: "1) … • 2) … • 3) …".
+  - "Both" puts each alert as "English / Hindi" in the same item. It cannot be "the Hindi line right under it". "Both" uses the English template; its fixed words are English. "Hindi" uses the Hindi template.
+  - Meta numbers each template part from `{{1}}`, so the body's variables are `{{1}}` (number) and `{{2}}` (list). The header's `{{1}}` is the date.
+- **Trimming:** newest alerts first; the list stays under 900 characters (WhatsApp allows 1,024 for the body).
+  - The oldest alerts are left out whole, never cut mid-sentence, and the message ends "and N more in the app" (Hindi: "और N अलर्ट ऐप में").
+  - Left-out alerts are recorded as `counted` and treated as sent.
+- **De-duplication: an alert key is sent to a person once,** and again only when it got worse. "Worse" is per type, bigger = worse: deaths, eggs-per-100 drop, fewer days of feed, days of eggs in stock, % worse for feed per egg or FCR, and so on (`severityOf`). The severity is stored with each delivery.
+  - Asked: "within the last 24 hours". Built: no time limit. Each key already carries the alert's date, so new days are new keys anyway. With a 24-hour window, yesterday's alerts would come again tonight whenever today's figures are late.
+  - Dry runs are compared only with dry runs, real sends only with real sends. So switching on sends the current alerts even if a dry run "would have" already.
+- **Failures:** the error is written down with any number hidden (7 or more digits), then the message is retried **once after 30 seconds** in the same run.
+  - Asked: 10 minutes. A job on Vercel cannot wait that long; it has `maxDuration` 60 seconds.
+  - Still failing → `failed`. Only `sent` and `counted` stop a resend, so the next run includes those alerts.
+  - When the token or id is missing there is no wait and no retry, only "Not set in Vercel: …".
+  - The job never throws; a failure cannot break a page or the weather job.
+- **No-figures reminder (`farm_no_entry_reminder`):** evening run only (India time 14:00 or later). It is sent when the day has no Daily Production rows and no register photo waiting, being read or needing review. It goes once per date per person.
+- **Schedule (`web/vercel.json`):** two entries for the same address, `0 3 * * *` and `0 15 * * *` UTC = 08:30 and 20:30 India time (UTC+5:30; checked). The weather job stays at `30 0 * * *`.
+  - On Vercel's free (Hobby) plan a job may start any time within its hour, so up to about 09:29 and 21:29.
+  - Vercel's limits page could not be read from here. If the plan refused three jobs, the deploy would say so; the two WhatsApp runs could then be one.
+- **Phone numbers are personal data:**
+  - typed in by the owner only, checked (+, country code, 8–15 digits; +91 must be 10 digits starting 6–9; spaces and 00 accepted) and stored as `+91XXXXXXXXXX`;
+  - never in git, a log, a URL, the job's answer or a page: the screen shows "•••• 1234", and a changed person's form has an empty number box (empty = keep);
+  - the tables have RLS off, like every other table, so they can be read the same way as the other tables (also with the public key). The owner decides about that door.
+- **Tables (migration 0054, additive):**
+  - `alert_recipients`: the asked columns, plus `farm_code` (like every table) and one row per number.
+  - `alert_deliveries`: the asked columns, plus `farm_code`, `severity` (for "unless worse"), `kind` and `alert_date` (for the list on the screen). Status is `sent`, `counted`, `failed` or `dry_run`.
+- **Test message:** the summary template with "TEST" in it, to one chosen person. It works as soon as the token and id exist, even while sending is off, and says plainly what is missing.
+  - At most one a minute and 20 a day. The screen has no login yet, like every screen, so the limit stops anyone with the app's address from using it to send many messages.
+- **Deaths on 22 Nov (BAB-4) and 25 Nov (BAB-6) raise no deaths alert under the current rule.**
+  - BAB-4: 15 deaths against its usual 11.6 a day; the rule needs more than 2×.
+  - BAB-6: 6 deaths is 0.093 % of 6,454 birds; the rule needs more than 0.1 %.
+  - So those days' messages hold only that day's other alerts. The rule was not changed.

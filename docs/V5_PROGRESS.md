@@ -866,3 +866,45 @@ Branch `claude/v20` from main (V19 #31 merged; the no-rent follow-up #32 is a se
 |---|---|---|
 | No rent line | built | `overhead-check` now has 37 checks: no rent cost, source or line in the engine; no Rent column, no "Cost: Rent" row and no cell or note about rent in the share file; interest and top dressing still "not entered". `tsc`, `eslint`, `next build`, `run-all` (40 scripts) and a browser check (see the PR) were run again. |
 
+
+
+# V21 — the app's alerts on WhatsApp (28 Nov 2026)
+
+Branch `claude/v21` from main (V20 #33 merged). No RLS, auth, password or `READER_V2_ENABLED` change. **No environment variable or secret was set.** The code reads four, which the owner adds in Vercel: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ALERTS_ENABLED`, `CRON_SECRET`. **No real WhatsApp message was sent:** there are no credentials yet. Every send in the tests went to a fake WhatsApp server on this machine. Migration 0054 is applied to the local copy only. It goes live only after the owner has seen it.
+
+| Item | Status | What / how checked |
+|---|---|---|
+| A1 `alert_recipients` | built (local) | `db/migrations/0054_whatsapp_alerts.sql`: id, name, phone_e164 (checked `+` and 8–15 digits), language en / hi / both, active, created_at, plus `farm_code` and one row per number. Additive, IF NOT EXISTS (ran twice locally: no change). RLS off like every other table: **the numbers are personal data and can be read the same way as the other tables (also with the public key)**. The owner decides about that door. |
+| A2 `alert_deliveries` | built (local) | id, alert_key, recipient_id, sent_at, status (`sent` / `counted` / `failed` / `dry_run`), provider_message_id, error_text, batch_id, **plus `severity`** (needed for "unless it got worse"), `kind` and `alert_date` (for the list), `farm_code`. Two indexes. |
+| A3 Settings → WhatsApp alerts | built | `/settings/whatsapp`, linked from Settings. People: add / change / switch off. Number checked with plain words ("Add the country code in front: for India write +91 and then the 10 digits"); +91 must be 10 digits starting 6–9. Language English / Hindi / Both (Both is the default). On / off: explains the Vercel flag and shows whether each of the 4 settings is set (never its value). **Send a test message** to one chosen person; says what is missing; at most one a minute and 20 a day (no login yet). **Last 50 deliveries** with status. Only "•••• 1234" is ever shown. A changed person's number box is empty (empty = keep). Numbers inside an error text show as "[number hidden]". A refused save keeps what was typed. Works without the tables (says migration 0054 is needed). |
+| B1 job + schedule | built | `GET /api/cron/whatsapp-alerts` (`app/api/cron/whatsapp-alerts/route.ts`). Refuses with 503 while `CRON_SECRET` is not set, and with 401 for a missing or wrong secret. `web/vercel.json`: `0 3 * * *` and `0 15 * * *` UTC = 08:30 and 20:30 India time (worked out and printed); the weather job is kept. |
+| B2 what is sent | built | `lib/whatsapp/runner.ts`: the engine's alerts for the latest day with figures (today or yesterday only). Alerts already sent to that person are left out unless worse. One message per person with template `farm_alerts_summary`. Nothing new = nothing sent. |
+| B3 no-figures reminder | built | Evening run only. No Daily Production rows and no photo waiting for today → `farm_no_entry_reminder` once per date per person. |
+| B4 dry run | built | `WHATSAPP_ALERTS_ENABLED` not exactly `true` → nothing sent; rows `dry_run`; the log says "dry run: would send N alerts to M recipients" (no numbers). |
+| B5 failures | built, **changed** | The error is written (numbers hidden) and the message is retried **once after 30 seconds**, not 10 minutes: a Vercel job cannot wait 10 minutes (`maxDuration` 60). Then `failed`; the next run includes those alerts. Never throws. |
+| B6 words, Both, Hindi | built, **changed** | Short plain lines in English and Hindi for every alert type and check (`lib/whatsapp/lines.ts`); Hindi missing → English. **Both = "English / Hindi" in the same item, the list on one line**: WhatsApp refuses a new line inside a template variable. Trimmed by dropping the oldest alerts whole, "and N more in the app". |
+| C1 tests | built | `scripts/whatsapp-check.mts` (in `run-all`): fake WhatsApp server, made-up numbers. Grouping, trimming at 900 characters (English, Hindi, Both), dedupe, worse = resend, dry run, retry, always failing, not reachable, missing settings, switched off, old figures, the reminder (morning / evening / once), the test message, tables missing. Hand-worked texts for 16 Nov (BAB-4 deaths), 18 Nov (low feed), 22 Nov and 25 Nov. |
+| C2 no number anywhere | built | The same script checks: none in the job's log lines, its answers, the stored error texts, the script's own output; and `git grep` finds no phone number in the repository. `scripts/whatsapp-screen-check.mts` checks the page HTML at every step (only the last 4 digits). |
+| C3 checks and browser | done | See the checks below. Settings screen at 360, 390 and 820 px (Chromium): no sideways scroll, fields 16 px or more, buttons and folds 44 px or more. `/settings/whatsapp` is added to `layout-check`. |
+| C4 docs | done | `docs/WHATSAPP_SETUP.md` (owner guide, numbered steps, both templates in English and Hindi ready to paste), DECISIONS, What changed, this section. |
+
+**The three real days, worked by hand (the expected texts are in `whatsapp-check`):**
+- **16 Nov, BAB-4 deaths.** 21 deaths. Its 7 days before (9–15 Nov) = 4+4+3+26+13+6+8 = 64 ÷ 7 = 9.1 a day. 21 is more than 2 × 9.1, at least 5, and more than 0.1 % of 9,546 birds → alert. "BAB-4: 21 birds died on 16 Nov (usual 9)" / "BAB-4: 16 नवंबर को 21 मुर्गियाँ मरीं (आम तौर पर 9)".
+- **18 Nov, low feed stock.** 27 bags closing. Used over 12–18 Nov = 1,095 ÷ 7 = 156.4 a day → 0.17 days, under the 0.5-day line. "Feed is very low on 18 Nov: 27 bags left, 156 bags used a day".
+- **22 Nov, BAB-4, and 25 Nov, BAB-6: the engine raises no deaths alert.**
+  - BAB-4 on 22 Nov: 15 deaths against its usual 81 ÷ 7 = 11.6 a day, under 2×.
+  - BAB-6 on 25 Nov: 6 deaths, 2.8× its usual 2.1, but only 0.093 % of 6,454 birds, under 0.1 %.
+  - Their messages hold the day's other alerts: egg build-up on 22 Nov; low feed and egg build-up on 25 Nov.
+  - The rules were not changed (owner's call).
+
+## V21 Needs owner
+- **See migration 0054 and say yes** before it is applied live. Until then the screen says the tables are missing, and the job does nothing.
+- The anon-door question: the new tables hold phone numbers and are readable like every other table.
+- Meta set-up, the two templates, the four Vercel settings: follow `docs/WHATSAPP_SETUP.md`, then press "Send a test message", then set `WHATSAPP_ALERTS_ENABLED=true`.
+- Whether 22 Nov (BAB-4) and 25 Nov (BAB-6) should have been deaths alerts: that would be a rule change, not done here.
+- **This screen has no login, like every screen today.** Anyone with the app's address could add a number. The test button is limited to one a minute and 20 a day; the alerts themselves go only to the people in the list.
+
+## V21 Could not test
+- **No real WhatsApp message**: no credentials. Not run against Meta: the real template approval, the real Graph API answers, and that Meta accepts "en" / "hi" for these templates.
+- Vercel's cron itself (it runs only on a deployment), and Vercel's current cron limits for the plan (vercel.com was not reachable from here).
+- The live database: migration 0054 is not applied there yet.
