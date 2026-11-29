@@ -1076,3 +1076,13 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="h
 .buyer-form input { min-width: 0; flex: 1 1 8rem; }
 .tl { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .tl > div > * { min-width: 0; overflow-wrap: anywhere; }
+
+/* V21: Settings → WhatsApp alerts (long setting names wrap at 360 px; every control 44 px+, fields 16 px+ from the rules above) */
+.wa-list { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.45rem; }
+.wa-list li, .wa-list code, .wa-person, .wa-person-head { overflow-wrap: anywhere; min-width: 0; }
+.wa-deliveries { padding-left: 0; list-style: none; }
+.wa-deliveries li { border-top: 1px solid var(--border, #e3e8ee); padding-top: 0.45rem; }
+.wa-person { display: grid; gap: 0.5rem; border-top: 1px solid var(--border, #e3e8ee); padding-top: 0.6rem; }
+.wa-person form button, .wa-form button[type="submit"] { width: 100%; max-width: 22rem; }
+.wa-form { padding-top: 0.5rem; }
+.wa-form .field input, .wa-form .field select { width: 100%; max-width: 22rem; box-sizing: border-box; }

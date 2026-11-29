@@ -59,6 +59,13 @@ export default async function SettingsPage() {
         <WeatherRefresh action={refreshWeatherNow} />
       </section>
 
+      <h2>WhatsApp alerts</h2>
+      <section className="card stack">
+        <p style={{ margin: 0 }}>
+          The app&apos;s alerts on WhatsApp, twice a day, to the people you choose (for example Papa). <Link href="/settings/whatsapp">WhatsApp alerts: people, test message, what was sent →</Link>
+        </p>
+      </section>
+
       <h2>Your records</h2>
       <section className="card stack">
         {data ? (
