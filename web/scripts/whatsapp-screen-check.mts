@@ -1,6 +1,6 @@
 // V21: Settings → WhatsApp alerts in a browser, and the job's address.   npx tsx scripts/whatsapp-screen-check.mts [base-url]
 // Needs the app running (default http://localhost:3111; e.g. `npx next start -p 3111`) on the database in DATABASE_URL with
-// migration 0054, and Playwright's Chromium. SCREENS=<folder> also saves screenshots at 360, 390 and 820 px.
+// migration 0054, and Playwright's Chromium (ENGINE=webkit for WebKit). SCREENS=<folder> also saves screenshots at 360, 390 and 820 px.
 //   - the job's address refuses to run while CRON_SECRET is not set, refuses a wrong secret, and with the right one does a
 //     dry run (a second copy of the app is started on port 3112 with a made-up CRON_SECRET; nothing is sent);
 //   - add a person, change them (the number is kept when the box is left empty), a wrong number is refused in plain words,
@@ -17,6 +17,7 @@ import { mkdirSync } from "node:fs";
 const require = createRequire(import.meta.url);
 const BASE = process.argv[2] ?? process.env.BASE ?? "http://localhost:3111";
 const SCREENS = process.env.SCREENS;
+const ENGINE = process.env.ENGINE ?? "chromium"; // ENGINE=webkit: iPhone Safari's engine, when installed
 let pw: any;
 try { pw = require("playwright"); } catch { console.log("SKIP  Playwright is not installed here: the screen check did not run"); process.exit(0); }
 try { const r = await fetch(BASE + "/settings/whatsapp"); if (!r.ok) throw new Error(String(r.status)); } catch (e) { console.log(`SKIP  the app is not running at ${BASE} (${(e as Error).message}): start it, then run this check`); process.exit(0); }
@@ -55,7 +56,7 @@ try {
 }
 
 // ---- 2. the screen
-const b = await pw.chromium.launch();
+const b = await pw[ENGINE].launch();
 let personId: number | null = null;
 try {
   const ctx = await b.newContext({ ...pw.devices["iPhone 13"], viewport: { width: 390, height: 844 } });

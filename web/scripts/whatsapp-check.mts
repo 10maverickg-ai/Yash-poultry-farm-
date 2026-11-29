@@ -143,7 +143,7 @@ ok("severity: deaths, eggs drop, fewer days of feed = worse", severityOf(every[2
 ok("a number is taken with spaces and turned into +91XXXXXXXXXX", (() => { const r = normalizePhone(`${FATHER.slice(0, 3)} ${FATHER.slice(3, 8)} ${FATHER.slice(8)}`); return r.ok && r.e164 === FATHER; })());
 ok("a number without the country code is refused, with plain words", (() => { const r = normalizePhone(FATHER.slice(3)); return !r.ok && /\+91/.test(r.message); })());
 ok("+91 then 0 is refused; letters are refused; 00 91 is taken", !normalizePhone(`+910${FATHER.slice(4)}`).ok && !normalizePhone("+91 98abc").ok && normalizePhone(`0091${FATHER.slice(3)}`).ok);
-ok("a +91 number that is not 10 digits starting 6–9 is refused", !normalizePhone("+911234567890").ok && !normalizePhone(`${FATHER}1`).ok);
+ok("a +91 number that is not 10 digits starting 6–9 is refused", !normalizePhone(`+91${"1234567890"}`).ok && !normalizePhone(`${FATHER}1`).ok);
 ok("the screen shows only the last 4 digits", maskPhone(FATHER) === `•••• ${FATHER.slice(-4)}` && !leaks(maskPhone(FATHER)));
 ok("error text: a number in it is hidden", !leaks(hideNumbers(`Recipient ${FATHER} (or ${FATHER.slice(3)}) is not on WhatsApp`)) && hideNumbers("code 131026").includes("131026"));
 const e0 = readWhatsAppEnv({});
@@ -289,6 +289,8 @@ try {
   const gotT = got.length;
   const t1 = await sendTestMessage({ db, env: dryEnv, farmCode: FARM, send: { baseUrl } }, papa);
   ok("test message works while sending is off (dry run), to ONE person, with TEST content", t1.ok && got.length === gotT + 1 && params(got[got.length - 1], "header")[0] === "TEST" && /TEST/.test(params(got[got.length - 1], "body")[1]) && !leaks(t1.words), t1.words);
+  const t2 = await sendTestMessage({ db, env: dryEnv, farmCode: FARM, send: { baseUrl } }, papa);
+  ok("a second test within a minute is refused (the screen has no login yet: no spamming)", !t2.ok && /less than a minute/.test(t2.words) && got.length === gotT + 1, t2.words);
 
   // the tables missing in a database: the job says so and does not throw
   const broken: Db = { query: async () => { throw new Error("relation \"alert_recipients\" does not exist"); } };

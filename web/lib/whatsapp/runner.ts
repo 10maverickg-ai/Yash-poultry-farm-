@@ -257,6 +257,13 @@ export async function sendTestMessage(deps: Pick<RunDeps, "db" | "env" | "farmCo
   try {
     const missing = missingForSending(deps.env);
     if (missing.length) return { ok: false, words: `Not sent: ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set in Vercel yet (see the setup guide, step 4).` };
+    // the screen has no login yet (like every screen): at most one test a minute and 20 a day, so it cannot be used to spam
+    const recent = await deps.db.query(
+      `SELECT count(*) FILTER (WHERE sent_at > now() - interval '60 seconds') AS minute, count(*) AS day FROM alert_deliveries WHERE farm_code = $1 AND kind = 'test' AND sent_at > now() - interval '24 hours'`,
+      [deps.farmCode]
+    );
+    if (Number(recent.rows[0]?.minute ?? 0) > 0) return { ok: false, words: "Not sent: a test message went less than a minute ago. Wait a minute, then try again." };
+    if (Number(recent.rows[0]?.day ?? 0) >= 20) return { ok: false, words: "Not sent: 20 test messages were sent today already. Try again tomorrow." };
     const r = await deps.db.query(`SELECT id, name, phone_e164, language FROM alert_recipients WHERE farm_code = $1 AND id = $2`, [deps.farmCode, recipientId]);
     if (!r.rows.length) return { ok: false, words: "Not sent: choose a person first." };
     const p = r.rows[0];
