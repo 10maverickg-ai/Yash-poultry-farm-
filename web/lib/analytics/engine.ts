@@ -203,7 +203,12 @@ export interface Alert {
   reason: string; // plain words WITH the numbers
   // The record this alert is about, when it has a reviewed_by_owner column.
   source: { table: "production" | "feed_bag_stock"; id: number } | null;
+  // V21: the numbers behind the reason, for short messages (WhatsApp). Same rule, same numbers; never changes when an alert fires.
+  facts?: AlertFacts;
 }
+
+/** V21: the numbers behind an alert ("variant" tells apart alerts of one kind that come from different checks). */
+export type AlertFacts = Record<string, number | string | null>;
 
 export interface Ctx {
   input: EngineInput;
@@ -1050,6 +1055,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
           out.push({
             ...base,
             kind: "production_drop",
+            facts: { hd: round(r.hd), usual: round(d0.avg), drop: round(d0.drop), twoDays: !big && twoDays ? round(d1!.drop) : null },
             reason:
               `Laid ${round(r.hd)} eggs per 100 birds, against its own usual ${round(d0.avg)} over the previous 7 days — ${round(d0.drop)} lower (${fmt(r.eggs ?? 0)} eggs` +
               `${mv ? `; bird count also moved ${mv > 0 ? "+" : "−"}${fmt(Math.abs(mv))} that day` : ""})` +
@@ -1070,6 +1076,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         out.push({
           ...base,
           kind: "high_mortality",
+          facts: { deaths: r.mort, usual: round(avg), birds: flockSize },
           reason: `${r.mort} deaths today; its usual is ${round(avg)} a day (${round(r.mort / Math.max(avg, 0.01), 1)} times that), and ${round((r.mort / flockSize) * 100, 2)}% of its ${fmt(flockSize)} birds.`,
         });
       }
@@ -1078,7 +1085,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     // flock health (V12): deaths above usual 2 days running AND eggs down > 5% in a week; one alert per episode
     if (date >= NEVER_FLAG_BEFORE && healthFiredOn(ctx, r.flockId).has(date)) {
       const h = flockHealth(ctx, r.flockId, date);
-      if (h) out.push({ ...base, kind: "flock_health", reason: h.text });
+      if (h) out.push({ ...base, kind: "flock_health", reason: h.text, facts: { deaths: h.deathDays.map((d) => d.deaths).join(" and "), usual: round(h.usualPerDay), hdPrev: round(h.hdPrev), hdNow: round(h.hdNow), fallPct: Math.round(h.fallPct) } });
     }
 
     // feed anomaly (a): zero feed with live birds, not moulting
@@ -1086,6 +1093,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
       out.push({
         ...base,
         kind: "feed_anomaly",
+        facts: { variant: "zero_feed", birds: r.pop!, usual: round(mean(prior.map((p) => p.feed).filter((x): x is number => x != null)) ?? 0) },
         reason: `No feed (0 bags) was written for ${fmt(r.pop!)} live birds; its average over its previous 7 days is ${round(mean(prior.map((p) => p.feed).filter((x): x is number => x != null)) ?? 0)} bags a day, and the flock is not moulting.`,
       });
     }
@@ -1100,6 +1108,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         out.push({
           ...base,
           kind: "bird_count_anomaly",
+          facts: { from: prev.pop, to: r.pop, extra: residual, deaths: r.mort, moved: mv.length ? moved : null },
           reason:
             mv.length === 0
               ? `Bird count went ${fmt(prev.pop)} → ${fmt(r.pop)} (${residual > 0 ? "+" : "−"}${fmt(Math.abs(residual))} more than the ${r.mort} deaths explain) with no movement record.`
@@ -1122,6 +1131,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         registerLabel: null,
         flockTag: null,
         source: { table: "feed_bag_stock", id: b.id },
+        facts: { variant: "box", box: b.group, used: b.consumed, rows: sum },
         reason: `Feed box "${b.group}" consumed ${b.consumed} bags but its ${b.flockIds.length} flock rows add up to ${sum} (${b.consumed - sum > 0 ? "+" : "−"}${Math.abs(b.consumed - sum)}).`,
       });
     }
@@ -1140,6 +1150,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
       registerLabel: null,
       flockTag: null,
       source: null,
+      facts: { variant: "stock", bags: fd.closing, perDay: round(fd.perDay), days: round(fd.days, 2) },
       reason: `${fmt(fd.closing)} bags in stock; ${round(fd.perDay)} bags a day used on average over the last 7 days, so ${round(fd.days, 2)} days of feed (alert under ${RULES.feedDaysMin}).`,
     });
   }
@@ -1157,6 +1168,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
       registerLabel: null,
       flockTag: null,
       source: null,
+      facts: { variant: "shortfall", days: RULES.feedShortfallDays },
       reason: `Feed received was below consumption ${RULES.feedShortfallDays} days in a row (${short.reverse().join("; ")}).`,
     });
   }
@@ -1180,6 +1192,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
       if (noSale) parts.push(`${gap} days since the last Farmfresh sale of ${seg === "young" ? "small" : "big"} eggs (${last}; limit ${lim.noSaleDays} days)`);
       out.push({
         kind: "egg_buildup",
+        facts: { eggs: es.closing, trays: Math.round(es.closing / 30), days: round(es.days), sinceSale: noSale ? gap : null, small: seg === "young" ? 1 : 0 },
         segment: seg,
         date,
         flockId: null,
@@ -1218,6 +1231,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     const span = (ds: string[]) => `${dm(ds[ds.length - 1])} – ${dm(ds[0])}`;
     out.push({
       kind: "feed_efficiency",
+      facts: { now: round(now.eggsPerKg, 2), before: round(before.eggsPerKg, 2), pct: round(Math.abs(pct)), group: SEGMENT_SHORT[seg] },
       segment: seg,
       date,
       flockId: null,
@@ -1251,6 +1265,14 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     if (st.stdBad) parts.push(`FCR ${st.vsBook!.fcr!.toFixed(2)} vs the book's ${st.vsBook!.standardFcr!.toFixed(2)} for these ages, ${((st.vsBook!.fcr! / st.vsBook!.standardFcr! - 1) * 100).toFixed(1)}% worse (alert above ${RULES.fcrStdPct}%)`);
     out.push({
       kind: "fcr",
+      facts: {
+        group: SEGMENT_SHORT[seg],
+        now: st.trendBad ? round(st.now.fcr!, 2) : null,
+        before: st.trendBad ? round(st.before!.fcr!, 2) : null,
+        vsBook: st.stdBad ? round(st.vsBook!.fcr!, 2) : null,
+        book: st.stdBad ? round(st.vsBook!.standardFcr!, 2) : null,
+        days: run + 1,
+      },
       segment: seg,
       date,
       flockId: null,
@@ -1267,7 +1289,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
   if (first && date > first) {
     const hasAny = rows.length > 0;
     if (!hasAny) {
-      out.push({ kind: "missing_day", date, flockId: null, flockLabel: null, registerLabel: null, flockTag: null, source: null, reason: `No Daily Production rows at all for ${date}.` });
+      out.push({ kind: "missing_day", date, flockId: null, flockLabel: null, registerLabel: null, flockTag: null, source: null, facts: { variant: "no_rows" }, reason: `No Daily Production rows at all for ${date}.` });
     } else {
       const prevDate = addDays(date, -1);
       for (const p of ctx.byDate.get(prevDate) ?? []) {
@@ -1282,6 +1304,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
           registerLabel: p.label,
           flockTag: flockTag(ctx, p.flockId),
           source: null,
+          facts: { variant: "flock" },
           reason: `${flockName(ctx, p.flockId, p.label)} reported ${fmt(p.pop ?? 0)} birds on ${prevDate} but has no row on ${date} and no movement record says it left.`,
         });
       }
@@ -1301,11 +1324,12 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
           registerLabel: null,
           flockTag: null,
           source: null,
+          facts: { variant: "egg_section", section: sec },
           reason: `Egg stock ledger has no "${sec}" section for ${date}${eggs[0] ? ` (only "${eggs.map((e) => e.section).join('", "')}" was saved)` : " (none saved)"}.`,
         });
       }
       if (!(ctx.boxByDate.get(date) ?? []).length && ctx.boxByDate.size > 0) {
-        out.push({ kind: "missing_day", date, flockId: null, flockLabel: null, registerLabel: null, flockTag: null, source: null, reason: `No feed bag box row for ${date}.` });
+        out.push({ kind: "missing_day", date, flockId: null, flockLabel: null, registerLabel: null, flockTag: null, source: null, facts: { variant: "feed_box" }, reason: `No feed bag box row for ${date}.` });
       }
     }
   }

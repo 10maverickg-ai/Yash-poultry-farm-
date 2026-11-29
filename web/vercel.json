@@ -1,3 +1,7 @@
 {
-  "crons": [{ "path": "/api/weather", "schedule": "30 0 * * *" }]
+  "crons": [
+    { "path": "/api/weather", "schedule": "30 0 * * *" },
+    { "path": "/api/cron/whatsapp-alerts", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/whatsapp-alerts", "schedule": "0 15 * * *" }
+  ]
 }
