@@ -888,6 +888,18 @@ Branch `claude/v21` from main (V20 #33 merged). No RLS, auth, password or `READE
 | C3 checks and browser | done | See the checks below. Settings screen at 360, 390 and 820 px (Chromium): no sideways scroll, fields 16 px or more, buttons and folds 44 px or more. `/settings/whatsapp` is added to `layout-check`. |
 | C4 docs | done | `docs/WHATSAPP_SETUP.md` (owner guide, numbered steps, both templates in English and Hindi ready to paste), DECISIONS, What changed, this section. |
 
+**Checks run (29 Nov 2026, local copy refreshed from live, data up to 28 Nov):**
+- `tsc` clean, `eslint` 0 problems.
+- `next build` passes (the usual first-run notice, then the retry).
+- `whatsapp-check` 96/96.
+- `whatsapp-screen-check` 26/26 in Chromium and 26/26 in WebKit (iPhone Safari's engine). It covers the job's address: 503 without `CRON_SECRET`; 401 for none or wrong; a dry run with the right one, on a second copy of the app with a made-up secret.
+- `layout-check` 106/106, every page incl. `/settings/whatsapp` at 360 and 390 px.
+- `run-all` with today's data: 39 of 43 pass.
+- **The 4 that fail also fail the same way on `main` with the same data, so they are not from V21:** `fcr-check` 1, `share-check` 1, `feedprice-check` 8, `overhead-check` 5.
+  - They were written against the data up to 27 Nov and today's date. Live data now has real 28 Nov rows, and `feedprice-check` adds its own TEST rows for 28 Nov on top, so its totals double. Today is 29 Nov.
+  - With the 27 Nov copy all four pass on this branch: 41/41, 69/69, 46/46, 37/37.
+  - Updating them to the new data is left for a later version.
+
 **The three real days, worked by hand (the expected texts are in `whatsapp-check`):**
 - **16 Nov, BAB-4 deaths.** 21 deaths. Its 7 days before (9–15 Nov) = 4+4+3+26+13+6+8 = 64 ÷ 7 = 9.1 a day. 21 is more than 2 × 9.1, at least 5, and more than 0.1 % of 9,546 birds → alert. "BAB-4: 21 birds died on 16 Nov (usual 9)" / "BAB-4: 16 नवंबर को 21 मुर्गियाँ मरीं (आम तौर पर 9)".
 - **18 Nov, low feed stock.** 27 bags closing. Used over 12–18 Nov = 1,095 ÷ 7 = 156.4 a day → 0.17 days, under the 0.5-day line. "Feed is very low on 18 Nov: 27 bags left, 156 bags used a day".
