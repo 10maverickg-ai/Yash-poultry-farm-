@@ -118,7 +118,7 @@ async function defaultLoadAlerts(today: string): Promise<{ asOf: string | null; 
   const { ctx } = buildFarmCtx(await loadEngineInput());
   if (!ctx.dates.length) return { asOf: null, alerts: [] };
   const asOf = lastDayOfData(ctx);
-  return { asOf, alerts: asOf >= addDays(today, -1) ? alertsFor(ctx, asOf) : [] };
+  return { asOf, alerts: asOf >= addDays(today, -1) ? alertsFor(ctx, asOf) : [] }; // older figures: the runner sends nothing for them anyway
 }
 
 async function defaultHasEntries(db: Db, farmCode: string, date: string): Promise<boolean> {
@@ -157,7 +157,11 @@ export async function runWhatsAppAlerts(deps: RunDeps): Promise<RunReport> {
     const loaded = await (deps.loadAlerts ?? (() => defaultLoadAlerts(today)))();
     report.asOf = loaded.asOf;
     report.alerts = loaded.alerts.length;
-    if (loaded.asOf && loaded.asOf < addDays(today, -1)) report.notes.push(`The latest figures are for ${loaded.asOf}, older than yesterday: no alerts sent for them.`);
+    // only today's or yesterday's figures: when the register stops, old alerts are not sent again (the reminder covers it)
+    if (loaded.asOf && loaded.asOf < addDays(today, -1)) {
+      report.notes.push(`The latest figures are for ${loaded.asOf}, older than yesterday: no alerts sent for them.`);
+      loaded.alerts = [];
+    }
     if (!people.length) report.notes.push("No one is switched on in Settings → WhatsApp alerts.");
 
     const jobs: Job[] = [];

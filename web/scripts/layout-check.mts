@@ -32,7 +32,7 @@ const ok = (name: string, cond: boolean, detail = "") => { if (!cond) bad++; con
 const STATIC = ["/", "/today", "/analytics", "/analytics?view=week", "/analytics?view=month", "/analytics?view=year", "/analytics?view=custom", "/analytics/compare", "/analytics/reference", "/analytics/targets",
   "/admin/reader-benchmark", "/changes", "/chick-batches", "/day", "/day/enter", "/egg-stock", "/export", "/export/backup", "/feed-bag-stock", "/feed-formulas", "/feed-stock", "/flagged", "/flocks", "/flocks/batches",
   "/flocks/moulting", "/flocks/new", "/flocks/renumber", "/formulation", "/import", "/knowledge", "/medicines", "/medicines/chicks", "/medicines/flocks", "/medicines/import", "/medicines/list", "/production",
-  "/purchases", "/records", "/sales", "/sales/rates", "/sales/reprice", "/settings", "/sheds", "/upload", "/upload/single"];
+  "/purchases", "/records", "/sales", "/sales/rates", "/sales/reprice", "/settings", "/settings/whatsapp", "/sheds", "/upload", "/upload/single"];
 const DYNAMIC: [string, RegExp][] = [["/flocks", /^\/flocks\/[0-9a-f-]{36}$/], ["/knowledge", /^\/knowledge\/\d+$/], ["/medicines", /^\/medicines\/line\/\d+$/], ["/medicines/list", /^\/medicines\/list\/\d+$/], ["/sales", /^\/sales\/\d+$/]];
 
 // in-page code as plain JavaScript text (the TypeScript runner adds helpers that do not exist inside the page)
