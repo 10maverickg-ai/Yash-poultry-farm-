@@ -870,12 +870,12 @@ Branch `claude/v20` from main (V19 #31 merged; the no-rent follow-up #32 is a se
 
 # V21 — the app's alerts on WhatsApp (28 Nov 2026)
 
-Branch `claude/v21` from main (V20 #33 merged). No RLS, auth, password or `READER_V2_ENABLED` change. **No environment variable or secret was set.** The code reads four, which the owner adds in Vercel: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ALERTS_ENABLED`, `CRON_SECRET`. **No real WhatsApp message was sent:** there are no credentials yet. Every send in the tests went to a fake WhatsApp server on this machine. Migration 0054 is applied to the local copy only. It goes live only after the owner has seen it.
+Branch `claude/v21` from main (V20 #33 merged). No RLS, auth, password or `READER_V2_ENABLED` change. **No environment variable or secret was set.** The code reads four, which the owner adds in Vercel: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ALERTS_ENABLED`, `CRON_SECRET`. **No real WhatsApp message was sent:** there are no credentials yet. Every send in the tests went to a fake WhatsApp server on this machine. Migration 0054 is live (applied by the owner's side, reported 29 Nov 2026, **with RLS on both tables**), and applied to the local copy.
 
 | Item | Status | What / how checked |
 |---|---|---|
-| A1 `alert_recipients` | built (local) | `db/migrations/0054_whatsapp_alerts.sql`: id, name, phone_e164 (checked `+` and 8–15 digits), language en / hi / both, active, created_at, plus `farm_code` and one row per number. Additive, IF NOT EXISTS (ran twice locally: no change). RLS off like every other table: **the numbers are personal data and can be read the same way as the other tables (also with the public key)**. The owner decides about that door. |
-| A2 `alert_deliveries` | built (local) | id, alert_key, recipient_id, sent_at, status (`sent` / `counted` / `failed` / `dry_run`), provider_message_id, error_text, batch_id, **plus `severity`** (needed for "unless it got worse"), `kind` and `alert_date` (for the list), `farm_code`. Two indexes. |
+| A1 `alert_recipients` | built, **live** | `db/migrations/0054_whatsapp_alerts.sql`: id, name, phone_e164 (checked `+` and 8–15 digits), language en / hi / both, active, created_at, plus `farm_code` and one row per number. Additive, IF NOT EXISTS (ran twice locally: no change). **Live check (read-only, 29 Nov):** columns, checks, the one-row-per-number rule, the link to people and both indexes match this file; both tables empty; **RLS on, not forced, no policies** (the lock): the public key reads nothing. The table owner `postgres` has "bypass RLS", so the app's server connection is not blocked. |
+| A2 `alert_deliveries` | built, **live** | id, alert_key, recipient_id, sent_at, status (`sent` / `counted` / `failed` / `dry_run`), provider_message_id, error_text, batch_id, **plus `severity`** (needed for "unless it got worse"), `kind` and `alert_date` (for the list), `farm_code`. Two indexes. |
 | A3 Settings → WhatsApp alerts | built | `/settings/whatsapp`, linked from Settings. People: add / change / switch off. Number checked with plain words ("Add the country code in front: for India write +91 and then the 10 digits"); +91 must be 10 digits starting 6–9. Language English / Hindi / Both (Both is the default). On / off: explains the Vercel flag and shows whether each of the 4 settings is set (never its value). **Send a test message** to one chosen person; says what is missing; at most one a minute and 20 a day (no login yet). **Last 50 deliveries** with status. Only "•••• 1234" is ever shown. A changed person's number box is empty (empty = keep). Numbers inside an error text show as "[number hidden]". A refused save keeps what was typed. Works without the tables (says migration 0054 is needed). |
 | B1 job + schedule | built | `GET /api/cron/whatsapp-alerts` (`app/api/cron/whatsapp-alerts/route.ts`). Refuses with 503 while `CRON_SECRET` is not set, and with 401 for a missing or wrong secret. `web/vercel.json`: `0 3 * * *` and `0 15 * * *` UTC = 08:30 and 20:30 India time (worked out and printed); the weather job is kept. |
 | B2 what is sent | built | `lib/whatsapp/runner.ts`: the engine's alerts for the latest day with figures (today or yesterday only). Alerts already sent to that person are left out unless worse. One message per person with template `farm_alerts_summary`. Nothing new = nothing sent. |
@@ -910,8 +910,7 @@ Branch `claude/v21` from main (V20 #33 merged). No RLS, auth, password or `READE
   - The rules were not changed (owner's call).
 
 ## V21 Needs owner
-- **See migration 0054 and say yes** before it is applied live. Until then the screen says the tables are missing, and the job does nothing.
-- The anon-door question: the new tables hold phone numbers and are readable like every other table.
+- **After deploying, add Papa on the live screen.** If it says "Added Papa", the app's login gets past the lock (as expected: it signs in as `postgres`). If it says "Not saved just now", the app's connection is a different login that the lock blocks; tell me.
 - Meta set-up, the two templates, the four Vercel settings: follow `docs/WHATSAPP_SETUP.md`, then press "Send a test message", then set `WHATSAPP_ALERTS_ENABLED=true`.
 - Whether 22 Nov (BAB-4) and 25 Nov (BAB-6) should have been deaths alerts: that would be a rule change, not done here.
 - **This screen has no login, like every screen today.** Anyone with the app's address could add a number. The test button is limited to one a minute and 20 a day; the alerts themselves go only to the people in the list.
@@ -919,4 +918,4 @@ Branch `claude/v21` from main (V20 #33 merged). No RLS, auth, password or `READE
 ## V21 Could not test
 - **No real WhatsApp message**: no credentials. Not run against Meta: the real template approval, the real Graph API answers, and that Meta accepts "en" / "hi" for these templates.
 - Vercel's cron itself (it runs only on a deployment), and Vercel's current cron limits for the plan (vercel.com was not reachable from here).
-- The live database: migration 0054 is not applied there yet.
+- The live app against the locked tables: no app connection was open to see which login it uses (its connection string is in Vercel, not visible here). The tables, the lock and the `postgres` role were checked live, read-only; nothing was written live.

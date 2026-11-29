@@ -11,7 +11,7 @@ import { sendTestMessage, tablesReady } from "@/lib/whatsapp/runner";
 
 export interface FormState { ok: boolean; message: string }
 
-const NO_TABLES: FormState = { ok: false, message: "Not saved: the WhatsApp tables are not in the database yet (migration 0054)." };
+const NO_TABLES: FormState = { ok: false, message: "Not saved: the WhatsApp tables (migration 0054) are not in this database." };
 const LANGS = new Set(["en", "hi", "both"]);
 
 /** Add a person (no id) or change one (id). An empty number when changing keeps the number already saved. */
@@ -63,7 +63,7 @@ export async function setRecipientActive(form: FormData): Promise<void> {
 /** "Send a test message" to ONE person: works as soon as the token and phone number id are in Vercel, even with alerts off. */
 export async function sendTest(_prev: FormState | null, form: FormData): Promise<FormState> {
   try {
-    if (!(await tablesReady(pool))) return { ok: false, message: "Not sent: the WhatsApp tables are not in the database yet (migration 0054)." };
+    if (!(await tablesReady(pool))) return { ok: false, message: "Not sent: the WhatsApp tables (migration 0054) are not in this database." };
     const id = Number(form.get("recipient") ?? 0);
     if (!id) return { ok: false, message: "Choose who gets the test message." };
     const r = await sendTestMessage({ db: pool, env: readWhatsAppEnv(), farmCode: ACTIVE_FARM }, id);

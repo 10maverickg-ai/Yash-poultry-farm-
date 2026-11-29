@@ -148,7 +148,7 @@ export async function runWhatsAppAlerts(deps: RunDeps): Promise<RunReport> {
   const report: RunReport = { mode: live ? "live" : "dry_run", slot: hour >= 14 ? "evening" : "morning", today, asOf: null, alerts: 0, newAlerts: 0, recipients: 0, messages: 0, sent: 0, failed: 0, retried: 0, reminder: "not the evening run", notes: [] };
   try {
     if (!(await tablesReady(deps.db))) {
-      report.notes.push("The WhatsApp tables are not in the database yet (migration 0054): nothing to do.");
+      report.notes.push("The WhatsApp tables (migration 0054) are not in this database: nothing to do.");
       log(`WhatsApp alerts: ${report.notes[0]}`);
       return report;
     }

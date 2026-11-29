@@ -1,11 +1,16 @@
 -- V21: send the app's alerts on WhatsApp (Meta WhatsApp Cloud API).
--- Additive only: two new tables, nothing else touched. No RLS change (the same as every other table: RLS is off and
--- the table can be read the same way as the others). NOTE: alert_recipients holds personal phone numbers.
+-- Additive only: two new tables, nothing else touched. This file makes no RLS change (see LIVE below).
+-- NOTE: alert_recipients holds personal phone numbers.
 --   alert_recipients  who gets the alerts: a name, a number with its country code, a language, on/off.
 --                     Numbers are typed in by the owner in the app (Settings → WhatsApp alerts), never in git.
 --   alert_deliveries  one row per alert per person per send: used so the same alert is not sent twice, and for the
 --                     "what was sent" list on the same screen.
 -- Every statement is IF NOT EXISTS, so running it twice changes nothing.
+-- LIVE: applied in the live project by the owner's side (reported 29 Nov 2026), WITH row-level security switched on for
+-- both tables and no policies (the "lock"): the public (anon) key and logged-in browser users can read or write nothing
+-- there. The app's server connection (Supabase's pooled string) signs in as postgres, which bypasses RLS, so the app
+-- itself is not affected; "Add a person" working on the live app confirms it. This
+-- file does not switch RLS on (V21 does not touch RLS), so a local or new database has these two tables unlocked.
 
 BEGIN;
 CREATE TABLE IF NOT EXISTS alert_recipients (

@@ -2707,7 +2707,7 @@ change is NOT reflected here.
 - **Phone numbers are personal data:**
   - typed in by the owner only, checked (+, country code, 8–15 digits; +91 must be 10 digits starting 6–9; spaces and 00 accepted) and stored as `+91XXXXXXXXXX`;
   - never in git, a log, a URL, the job's answer or a page: the screen shows "•••• 1234", and a changed person's form has an empty number box (empty = keep);
-  - the tables have RLS off, like every other table, so they can be read the same way as the other tables (also with the public key). The owner decides about that door.
+  - **live, both tables are locked** (owner's side, reported 29 Nov 2026): RLS on with no policies, so the public (anon) key and browser users can read or write nothing in them. The app's server connection (Supabase's pooled string) signs in as `postgres`, which bypasses RLS (checked live: `postgres` has "bypass RLS", RLS is not forced on these tables), so the app and the job work as before. "Add a person" working on the live app confirms it. The repository's `0054` does not switch RLS on (V21 does not touch RLS), so a local copy has them unlocked.
 - **Tables (migration 0054, additive):**
   - `alert_recipients`: the asked columns, plus `farm_code` (like every table) and one row per number.
   - `alert_deliveries`: the asked columns, plus `farm_code`, `severity` (for "unless worse"), `kind` and `alert_date` (for the list on the screen). Status is `sent`, `counted`, `failed` or `dry_run`.

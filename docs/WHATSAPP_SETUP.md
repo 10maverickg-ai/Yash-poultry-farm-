@@ -135,7 +135,7 @@ A long day is cut at about 900 characters. The oldest alerts are left out whole 
 
 ## 7. Add the people in the app
 
-The app's database needs its two new WhatsApp tables first (migration 0054). They are added after you have seen them; until then the screen says the tables are not there yet.
+The two WhatsApp tables are already in the live database (migration 0054), locked so the public key cannot read the numbers.
 
 1. Open the app → **Settings → WhatsApp alerts** → **Add a person**.
 2. Name **Papa**. His WhatsApp number **with +91** in front: `+91` and then his 10 digits (spaces are fine). Language **Both (English, then Hindi)**. Leave "Gets the alerts" ticked. Press **Add this person**.

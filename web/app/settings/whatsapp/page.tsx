@@ -94,14 +94,14 @@ export default async function WhatsAppSettingsPage() {
 
       {!ready || readError ? (
         <p className="error-banner">
-          {readError ? "The WhatsApp lists could not be read just now. Try again in a minute." : "The WhatsApp tables are not in the database yet: they come with migration 0054, which is applied only after the owner has seen it. Until then no one can be added and nothing is sent."}
+          {readError ? "The WhatsApp lists could not be read just now. Try again in a minute." : "The WhatsApp tables (migration 0054) are not in this database, so no one can be added and nothing is sent."}
         </p>
       ) : (
         <>
           <h2>Who gets the alerts</h2>
           <section className="card stack">
             <p className="muted an-tiny" style={{ margin: 0 }}>
-              Do not add the business (sending) number here: it sends the messages and cannot also receive them. The owner&apos;s own number is optional and can be switched off at any time. These numbers are personal: they are kept in the app&apos;s database like the other records, and only the last 4 digits are ever shown.
+              Do not add the business (sending) number here: it sends the messages and cannot also receive them. The owner&apos;s own number is optional and can be switched off at any time. These numbers are personal: they are kept in a locked table of the app&apos;s database (the public key cannot read it), and only the last 4 digits are ever shown.
             </p>
             {people.length === 0 && <p style={{ margin: 0 }}>No one yet. Add the first person below.</p>}
             {people.map((p) => (
