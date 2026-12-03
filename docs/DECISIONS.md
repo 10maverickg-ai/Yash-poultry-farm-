@@ -2739,6 +2739,7 @@ change is NOT reflected here.
   - Enter a day by hand does not save a single box for Anil farm; it points to Feed bag stock, which starts the day with a card per stock.
   - Yash farm's one "ALL" box is unchanged.
 - **Roman labels** (BAB-I … BAB-IV) are stored as written and sort by value. Two flocks with the same label are told apart by their shed: "BAB-II (Shed 5)".
+- **A flock kept in two sheds is two rows** (Anil farm's register: BAB-II in Shed 5 and Shed 2). Add a flock now refuses the same label only in the same shed, or when a shed is missing (the two rows could not be told apart). Before V22 any second active flock with the label was refused, so the owner could not add the second row. This applies to both farms; Yash farm's labels are all different, so nothing changes there.
 - **Breed:** the BV300 comparison uses the flock's own breed. A flock with no breed says "breed not set" and is not compared with a book.
 - **Alerts and WhatsApp per farm:** every alert line starts with the farm ("Anil farm: …"). The twice-a-day job runs every farm with figures and sends **one message per person**, with a part per farm: "Yash farm: 1) … • 2) … | Anil farm: 1) …". The evening reminder names the farm(s). Each farm has its own list of people; to get both farms' alerts, a person is added on each farm with the same number. The two templates do not change.
 - **Weather is shared:** one record (kept under Yash farm, `WEATHER_FARM`) serves both farms, which are next door.

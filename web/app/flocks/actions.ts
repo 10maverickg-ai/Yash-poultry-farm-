@@ -37,14 +37,19 @@ export async function createFlock(
     const labelFrom = placementDate ?? new Date().toISOString().slice(0, 10);
 
     await withTransaction(async (client) => {
+      // V22: a flock kept in two sheds has one row per shed (Anil farm's register: BAB-II in Shed 5 and in Shed 2), so the
+      // same label is refused only in the same shed, or when a shed is missing and the two rows could not be told apart
+      const shed = optStr(formData, "current_shed");
       const { rows } = await client.query(
-        `SELECT 1 FROM flocks
+        `SELECT current_shed FROM flocks
           WHERE farm_code = $1 AND display_label = $2 AND status = 'active'`,
         [farm, displayLabel]
       );
-      if (rows.length > 0)
+      if (rows.some((r) => !shed || !r.current_shed || r.current_shed === shed))
         throw new Error(
-          `An active flock already uses label "${displayLabel}" — use the renumbering form if labels are shifting`
+          shed && rows.every((r) => r.current_shed)
+            ? `An active flock "${displayLabel}" is already in this shed. Use the renumbering form if labels are shifting.`
+            : `An active flock already uses label "${displayLabel}". If it is the same flock kept in another shed, choose the shed for both rows so they can be told apart; use the renumbering form if labels are shifting.`
         );
 
       const inserted = await client.query(
