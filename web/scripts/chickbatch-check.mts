@@ -1,7 +1,7 @@
 // V22b: chick deaths by batch, not by the written name (lib/chickBatchRuns.ts).  npx tsx scripts/chickbatch-check.mts
 // Pure: no database. The rows follow the real Anil farm register's pattern (made-up numbers): an older "Grower" batch
 // with no card until 5 Nov, the batch that arrived 14 Sep written "Chicks" until 16 Nov and "Grower" (with a note) from 17 Nov.
-import { chickRuns, deathsByBatch, noBatchRuns, writtenAs, latestInShed, type ChickDeathRow, type ChickBatchInfo } from "../lib/chickBatchRuns.ts";
+import { chickRuns, deathsByBatch, noBatchRuns, chooseRuns, writtenAs, latestInShed, type ChickDeathRow, type ChickBatchInfo } from "../lib/chickBatchRuns.ts";
 
 let failed = 0;
 const ok = (n: string, c: boolean, x = "") => { if (!c) failed++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ? "" : "  " + x}`); };
@@ -79,6 +79,33 @@ const apfRows = (): ChickDeathRow[] => [
   ok("Yash-like: rows 1–2 renamed “Grower” on 19 Sep stay with the 23 May batch", runs.filter((r) => r.label === "Grower").every((r) => r.suggestedId === 1), JSON.stringify(runs.map((r) => [r.label, r.position, r.suggestedId])));
   ok("Yash-like: row 4 “Chicks” from 19 Sep → the batch that arrived 18 Sep", runs.find((r) => r.label === "Chicks")?.suggestedId === 3);
   ok("latestInShed skips a batch already moved to the layer cages", latestInShed(Y, "2026-10-05")?.id === 3 && latestInShed(Y, "2026-09-01")?.id === 1);
+}
+
+{
+  // Yash farm's real shape: two batches in the shed together in July (23 May and 6 Jun, the second later split), lines
+  // "1 Chicks" / "2 Chicks"; then rows 1–3 "Chicks" until 18 Sep, row 4 "Chicks" from 19 Sep (the batch of 18 Sep);
+  // on 14 Oct a new batch arrives: row 3 "Chicks I" starts (new row), row 4 goes on as "Chicks II".
+  const Y: ChickBatchInfo[] = [
+    { id: 1, arrival: "2026-05-23", status: "moved_to_layer", movedToLayer: "2026-10-01" },
+    { id: 2, arrival: "2026-06-06", status: "mixed", movedToLayer: null },
+    { id: 3, arrival: "2026-09-18", status: "in_chick_shed", movedToLayer: null },
+    { id: 4, arrival: "2026-10-14", status: "in_chick_shed", movedToLayer: null },
+  ];
+  const rows = [
+    ...span("2026-07-02", "2026-07-31").flatMap((d) => [row(d, 1, "1 Chicks", 3, "batch dated 24-5-26"), row(d, 2, "2 Chicks", 1, "batch dated 6-6-26")]),
+    ...span("2026-09-01", "2026-09-18").flatMap((d) => [row(d, 1, "Chicks", 2), row(d, 2, "Chicks", 1), row(d, 3, "Chicks", 1)]),
+    ...span("2026-09-19", "2026-10-13").map((d) => row(d, 4, "Chicks", 20)),
+    ...span("2026-10-14", "2026-10-20").flatMap((d) => [row(d, 3, "Chicks I", 8), row(d, 4, "Chicks II", 30)]),
+  ];
+  const runs = chickRuns(rows, Y);
+  const july = runs.filter((r) => r.from === "2026-07-02");
+  ok("Yash July: two batches in the shed → nothing preselected, the owner chooses (both listed)", july.length === 2 && july.every((r) => r.suggestedId == null && r.candidates.join() === "1,2"), JSON.stringify(july.map((r) => [r.label, r.suggestedId, r.candidates, r.why])));
+  ok("…those lines are under “choose”, not “no batch card”, and not in any batch's suggested deaths", chooseRuns(runs).length >= 2 && noBatchRuns(runs).length === 0 && deathsByBatch(runs, Y).every((d) => d.suggestedRuns.every((r) => r.from !== "2026-07-02")));
+  const r4 = runs.find((r) => r.position === 4 && r.label === "Chicks");
+  ok("Yash: a new row 4 “Chicks” the day after the 18 Sep batch arrived → that batch (not the older rows' “Chicks”)", r4?.suggestedId === 3, JSON.stringify(r4));
+  ok("Yash: on 14 Oct the new row 3 “Chicks I” → the batch that arrived that day", runs.find((r) => r.label === "Chicks I")?.suggestedId === 4);
+  ok("Yash: row 4 going on as “Chicks II” → still the 18 Sep batch", runs.find((r) => r.label === "Chicks II")?.suggestedId === 3);
+  ok("“Link all” only ever takes lines with one suggested batch", deathsByBatch(runs, Y).flatMap((d) => d.suggestedRuns).every((r) => r.suggestedId != null && r.candidates.length === 0));
 }
 
 ok("no rows: no runs", chickRuns([], ANIL_BATCHES).length === 0);

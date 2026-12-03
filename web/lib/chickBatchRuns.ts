@@ -5,7 +5,9 @@
 // "Grower" batch that left by 5 Nov and has no batch card). So a batch is never worked out from the name:
 //  - a row counts for a batch only when it is LINKED to it (chick_daily_mortality.chick_batch_id, migration 0055), which
 //    the owner confirms on Flocks → Chick batches;
-//  - for rows not linked yet, the app SUGGESTS a batch (see suggestFor) and shows why; nothing is counted until confirmed;
+//  - for rows not linked yet, the app SUGGESTS a batch only when the rows point to one batch (see chickRuns) and shows
+//    why; when more than one batch could fit, nothing is preselected and the owner chooses; nothing is counted until
+//    confirmed;
 //  - a row with no batch is fine: it stays in the farm's chick deaths and is listed as "no batch card".
 // The death numbers are always the register's own (owner decision): nothing here changes or replaces them.
 
@@ -37,7 +39,8 @@ export interface ChickRun {
   hasNote: boolean;
   notes: string[]; // the distinct notes on the run's rows
   batchId: number | null; // confirmed link (every row of the run has it)
-  suggestedId: number | null; // for an unlinked run: the suggested batch, or null (no batch card)
+  suggestedId: number | null; // for an unlinked run: the suggested batch, or null (several could fit, or no batch card)
+  candidates: number[]; // for an unlinked run with no suggestion: the batches that could fit (empty = no batch card)
   why: string; // plain words: why it is linked / suggested / not
 }
 
@@ -53,17 +56,21 @@ export function latestInShed(batches: ChickBatchInfo[], date: string): ChickBatc
 }
 
 const GAP_DAYS = 3; // a line left blank for up to this many chick days (a day with no deaths) does not start a new run
+const NEW_LINE_DAYS = 3; // a new row that starts up to this many days after a batch arrived is that batch's first line
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 
 /**
  * Splits the rows into runs and suggests a batch for each run that is not linked. A run goes on while the line (row and
  * written name), its link and "has a note or not" stay the same, even if the line is blank for up to 3 of the farm's chick
- * days. The suggestion for a new run:
- *  1. the same written name (with or without a note, as this run) was written in the last 3 chick days, on another row or
- *     with another link: the batch of that line (or none, if that line had no batch);
- *  2. the same row was written on the previous chick day under another name (the name changed as the birds grew): that
+ * days. A batch is suggested only when the rows point to ONE batch; otherwise the owner chooses. For a new run:
+ *  1. a NEW row (not written on the previous chick day) that starts up to 3 days after a batch arrived, and that batch has
+ *     no line yet: that batch (a batch's first line);
+ *  2. the same written name (with or without a note, as this run) was written in the last 3 chick days, on another row or
+ *     with another link: the batch of that line (several lines with different batches: the owner chooses);
+ *  3. the same row was written on the previous chick day under another name (the name changed as the birds grow): that
  *     line's batch, if it had one and the batch was still in the chick shed;
- *  3. otherwise (a line that starts fresh, or a note that starts): the batch that arrived most recently on or before the
- *     first day and was still in the chick shed. None had arrived → no suggestion ("no batch card").
+ *  4. otherwise: the batch in the chick shed on the first day, if there was exactly one. Several: the owner chooses
+ *     (nothing preselected). None had arrived: no suggestion ("no batch card").
  */
 export function chickRuns(rows: ChickDeathRow[], batches: ChickBatchInfo[]): ChickRun[] {
   const sorted = [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.position - b.position));
@@ -76,6 +83,8 @@ export function chickRuns(rows: ChickDeathRow[], batches: ChickBatchInfo[]): Chi
   const openRun = new Map<string, Run>(); // runKey → its latest run
   const runOf = new Map<ChickDeathRow, Run>();
   const batchOf = (x: ChickDeathRow) => x.batchId ?? runOf.get(x)?.suggestedId ?? null;
+  const hasLine = (id: number) => runs.some((x) => x.batchId === id || x.suggestedId === id);
+  const arrived = (ids: number[]) => ids.map((id) => byId.get(id)?.arrival ?? "?").sort().join(" and ");
 
   for (const r of sorted) {
     const i = idx.get(r.date)!;
@@ -88,31 +97,52 @@ export function chickRuns(rows: ChickDeathRow[], batches: ChickBatchInfo[]): Chi
       if (r.note && !run.notes.includes(r.note)) run.notes.push(r.note);
     } else {
       let suggestedId: number | null = null;
+      let candidates: number[] = [];
       let why: string;
       if (r.batchId != null) {
         const b = byId.get(r.batchId);
         why = b ? `linked by you to the batch that arrived ${b.arrival}` : "linked to a batch that is no longer listed";
       } else {
         const earlier = sorted.filter((x) => runOf.has(x) && i - idx.get(x.date)! >= 1 && i - idx.get(x.date)! <= GAP_DAYS);
-        const sameName = earlier.filter((x) => norm(x.label) === norm(r.label) && !!x.note === !!r.note).pop();
-        const sameRow = earlier.find((x) => idx.get(x.date) === i - 1 && x.position === r.position && batchOf(x) != null);
+        const rowYesterday = earlier.filter((x) => idx.get(x.date) === i - 1 && x.position === r.position);
+        const fresh = rowYesterday.length === 0
+          ? batches.filter((b) => b.arrival <= r.date && dayDiff(b.arrival, r.date) <= NEW_LINE_DAYS && inShedOn(b, r.date) && !hasLine(b.id))
+          : [];
+        const sameNames = earlier.filter((x) => norm(x.label) === norm(r.label) && !!x.note === !!r.note);
+        const lastSame = sameNames.length ? sameNames[sameNames.length - 1].date : null;
+        const sameNameBatches = [...new Set(sameNames.filter((x) => x.date === lastSame).map(batchOf))];
+        const sameRow = rowYesterday.find((x) => batchOf(x) != null);
         const rowBatch = sameRow ? byId.get(batchOf(sameRow)!) : undefined;
-        if (sameName) {
-          suggestedId = batchOf(sameName);
+        if (fresh.length === 1) {
+          suggestedId = fresh[0].id;
+          why = `a new line ${dayDiff(fresh[0].arrival, r.date) === 0 ? "on the day" : `${dayDiff(fresh[0].arrival, r.date)} day${dayDiff(fresh[0].arrival, r.date) === 1 ? "" : "s"} after`} this batch arrived`;
+        } else if (fresh.length > 1) {
+          candidates = fresh.map((b) => b.id);
+          why = `a new line just after more than one batch arrived, on ${arrived(candidates)}: choose the batch`;
+        } else if (sameNameBatches.length === 1) {
+          suggestedId = sameNameBatches[0];
           const b = suggestedId != null ? byId.get(suggestedId) : undefined;
-          why = b ? `the line “${sameName.label}” was this batch's on ${sameName.date}` : `the line “${sameName.label}” had no batch card on ${sameName.date}`;
+          why = b ? `the line “${r.label}” was this batch's on ${lastSame}` : `the line “${r.label}” had no batch card on ${lastSame}`;
+        } else if (sameNameBatches.length > 1) {
+          candidates = sameNameBatches.filter((x): x is number => x != null);
+          why = `the line “${r.label}” belonged to more than one batch on ${lastSame}: choose the batch`;
         } else if (sameRow && rowBatch && inShedOn(rowBatch, r.date)) {
           suggestedId = rowBatch.id;
           why = `row ${r.position} was “${sameRow.label}” of this batch on ${sameRow.date}; the written name changed`;
         } else {
-          const b = latestInShed(batches, r.date);
-          suggestedId = b?.id ?? null;
-          why = b
-            ? `the latest batch that had arrived by ${r.date} and was still in the chick shed`
-            : `no batch card had arrived by ${r.date}: an older batch with no card`;
+          const inShed = batches.filter((b) => inShedOn(b, r.date));
+          if (inShed.length === 1) {
+            suggestedId = inShed[0].id;
+            why = `the only batch in the chick shed on ${r.date}`;
+          } else if (inShed.length > 1) {
+            candidates = inShed.map((b) => b.id);
+            why = `more than one batch was in the chick shed on ${r.date}, the ones that arrived ${arrived(candidates)}: choose the batch`;
+          } else {
+            why = `no batch card had arrived by ${r.date}: an older batch with no card`;
+          }
         }
       }
-      run = { last: i, key: "", position: r.position, label: r.label, from: r.date, to: r.date, days: 1, deaths: r.deaths, hasNote: !!r.note, notes: r.note ? [r.note] : [], batchId: r.batchId, suggestedId, why };
+      run = { last: i, key: "", position: r.position, label: r.label, from: r.date, to: r.date, days: 1, deaths: r.deaths, hasNote: !!r.note, notes: r.note ? [r.note] : [], batchId: r.batchId, suggestedId, candidates, why };
       runs.push(run);
       openRun.set(k, run);
     }
@@ -122,7 +152,7 @@ export function chickRuns(rows: ChickDeathRow[], batches: ChickBatchInfo[]): Chi
   return runs.map((run) => ({
     key: `${run.position}|${run.label}|${run.from}|${run.to}`,
     position: run.position, label: run.label, from: run.from, to: run.to, days: run.days, deaths: run.deaths,
-    hasNote: run.hasNote, notes: run.notes, batchId: run.batchId, suggestedId: run.suggestedId, why: run.why,
+    hasNote: run.hasNote, notes: run.notes, batchId: run.batchId, suggestedId: run.suggestedId, candidates: run.candidates, why: run.why,
   }));
 }
 
@@ -147,8 +177,10 @@ export function deathsByBatch(runs: ChickRun[], batches: ChickBatchInfo[]): Batc
     };
   });
 }
-/** Runs with no batch link and no suggestion: deaths of a batch with no card (still in the farm's chick deaths). */
-export const noBatchRuns = (runs: ChickRun[]): ChickRun[] => runs.filter((r) => r.batchId == null && r.suggestedId == null);
+/** Runs with no batch link, no suggestion and no batch that could fit: deaths of a batch with no card (still in the farm's chick deaths). */
+export const noBatchRuns = (runs: ChickRun[]): ChickRun[] => runs.filter((r) => r.batchId == null && r.suggestedId == null && r.candidates.length === 0);
+/** Runs with no batch link where more than one batch could fit: the owner chooses (nothing preselected, never in "Link all"). */
+export const chooseRuns = (runs: ChickRun[]): ChickRun[] => runs.filter((r) => r.batchId == null && r.suggestedId == null && r.candidates.length > 0);
 
 /** "Chicks (14 Sep – 16 Nov), Grower (17 Nov – 2 Dec)": the names a batch's deaths were written under, in date order. */
 export function writtenAs(runs: ChickRun[]): string {

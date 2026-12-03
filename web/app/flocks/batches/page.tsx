@@ -4,7 +4,7 @@ import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listBatches, chickDeathsByRow, listChicksFromOtherFarm, chickDeathRows, chickFeedByBatch, hasChickBatchColumn } from "@/lib/flocklife/load";
 import { FARMS, YASH, farmShort, otherFarm } from "@/lib/farm";
-import { chickRuns, deathsByBatch, noBatchRuns, writtenAs, type ChickRun } from "@/lib/chickBatchRuns";
+import { chickRuns, deathsByBatch, noBatchRuns, chooseRuns, writtenAs, type ChickRun } from "@/lib/chickBatchRuns";
 import { stocksWords } from "@/lib/feedStocks";
 import { listFlocks } from "@/lib/flocks";
 import { PHASES, phaseForAge, changeover, CHANGEOVER_STEPS } from "@/lib/flocklife/phases";
@@ -30,6 +30,7 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
   const byBatch = new Map(deathsByBatch(runs, batches.map((b) => ({ id: b.id, arrival: b.arrival, status: b.status, movedToLayer: b.movedToLayer }))).map((d) => [d.batchId, d]));
   const suggested = runs.filter((r) => r.batchId == null && r.suggestedId != null);
   const noCard = noBatchRuns(runs);
+  const choose = chooseRuns(runs);
   const linkedRuns = runs.filter((r) => r.batchId != null);
   const batchName = (id: number | null) => {
     const b = batches.find((x) => x.id === id);
@@ -188,6 +189,31 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
               <button type="submit">Link all {suggested.length} as suggested</button>
             </form>
           )}
+        </div>
+      )}
+      {choose.length > 0 && (
+        <div className="card stack">
+          <h3 style={{ margin: 0 }}>Choose the batch</h3>
+          <p className="muted an-tiny" style={{ margin: 0 }}>More than one batch could fit each line below, so the app does not pick one. Each is not counted for any batch until you choose its batch and tap Link.</p>
+          <ul className="an-list">
+            {choose.map((r) => (
+              <li key={r.key} className="stack">
+                <span>{runWords(r)} ({r.why}).</span>
+                <form action={linkChickRun} className="row2">
+                  <input type="hidden" name="run" value={runJson(r, 0)} />
+                  <label className="field"><span>Batch</span>
+                    <select name="batch" defaultValue="">
+                      <option value="">— choose the batch —</option>
+                      {[...batches].sort((a, b) => Number(r.candidates.includes(b.id)) - Number(r.candidates.includes(a.id))).map((b) => (
+                        <option key={b.id} value={b.id}>Arrived {b.arrival} · {n0(b.start)} chicks{r.candidates.includes(b.id) ? "" : " (not in the shed then)"}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="submit" className="btn-secondary">Link</button>
+                </form>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {noCard.length > 0 && (
