@@ -6,6 +6,7 @@ import { FARMS, forFarm, CHOOSE_FARM_FIRST } from "@/lib/farm";
 import { withTransaction, pool } from "@/lib/db";
 import { insertDailyProductionRow } from "@/lib/extraction/writeDailyProduction";
 import { applyWholeFarmEggCheck } from "@/lib/eggLedgerCheck";
+import { hasChickBatchColumn } from "@/lib/flocklife/load";
 import { writeEggLedgerSection, writeFeedBox } from "@/lib/extraction/writeLedgerFeed";
 import type { ResolvedEggLedgerSection } from "@/lib/extraction/eggLedgerResolve";
 import type { ResolvedFeedBox } from "@/lib/extraction/feedBoxResolve";
@@ -136,12 +137,38 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
         const { rows: fl } = await client.query(`SELECT section, flag_reason FROM daily_egg_stock_summary WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL AND flagged ORDER BY section`, [farm, day.date]);
         for (const r of fl) flags.push(`${r.section === "big" ? "Big" : "Small"} egg ledger: ${r.flag_reason}`);
       }
-      // chick rows: the day's rows are replaced by what was typed
+      // chick rows: the day's rows are replaced by what was typed. V22b: each line keeps its batch note and batch link
+      // (chick_batch_note, chick_batch_id): from the same line saved before on this day, or, on a new day, from the latest
+      // earlier row with the same written name while that batch is still in the chick shed. The deaths are what was typed.
+      const keep = await client.query(
+        `SELECT DISTINCT ON (lower(trim(c.label_as_written)), c.date = $2::date)
+                lower(trim(c.label_as_written)) AS name, c.row_position, c.date = $2::date AS today, c.chick_batch_note,
+                CASE WHEN c.date = $2::date OR b.id IS NULL OR (b.status <> 'to_anil_farm' AND (b.moved_to_layer_date IS NULL OR b.moved_to_layer_date >= $2::date))
+                     THEN (to_jsonb(c) ->> 'chick_batch_id')::bigint END AS batch_id
+           FROM chick_daily_mortality c
+           LEFT JOIN chick_batches b ON b.id = (to_jsonb(c) ->> 'chick_batch_id')::bigint
+          WHERE c.farm_code = $1 AND c.date <= $2::date AND c.date >= $2::date - 7
+          ORDER BY lower(trim(c.label_as_written)), c.date = $2::date, c.date DESC, c.row_position`,
+        [farm, day.date]
+      );
+      const sameDay = keep.rows.filter((r) => r.today);
+      const earlier = keep.rows.filter((r) => !r.today);
+      const carry = (label: string) => {
+        const name = label.trim().toLowerCase();
+        return sameDay.length ? sameDay.find((r) => r.name === name) : earlier.find((r) => r.name === name);
+      };
+      const withBatch = await hasChickBatchColumn(client);
       await client.query(`DELETE FROM chick_daily_mortality WHERE farm_code = $1 AND date = $2`, [farm, day.date]);
       let pos = 0;
       for (const c of day.chick) {
         pos++;
-        await client.query(`INSERT INTO chick_daily_mortality (farm_code, date, row_position, label_as_written, deaths, source) VALUES ($1,$2,$3,$4,$5,$6)`, [farm, day.date, pos, c.label, c.deaths, SOURCE]);
+        const k = carry(c.label);
+        await client.query(
+          withBatch
+            ? `INSERT INTO chick_daily_mortality (farm_code, date, row_position, label_as_written, deaths, source, chick_batch_note, chick_batch_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`
+            : `INSERT INTO chick_daily_mortality (farm_code, date, row_position, label_as_written, deaths, source, chick_batch_note) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [farm, day.date, pos, c.label, c.deaths, SOURCE, k?.chick_batch_note ?? null, ...(withBatch ? [k?.batch_id ?? null] : [])]
+        );
       }
     });
 

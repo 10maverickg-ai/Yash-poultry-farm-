@@ -171,7 +171,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
         <h3 style={{ marginTop: 0 }}>Chick shed deaths</h3>
         {d.chick.length === 0 ? <p className="muted" style={{ margin: 0 }}>None recorded.</p> : (
           <ul className="an-list">
-            {d.chick.map((c) => (<li key={c.position}>{c.label}: <b>{c.deaths}</b>{c.note ? <span className="muted"> — {c.note}</span> : null}</li>))}
+            {d.chick.map((c) => (<li key={c.position}>{c.label}: <b>{c.deaths}</b>{c.batch ? <span className="muted"> (batch that arrived {c.batch})</span> : null}{c.note ? <span className="muted"> — {c.note}</span> : null}</li>))}
             <li className="muted">Total {chickDeaths}</li>
           </ul>
         )}

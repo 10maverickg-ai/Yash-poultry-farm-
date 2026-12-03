@@ -1,5 +1,7 @@
 import { pool } from "@/lib/db";
 import { otherFarm, type FarmCode } from "@/lib/farm";
+import type { ChickDeathRow as ChickLineRow } from "@/lib/chickBatchRuns";
+import { CHICK_FEED_STOCKS } from "@/lib/feedStocks";
 
 export interface StageEvent { id: number; stage: string; from: string; to: string | null; note: string | null }
 export interface MovementRow { id: number; date: string; change: number; type: string; buyer: string | null; price: number | null; reason: string | null; counterpart: string | null }
@@ -99,4 +101,53 @@ export async function listChicksFromOtherFarm(farm: FarmCode): Promise<{ id: num
     [otherFarm(farm)]
   );
   return rows.map((r) => ({ id: Number(r.id), arrival: String(r.arrival_date).slice(0, 10), count: r.to_anil_farm_count, status: r.status, note: r.note }));
+}
+
+// ---- V22b: chick deaths by batch (see lib/chickBatchRuns.ts) ----
+
+/** Whether migration 0055 (chick_daily_mortality.chick_batch_id) is in this database. Once it is there it stays. */
+let batchColumnSeen = false;
+export async function hasChickBatchColumn(db: { query: typeof pool.query } = pool): Promise<boolean> {
+  if (batchColumnSeen) return true;
+  const { rows } = await db.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'chick_daily_mortality' AND column_name = 'chick_batch_id'`
+  );
+  batchColumnSeen = rows.length > 0;
+  return batchColumnSeen;
+}
+
+/** Every chick death row of the farm, with its batch link (read through to_jsonb so it works before migration 0055). */
+export async function chickDeathRows(farm: FarmCode): Promise<ChickLineRow[]> {
+  const { rows } = await pool.query(
+    `SELECT c.id, c.date::text AS date, c.row_position, c.label_as_written, c.deaths, c.chick_batch_note,
+            (to_jsonb(c) ->> 'chick_batch_id')::bigint AS batch_id
+       FROM chick_daily_mortality c WHERE c.farm_code = $1 ORDER BY c.date, c.row_position`,
+    [farm]
+  );
+  return rows.map((r) => ({ id: Number(r.id), date: r.date, position: r.row_position, label: r.label_as_written, deaths: Number(r.deaths), note: r.chick_batch_note ?? null, batchId: r.batch_id != null ? Number(r.batch_id) : null }));
+}
+
+export interface BatchFeed { batchId: number; bags: number | null; days: number; stocks: string[]; from: string | null; to: string | null }
+/**
+ * V22b: chick feed per batch, ONLY from the links (daily_feed_bag_stock_flocks): the Chick and Grower stocks' "used" on days
+ * their box is linked to the flock that came from the batch (chick_batches.resulting_flock_id or flocks.chick_batch_id).
+ * A batch with no such link gets bags = null ("not linked"); nothing is guessed from dates or names.
+ */
+export async function chickFeedByBatch(farm: FarmCode): Promise<BatchFeed[]> {
+  const { rows } = await pool.query(
+    `WITH bf AS (
+       SELECT b.id AS batch_id, b.arrival_date, f.flock_internal_id
+         FROM chick_batches b
+         JOIN flocks f ON f.farm_code = b.farm_code AND (f.flock_internal_id = b.resulting_flock_id OR f.chick_batch_id = b.id)
+        WHERE b.farm_code = $1)
+     SELECT bf.batch_id, sum(s.consumed_bags)::int AS bags, count(DISTINCT s.date)::int AS days,
+            array_agg(DISTINCT s.flock_group) AS stocks, min(s.date)::text AS mn, max(s.date)::text AS mx
+       FROM bf
+       JOIN daily_feed_bag_stock_flocks j ON j.flock_internal_id = bf.flock_internal_id
+       JOIN daily_feed_bag_stock s ON s.id = j.feed_bag_stock_id
+      WHERE s.farm_code = $1 AND s.deleted_at IS NULL AND s.flock_group = ANY($2) AND s.date >= bf.arrival_date
+      GROUP BY bf.batch_id`,
+    [farm, [...CHICK_FEED_STOCKS]]
+  );
+  return rows.map((r) => ({ batchId: Number(r.batch_id), bags: r.bags != null ? Number(r.bags) : null, days: r.days, stocks: r.stocks ?? [], from: r.mn, to: r.mx }));
 }

@@ -27,6 +27,9 @@ export function sortByFeedStock<T>(rows: T[], group: (r: T) => string): T[] {
  */
 export const ROW_CHECKED_STOCKS = ["LAYER", "NEW_BIRD"] as const;
 export const isRowCheckedStock = (group: string): boolean => (ROW_CHECKED_STOCKS as readonly string[]).includes(group);
+/** V22b: the stocks whose feed can go to a chick batch (Chick, and Grower once the older grower batch has left). Shown per
+ * batch ONLY when the stock's box is linked to the flock that came from the batch; otherwise "not linked". */
+export const CHICK_FEED_STOCKS = ["CHICK", "GROWER"] as const;
 export const NOT_ROW_CHECKED_WORDS = "Grower and Chick feed are not compared with the flock rows (the grower flock's feed is often blank on the page; Chick feed goes to the chick batch).";
 
 export interface StockRowsCheck {

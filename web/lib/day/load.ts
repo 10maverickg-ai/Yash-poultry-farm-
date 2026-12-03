@@ -37,7 +37,7 @@ export interface DayMovement {
 export interface DayData {
   date: string;
   rows: DayFlockRow[];
-  chick: { position: number; label: string; deaths: number; note: string | null }[];
+  chick: { position: number; label: string; deaths: number; note: string | null; batch: string | null }[]; // batch: arrival date of the linked batch (V22b)
   movements: DayMovement[];
   ledger: { section: string; produced: number | null; opening: number | null; closing: number | null; flagged: boolean }[];
   prevDate: string | null;
@@ -69,8 +69,10 @@ export async function loadDay(farm: FarmCode, date: string): Promise<DayData> {
       [farm, date]
     ),
     pool.query(
-      `SELECT row_position, label_as_written, deaths, chick_batch_note
-         FROM chick_daily_mortality WHERE farm_code = $1 AND date = $2 ORDER BY row_position`,
+      `SELECT c.row_position, c.label_as_written, c.deaths, c.chick_batch_note, b.arrival_date::text AS batch_arrival
+         FROM chick_daily_mortality c
+         LEFT JOIN chick_batches b ON b.id = (to_jsonb(c) ->> 'chick_batch_id')::bigint
+        WHERE c.farm_code = $1 AND c.date = $2 ORDER BY c.row_position`,
       [farm, date]
     ),
     pool.query(
@@ -117,7 +119,7 @@ export async function loadDay(farm: FarmCode, date: string): Promise<DayData> {
   return {
     date,
     rows,
-    chick: chick.rows.map((c) => ({ position: c.row_position, label: c.label_as_written, deaths: c.deaths, note: c.chick_batch_note })),
+    chick: chick.rows.map((c) => ({ position: c.row_position, label: c.label_as_written, deaths: c.deaths, note: c.chick_batch_note, batch: c.batch_arrival ?? null })),
     movements: mov.rows.map((m) => ({
       id: Number(m.id),
       flockName: m.flock_name,

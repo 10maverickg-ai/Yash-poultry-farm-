@@ -6,6 +6,7 @@ import { createPlanForBatch } from "@/lib/medicines/chickStore";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
+import { hasChickBatchColumn } from "@/lib/flocklife/load";
 
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 const STAGES = ["chick", "grower", "pre_lay", "layer", "moulting", "sold", "depleted"];
@@ -101,4 +102,79 @@ export async function updateBatch(id: number, formData: FormData) {
     if (flock) await client.query(`UPDATE flocks SET chick_batch_id = $2 WHERE flock_internal_id = $1`, [flock, id]);
   });
   back(path, "Batch updated.", true);
+}
+
+// ---- V22b: link chick death rows to their batch (Flocks → Chick batches) ----
+// Only the link is written (chick_daily_mortality.chick_batch_id, migration 0055); the death numbers are never changed.
+// A run is the rows of one line (row + written name, note or not) between two dates; only rows not linked yet are linked.
+
+interface RunRef { p: number; l: string; f: string; t: string; n: boolean; b: number }
+function parseRun(raw: unknown): RunRef | null {
+  try {
+    const v = JSON.parse(String(raw ?? ""));
+    if (!Number.isInteger(v.p) || typeof v.l !== "string" || !iso.test(v.f) || !iso.test(v.t) || typeof v.n !== "boolean" || !Number.isInteger(v.b)) return null;
+    return v as RunRef;
+  } catch {
+    return null;
+  }
+}
+const NEEDS_0055 = "Linking deaths to a batch needs database update 0055 (one new column, chick_batch_id). Ask Claude to apply it; nothing was changed.";
+
+async function linkRuns(runs: RunRef[], batchOverride: number | null): Promise<{ rows: number; runs: number }> {
+  const farm = await writeFarm();
+  let rows = 0;
+  let done = 0;
+  await withTransaction(async (client) => {
+    for (const r of runs) {
+      const batch = batchOverride ?? r.b;
+      const res = await client.query(
+        `UPDATE chick_daily_mortality c SET chick_batch_id = $6
+          WHERE c.farm_code = $1 AND c.row_position = $2 AND c.label_as_written = $3 AND c.date BETWEEN $4 AND $5
+            AND (c.chick_batch_note IS NOT NULL) = $7 AND c.chick_batch_id IS NULL
+            AND EXISTS (SELECT 1 FROM chick_batches b WHERE b.id = $6 AND b.farm_code = $1)`,
+        [farm, r.p, r.l, r.f, r.t, batch, r.n]
+      );
+      rows += res.rowCount ?? 0;
+      if (res.rowCount) done++;
+    }
+  });
+  return { rows, runs: done };
+}
+
+/** One run: link it to the batch chosen in the form. */
+export async function linkChickRun(formData: FormData) {
+  const path = "/flocks/batches";
+  if (!(await hasChickBatchColumn())) back(path, NEEDS_0055);
+  const run = parseRun(formData.get("run"));
+  const batch = Number(formData.get("batch"));
+  if (!run) back(path, "That line could not be read. Reload the page and try again; nothing was changed.");
+  if (!Number.isInteger(batch) || batch <= 0) back(path, "Choose the batch these deaths belong to.");
+  const r = await linkRuns([run], batch);
+  back(path, r.rows ? `${r.rows} day${r.rows === 1 ? "" : "s"} of “${run.l}” linked to the batch. The death numbers are unchanged.` : "Nothing was linked (those days are already linked, or the batch is not on this farm).", r.rows > 0);
+}
+
+/** Every suggestion shown on the page, in one go (the owner has looked at the list first). */
+export async function linkAllSuggested(formData: FormData) {
+  const path = "/flocks/batches";
+  if (!(await hasChickBatchColumn())) back(path, NEEDS_0055);
+  const runs = formData.getAll("run").map(parseRun).filter((r): r is RunRef => r != null);
+  if (runs.length === 0) back(path, "There was no suggestion to link.");
+  const r = await linkRuns(runs, null);
+  back(path, `${r.rows} day${r.rows === 1 ? "" : "s"} in ${r.runs} line${r.runs === 1 ? "" : "s"} linked to their batch. The death numbers are unchanged.`, r.rows > 0);
+}
+
+/** Undo a link (the rows go back to "not linked"). */
+export async function unlinkChickRun(formData: FormData) {
+  const farm = await writeFarm();
+  const path = "/flocks/batches";
+  if (!(await hasChickBatchColumn())) back(path, NEEDS_0055);
+  const run = parseRun(formData.get("run"));
+  if (!run) back(path, "That line could not be read. Reload the page and try again; nothing was changed.");
+  const res = await pool.query(
+    `UPDATE chick_daily_mortality c SET chick_batch_id = NULL
+      WHERE c.farm_code = $1 AND c.row_position = $2 AND c.label_as_written = $3 AND c.date BETWEEN $4 AND $5
+        AND (c.chick_batch_note IS NOT NULL) = $7 AND c.chick_batch_id = $6`,
+    [farm, run.p, run.l, run.f, run.t, run.b, run.n]
+  );
+  back(path, `${res.rowCount ?? 0} day${res.rowCount === 1 ? "" : "s"} of “${run.l}” are no longer linked to a batch. The death numbers are unchanged.`, true);
 }

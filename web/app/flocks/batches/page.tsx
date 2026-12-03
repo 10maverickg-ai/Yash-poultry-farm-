@@ -2,11 +2,13 @@ import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
-import { listBatches, chickDeathsByRow, listChicksFromOtherFarm } from "@/lib/flocklife/load";
-import { YASH, farmShort, otherFarm } from "@/lib/farm";
+import { listBatches, chickDeathsByRow, listChicksFromOtherFarm, chickDeathRows, chickFeedByBatch, hasChickBatchColumn } from "@/lib/flocklife/load";
+import { FARMS, YASH, farmShort, otherFarm } from "@/lib/farm";
+import { chickRuns, deathsByBatch, noBatchRuns, writtenAs, type ChickRun } from "@/lib/chickBatchRuns";
+import { stocksWords } from "@/lib/feedStocks";
 import { listFlocks } from "@/lib/flocks";
 import { PHASES, phaseForAge, changeover, CHANGEOVER_STEPS } from "@/lib/flocklife/phases";
-import { addBatch, updateBatch } from "../life-actions";
+import { addBatch, updateBatch, linkChickRun, linkAllSuggested, unlinkChickRun } from "../life-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +22,22 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
   const farm = await getFarm();
   if (!farm) return <ChooseFarm title={metadata.title} back="/flocks/batches" />;
   const sp = await searchParams;
-  const [batches, deaths, flocks, incoming] = await Promise.all([listBatches(farm), chickDeathsByRow(farm), listFlocks(farm), listChicksFromOtherFarm(farm)]);
+  const [batches, deaths, flocks, incoming, lineRows, feedByBatch, linkable] = await Promise.all([
+    listBatches(farm), chickDeathsByRow(farm), listFlocks(farm), listChicksFromOtherFarm(farm), chickDeathRows(farm), chickFeedByBatch(farm), hasChickBatchColumn(),
+  ]);
+  // V22b: deaths by batch (linked rows), suggestions waiting for the owner, and lines with no batch card
+  const runs = chickRuns(lineRows, batches.map((b) => ({ id: b.id, arrival: b.arrival, status: b.status, movedToLayer: b.movedToLayer })));
+  const byBatch = new Map(deathsByBatch(runs, batches.map((b) => ({ id: b.id, arrival: b.arrival, status: b.status, movedToLayer: b.movedToLayer }))).map((d) => [d.batchId, d]));
+  const suggested = runs.filter((r) => r.batchId == null && r.suggestedId != null);
+  const noCard = noBatchRuns(runs);
+  const linkedRuns = runs.filter((r) => r.batchId != null);
+  const batchName = (id: number | null) => {
+    const b = batches.find((x) => x.id === id);
+    return b ? `the batch that arrived ${b.arrival}` : "a batch no longer listed";
+  };
+  const runJson = (r: ChickRun, b: number) => JSON.stringify({ p: r.position, l: r.label, f: r.from, t: r.to, n: r.hasNote, b });
+  const runWords = (r: ChickRun) => `Row ${r.position} “${r.label}”${r.hasNote ? " (with a note)" : ""}, ${r.from === r.to ? r.from : `${r.from} to ${r.to}`}: ${n0(r.deaths)} death${r.deaths === 1 ? "" : "s"} on ${r.days} day${r.days === 1 ? "" : "s"}`;
+  const hasStocks = FARMS[farm].feedStocks.length > 0;
   const other = farmShort(otherFarm(farm));
   const STATUS = statusWords(other);
   const yashHistory = farm === YASH; // the two Yash batches whose death rows are read by date below (history before V22)
@@ -56,6 +73,8 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
         const isNewer = yashHistory && b.arrival === "2026-09-18";
         const dead = isOlder ? olderDeaths : isNewer ? row4 : null;
         const base = isOlder ? b.start + 737 : b.start - b.anil;
+        const bd = byBatch.get(b.id);
+        const feed = feedByBatch.find((x) => x.batchId === b.id);
         return (
           <div key={b.id} className="card stack">
             <h3 style={{ margin: 0 }}>
@@ -73,7 +92,25 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
                 {CHANGEOVER_STEPS.map((s) => `${s.days} ${s.mix}`).join(" · ")} <span className="muted">(day split assumed)</span>
               </div>
             )}
-            {dead != null && (
+            {bd && bd.linkedRuns.length > 0 && (
+              <p style={{ margin: 0 }}>
+                Deaths (the register&apos;s rows linked to this batch): <b>{n0(bd.linked)}</b>
+                {b.start - b.anil > 0 ? ` = ${((bd.linked / (b.start - b.anil)) * 100).toFixed(2)}% of ${n0(b.start - b.anil)}` : ""}. Written as {writtenAs(bd.linkedRuns)}.
+              </p>
+            )}
+            {bd && bd.suggested > 0 && (
+              <p className="muted" style={{ margin: 0 }}>
+                {n0(bd.suggested)} more death{bd.suggested === 1 ? "" : "s"} look like this batch&apos;s (written as {writtenAs(bd.suggestedRuns)}); not counted until you confirm them below.
+              </p>
+            )}
+            {hasStocks && (
+              <p className="muted" style={{ margin: 0 }}>
+                {feed && feed.bags != null
+                  ? `Chick feed: ${n0(feed.bags)} bags used on ${feed.days} day${feed.days === 1 ? "" : "s"} (${stocksWords(feed.stocks)} stock, ${feed.from} to ${feed.to}), from the feed boxes linked to ${b.flockName ?? "this batch's flock"}.`
+                  : "Chick feed: not linked. No Chick or Grower feed box is linked to a flock from this batch, so its feed is not shown (nothing is guessed from dates or names)."}
+              </p>
+            )}
+            {dead != null && !(bd && bd.linkedRuns.length > 0) && (
               <p style={{ margin: 0 }}>
                 Deaths recorded {isOlder ? "(rows 1–3 as written, since 12 Aug; the “Anil chicks” row is left out)" : "(row 4 “Chicks”, since 19 Sep)"}: <b>{n0(dead)}</b>
                 {base > 0 ? ` = ${((dead / base) * 100).toFixed(2)}% of ${n0(base)}` : ""}.
@@ -101,9 +138,89 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
         );
       })}
 
-      <h2>Chick shed deaths by row</h2>
+      <h2>Chick deaths by batch</h2>
       <p className="muted an-sub">
-        Row 1 = left side, row 2 = right side (so a rise can be traced to one side). From 19 Sept the first three rows are written “Grower” and row 4 is “Chicks”. The third row before 27 Aug is “meaning not confirmed”.
+        A batch&apos;s deaths are written on a line whose name changes as the birds grow, and the same name can belong to another batch. So deaths are counted for a batch only when you link the line to it. The numbers are always the register&apos;s own; linking never changes them.
+      </p>
+      {!linkable && runs.length > 0 && (
+        <div className="flag-banner">Linking needs database update 0055 (one new column). Until it is applied nothing is counted by batch; the suggestions below show where each line would go.</div>
+      )}
+      {runs.length === 0 && <p className="muted">No chick deaths are written for this farm yet.</p>}
+      {linkedRuns.length > 0 && (
+        <div className="card stack">
+          <h3 style={{ margin: 0 }}>Linked</h3>
+          <ul className="an-list">
+            {linkedRuns.map((r) => (
+              <li key={r.key}>
+                {runWords(r)} → {batchName(r.batchId)}.{" "}
+                <form action={unlinkChickRun} style={{ display: "inline" }}>
+                  <input type="hidden" name="run" value={runJson(r, r.batchId!)} />
+                  <button type="submit" className="btn-secondary btn-small">Unlink</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {suggested.length > 0 && (
+        <div className="card stack">
+          <h3 style={{ margin: 0 }}>Waiting for you to confirm</h3>
+          <p className="muted an-tiny" style={{ margin: 0 }}>Each line below is not counted for any batch yet. Check the batch and tap Link, or link them all at once.</p>
+          <ul className="an-list">
+            {suggested.map((r) => (
+              <li key={r.key} className="stack">
+                <span>{runWords(r)}. Suggested: <b>{batchName(r.suggestedId)}</b> ({r.why}).</span>
+                <form action={linkChickRun} className="row2">
+                  <input type="hidden" name="run" value={runJson(r, r.suggestedId!)} />
+                  <label className="field"><span>Batch</span>
+                    <select name="batch" defaultValue={String(r.suggestedId)}>
+                      {batches.map((b) => (<option key={b.id} value={b.id}>Arrived {b.arrival} · {n0(b.start)} chicks</option>))}
+                    </select>
+                  </label>
+                  <button type="submit" className="btn-secondary">Link</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+          {suggested.length > 1 && (
+            <form action={linkAllSuggested}>
+              {suggested.map((r) => (<input key={r.key} type="hidden" name="run" value={runJson(r, r.suggestedId!)} />))}
+              <button type="submit">Link all {suggested.length} as suggested</button>
+            </form>
+          )}
+        </div>
+      )}
+      {noCard.length > 0 && (
+        <div className="card stack">
+          <h3 style={{ margin: 0 }}>Deaths with no batch card</h3>
+          <p className="muted an-tiny" style={{ margin: 0 }}>These are in the farm&apos;s chick deaths but in no batch (for example an older batch that has no card). Nothing is wrong; link one only if it belongs to a batch above.</p>
+          <ul className="an-list">
+            {noCard.map((r) => (
+              <li key={r.key} className="stack">
+                <span>{runWords(r)} ({r.why}).</span>
+                {batches.length > 0 && (
+                  <form action={linkChickRun} className="row2">
+                    <input type="hidden" name="run" value={runJson(r, 0)} />
+                    <label className="field"><span>Batch</span>
+                      <select name="batch" defaultValue="">
+                        <option value="">— no batch card —</option>
+                        {batches.map((b) => (<option key={b.id} value={b.id}>Arrived {b.arrival} · {n0(b.start)} chicks</option>))}
+                      </select>
+                    </label>
+                    <button type="submit" className="btn-secondary">Link</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <h2>Chick shed deaths by row, as written</h2>
+      <p className="muted an-sub">
+        {yashHistory
+          ? "Row 1 = left side, row 2 = right side (so a rise can be traced to one side). From 19 Sept the first three rows are written “Grower” and row 4 is “Chicks”. The third row before 27 Aug is “meaning not confirmed”."
+          : "Each line under the name written in the register. A line's name can change as the birds grow; see Chick deaths by batch above for each batch's total."}
       </p>
       <div className="card an-scroll">
         <table className="an-table" style={{ minWidth: 0 }}>
