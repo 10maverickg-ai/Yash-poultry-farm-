@@ -1,8 +1,9 @@
+import { housedDayWords } from "@/lib/analytics/henHoused";
 import Link from "next/link";
 import type { BoardEff } from "@/lib/analytics/feedEfficiency";
 import { fcrLabel, type BoardFcr } from "@/lib/analytics/fcr";
 import { EffTrendChart } from "@/components/PeriodCharts";
-import { SEGMENT_NAME, RAMP_DAYS, type Segment } from "@/lib/analytics/engine";
+import { SEGMENT_NAME, RAMP_DAYS, feedStockWords, type Segment } from "@/lib/analytics/engine";
 import type { SegmentPanel } from "@/lib/analytics/segments";
 import type { FeedPair } from "@/lib/analytics/feed";
 
@@ -18,6 +19,10 @@ const WHAT: Record<Segment, string> = {
   main: "Right page of the register: mature flocks, big eggs. Feed is recorded for this group (the one feed box covers these flocks).",
   young: `Left page: young flocks still climbing to peak, small eggs. Feed is shown on the days the register records it for this group. Each flock is "ramping up" for its first ${RAMP_DAYS} days of lay.`,
 };
+
+// V22: a farm with separate feed stocks (Anil farm) is not described as "the one feed box"
+const stocksWords = (stocks: string[]) =>
+  `Mature flocks, big eggs. Feed is recorded for this group. This farm keeps ${stocks.length} separate feed stocks (${stocks.map((g) => feedStockWords(g).replace(/ feed$/, "")).join(", ")}); feed days left is the lowest of them.`;
 
 function Cell({ title, value, sub, words }: { title: string; value: string; sub?: string; words?: boolean }) {
   return (
@@ -74,7 +79,7 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
         {detailHref ? <Link href={detailHref.split("#")[0]} className="plain-link">{SEGMENT_NAME[p.segment]} ›</Link> : SEGMENT_NAME[p.segment]}
         {p.ramping > 0 && <span className="an-pill an-pill-ramping" style={{ marginLeft: "0.5rem" }}>↗ {p.ramping} ramping up</span>}
       </h2>
-      <p className="muted an-sub" style={{ marginTop: 0 }}>{WHAT[p.segment]}</p>
+      <p className="muted an-sub" style={{ marginTop: 0 }}>{p.feedStocks.length && p.segment === "main" ? stocksWords(p.feedStocks) : WHAT[p.segment]}</p>
       {!t ? (
         <p className="muted">No rows for this group on this day.</p>
       ) : (
@@ -178,6 +183,8 @@ export function EggsPerKgCell({ e }: { e: BoardEff }) {
  * V17 hen-housed % over the last 7 days next to the hen-day %: eggs ÷ hens housed (birds moved in or out counted,
  * deaths, culls and sales not), so the gap between the two is what deaths and sales cost. Stand-ins are named.
  */
+// V22: the stand-in day is the farm's own first day in the app (Yash farm 2 Jul 2026)
+const standinDay = (d: string | null) => (d ? housedDayWords(d) : "the first day in the app");
 export function HenHousedCell({ p }: { p: SegmentPanel }) {
   const h = p.hh;
   if (h.hhPct == null) return null;
@@ -187,7 +194,7 @@ export function HenHousedCell({ p }: { p: SegmentPanel }) {
       <div className="an-metric-value">{n1(h.hhPct)}%</div>
       <div className="an-metric-cmp eff-lines">
         <span>eggs ÷ hens housed{p.hd7 != null ? ` · hen-day % for the same days: ${n1(p.hd7)} (eggs ÷ birds alive)` : ""}</span>
-        <span>{h.standins.length === 0 ? "hens housed counted on the flocks' first day in the register" : h.standins.length === h.flocks ? "stand-in: the number housed is not known for these flocks, so the birds on 2 Jul 2026 are used" : `stand-in (birds on 2 Jul 2026) for ${h.standins.join(", ")}`}</span>
+        <span>{h.standins.length === 0 ? "hens housed counted on the flocks' first day in the register" : h.standins.length === h.flocks ? `stand-in: the number housed is not known for these flocks, so the birds on ${standinDay(h.standinFrom)} are used` : `stand-in (birds on ${standinDay(h.standinFrom)}) for ${h.standins.join(", ")}`}</span>
       </div>
     </div>
   );

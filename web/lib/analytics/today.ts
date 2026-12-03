@@ -13,6 +13,7 @@ import {
   type FlockHealth,
   flockHealth,
   type Segment,
+  feedStockWords,
 } from "./engine";
 import { allSegmentPanels } from "./segments";
 import type { PeriodExtras } from "./period";
@@ -106,7 +107,9 @@ export function buildToday(
     }
     if (p.alerts.length === 0) right.push({ id: `noalert-${g}`, title: `No alerts for the ${g === "main" ? "main" : "young"} flocks today.`, href: `/analytics?date=${asOf}#alerts`, group: g });
     if (p.stock && p.stock.days <= 4) right.push({ id: `stock-${g}`, title: `${g === "main" ? "Big" : "Small"} egg stock is ${n1(p.stock.days)} days of laying — eggs are moving.`, detail: `${n0(p.stock.closing)} eggs in the ledger.`, href: `/egg-stock?date=${asOf}`, group: g });
-    if (g === "main" && p.feed.daysLeft != null && p.feed.daysLeft >= 1) right.push({ id: "feed-ok", title: `Feed stock is ${n1(p.feed.daysLeft)} days.`, detail: "The mill delivers every day, so about 1 day in stock is normal.", href: "/feed-bag-stock", group: g });
+    if (g === "main" && p.feed.daysLeft != null && p.feed.daysLeft >= 1) right.push(p.feed.daysLeftStock
+      ? { id: "feed-ok", title: `${feedStockWords(p.feed.daysLeftStock)} stock is ${n1(p.feed.daysLeft)} days.`, detail: "The lowest of the farm's feed stocks; the others have more.", href: "/feed-bag-stock", group: g }
+      : { id: "feed-ok", title: `Feed stock is ${n1(p.feed.daysLeft)} days.`, detail: "The mill delivers every day, so about 1 day in stock is normal.", href: "/feed-bag-stock", group: g });
 
     // ---- wrong now
     // flock health (V12): deaths above usual 2 days running AND eggs falling more than 5% in a week. Shown while it lasts (one item per
@@ -165,7 +168,7 @@ export function buildToday(
       const item: TodayItem = {
         id: `deaths-${d.status}-${c.flockId}`,
         title: `${c.label}: ${d.status === "red" ? "many more birds are dying than usual" : "a few more birds are dying than usual"} (${n2(d.weekPct)}% this week).`,
-        detail: `${d.usual != null ? `Our usual is ${n2(d.usual)}% a week (${d.seasonLabel}); ` : `Our usual is not learned yet, so the starting limits apply (amber ${n2(d.amber)}%, red ${n2(d.red)}%); `}the breeder's book says ${d.bookPct != null ? n2(d.bookPct) + "%" : "–"}.${c.heatNote ? ` ${c.heatNote[0].toUpperCase()}${c.heatNote.slice(1)}.` : ""}`,
+        detail: `${d.usual != null ? `Our usual is ${n2(d.usual)}% a week (${d.seasonLabel}); ` : `Our usual is not learned yet, so the starting limits apply (amber ${n2(d.amber)}%, red ${n2(d.red)}%); `}${d.bookPct != null ? `the breeder's book says ${n2(d.bookPct)}%` : ctx.flockById.get(c.flockId)?.breed ? "the breeder's book says –" : "breed not set, so it is not compared with a breeder's book (set the breed on the Flocks screen)"}.${c.heatNote ? ` ${c.heatNote[0].toUpperCase()}${c.heatNote.slice(1)}.` : ""}`,
         href: flockHref(c),
         group: g,
       };

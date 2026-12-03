@@ -31,12 +31,13 @@ export interface HensHoused {
 }
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const dmy = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+/** "2 Jul 2026": the day a stand-in count is from (the first day of the farm's data in the app). */
+export const housedDayWords = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 
 /** The number of hens housed for a flock, with where it comes from; null when the flock has no rows. */
 export function hensHoused(ctx: Ctx, flockId: string): HensHoused | null {
   const own = OWNER_HENS_HOUSED[flockId];
-  if (own) return { flockId, count: own.count, date: own.date, source: "owner", note: `${own.count.toLocaleString("en-IN")} hens housed on ${dmy(own.date)}, as given by the owner` };
+  if (own) return { flockId, count: own.count, date: own.date, source: "owner", note: `${own.count.toLocaleString("en-IN")} hens housed on ${housedDayWords(own.date)}, as given by the owner` };
   const rows = ctx.byFlock.get(flockId) ?? [];
   const first = rows[0];
   if (!first || first.pop == null) return null;
@@ -45,8 +46,8 @@ export function hensHoused(ctx: Ctx, flockId: string): HensHoused | null {
   if (count <= 0) return null;
   const fromStart = first.date <= ctx.dates[0];
   return fromStart
-    ? { flockId, count, date: first.date, source: "standin", note: `stand-in: ${count.toLocaleString("en-IN")} birds at the start of ${dmy(first.date)}, the first day in the app; the number housed is not known` }
-    : { flockId, count, date: first.date, source: "register", note: `${count.toLocaleString("en-IN")} hens housed: the birds at the start of the flock's first day in the register (${dmy(first.date)})` };
+    ? { flockId, count, date: first.date, source: "standin", note: `stand-in: ${count.toLocaleString("en-IN")} birds at the start of ${housedDayWords(first.date)}, the first day in the app; the number housed is not known` }
+    : { flockId, count, date: first.date, source: "register", note: `${count.toLocaleString("en-IN")} hens housed: the birds at the start of the flock's first day in the register (${housedDayWords(first.date)})` };
 }
 
 /** Movement types that move birds between flocks or farms (they change the hens housed); deaths, culls and sales do not. */

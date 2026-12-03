@@ -7,7 +7,7 @@ import { BAG_KG, monthEconomics, periodEconomics } from "@/lib/costs/engine";
 import { farmAverages, partialMonthWords } from "@/lib/costs/costWords";
 import { loadEngineInput } from "@/lib/analytics/load";
 import { buildCtx } from "@/lib/analytics/engine";
-import { hensHoused, housedOn } from "@/lib/analytics/henHoused";
+import { hensHoused, housedDayWords, housedOn } from "@/lib/analytics/henHoused";
 import { fcrOf } from "@/lib/analytics/fcr";
 import type { Dataset } from "./types";
 
@@ -38,7 +38,7 @@ export async function productionDataset(farm: FarmCode, month: string): Promise<
   const housedFor = (fid: string, d: string) => {
     if (!housed.has(fid)) housed.set(fid, hensHoused(ctx, fid));
     const h = housed.get(fid);
-    return h && d >= h.date ? { n: housedOn(ctx, h, d), standin: h.source === "standin" } : null;
+    return h && d >= h.date ? { n: housedOn(ctx, h, d), standin: h.source === "standin", date: h.date } : null;
   };
   return {
     name: "Daily production",
@@ -70,14 +70,14 @@ export async function productionDataset(farm: FarmCode, month: string): Promise<
       eggsPerKg: r.feed_bags != null && r.feed_bags > 0 ? Math.round(((r.eggs_total ?? 0) / (r.feed_bags * BAG_KG)) * 100) / 100 : null,
       ...(() => {
         const h = housedFor(r.fid, String(r.date).slice(0, 10));
-        return { housed: h?.n ?? null, hh: h && h.n > 0 ? Math.round(((r.eggs_total ?? 0) / h.n) * 10000) / 100 : null, housedFrom: h ? (h.standin ? "stand-in: birds on 2 Jul 2026" : "register / owner") : "" };
+        return { housed: h?.n ?? null, hh: h && h.n > 0 ? Math.round(((r.eggs_total ?? 0) / h.n) * 10000) / 100 : null, housedFrom: h ? (h.standin ? `stand-in: birds on ${housedDayWords(h.date)}` : "register / owner") : "" };
       })(),
       ...(() => {
         const x = fcrOf(ctx, [{ date: String(r.date).slice(0, 10), flockId: r.fid, eggs: r.eggs_total, feed: r.feed_bags }]);
         return { gPerEgg: x.feedPerEggG, eggKg: x.eggKg > 0 ? x.eggKg : null, fcr: x.fcr, fcrStd: x.standardFcr };
       })(),
     })),
-    notes: ["HD % is calculated as eggs ÷ birds × 100 (not the supervisor's written %).", "Group = Main (big eggs, right page) or Young (small eggs, left page). The totals row adds every flock; filter the Group column for per-group numbers.", "Birds are the end-of-day count from the register.", `Eggs per kg feed = eggs ÷ (feed bags × ${BAG_KG} kg) for that flock and day; empty when the register has no feed figure (feed not recorded). The totals row pools the rows with feed: their eggs ÷ their feed, never an average of the rows.`, "Hen-housed % = eggs ÷ hens housed × 100 (the breeder's definition): hens housed are counted on the flock's first day in the register (BAB-9, 10, 11) or given by the owner; for flocks already laying when the app's data starts, the birds on 2 Jul 2026 are a stand-in. Birds moved in or out change the number from that day; deaths, culls and sales do not.", "Feed g per egg = feed kg × 1000 ÷ eggs (exact). FCR = feed kg ÷ egg kg, ESTIMATED: egg kg = eggs × the BV300 standard egg weight for the flock's age (unless a real weighing is stored); empty when there is no feed figure or no egg-weight reference (another breed, or past week 100 of the breeder's table). The totals row pools both (all feed ÷ all eggs or egg kg of the rows with feed)."],
+    notes: ["HD % is calculated as eggs ÷ birds × 100 (not the supervisor's written %).", "Group = Main (big eggs, right page) or Young (small eggs, left page). The totals row adds every flock; filter the Group column for per-group numbers.", "Birds are the end-of-day count from the register.", `Eggs per kg feed = eggs ÷ (feed bags × ${BAG_KG} kg) for that flock and day; empty when the register has no feed figure (feed not recorded). The totals row pools the rows with feed: their eggs ÷ their feed, never an average of the rows.`, `Hen-housed % = eggs ÷ hens housed × 100 (the breeder's definition): hens housed are counted on the flock's first day in the register (BAB-9, 10, 11) or given by the owner; for flocks already laying when the app's data starts, the birds on ${ctx.dates[0] ? housedDayWords(ctx.dates[0]) : "the first day in the app"} are a stand-in. Birds moved in or out change the number from that day; deaths, culls and sales do not.`, "Feed g per egg = feed kg × 1000 ÷ eggs (exact). FCR = feed kg ÷ egg kg, ESTIMATED: egg kg = eggs × the BV300 standard egg weight for the flock's age (unless a real weighing is stored); empty when there is no feed figure or no egg-weight reference (another breed, or past week 100 of the breeder's table). The totals row pools both (all feed ÷ all eggs or egg kg of the rows with feed)."],
     formulas: { hd: (row) => `IF(E${row}>0,ROUND(H${row}/E${row}*100,2),"")`, eggsPerKg: (row) => `IF(AND(ISNUMBER(G${row}),G${row}>0),ROUND(H${row}/(G${row}*${BAG_KG}),2),"")`, hh: (row) => `IF(AND(ISNUMBER(K${row}),K${row}>0),ROUND(H${row}/K${row}*100,2),"")`, gPerEgg: (row) => `IF(AND(ISNUMBER(G${row}),G${row}>0,H${row}>0),G${row}*${BAG_KG}*1000/H${row},"")`, fcr: (row) => `IF(AND(ISNUMBER(G${row}),ISNUMBER(O${row}),O${row}>0),G${row}*${BAG_KG}/O${row},"")` },
   };
 }

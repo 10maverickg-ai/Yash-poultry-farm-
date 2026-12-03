@@ -88,7 +88,11 @@ export function FeedBagStockForm({
   }
 
   const [cards, setCards] = useState<GroupCard[]>(
-    initialCards.length > 0 ? initialCards : stocks.length > 0 ? stocks.map((g) => ({ ...blankCard(), groupName: g })) : [blankCard()]
+    // a farm with separate stocks (Anil farm) always gets a card for each of its stocks: the saved ones, then a blank,
+    // pre-named card for each stock not entered yet that day. Yash farm: the saved cards, or one blank card.
+    stocks.length > 0
+      ? [...initialCards, ...stocks.filter((g) => !initialCards.some((c) => c.groupName === g)).map((g) => ({ ...blankCard(), groupName: g }))]
+      : initialCards.length > 0 ? initialCards : [blankCard()]
   );
 
   const setCard = (key: number, patch: Partial<GroupCard>) =>

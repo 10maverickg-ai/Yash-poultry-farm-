@@ -221,7 +221,8 @@ export interface FlockPeriod {
   henHousedPct: number | null;
   eggsPerHenHoused: number | null; // eggs per hen housed laid in the period
   hensHoused: number | null; // hens housed, average over the period's days (= the number housed when no birds were moved)
-  housedSource: HousedSource | null; // "register" / "owner" = real; "standin" = the 2 Jul count, labelled
+  housedSource: HousedSource | null; // "register" / "owner" = real; "standin" = the count on the farm's first day in the app, labelled
+  housedDate: string | null; // V22: the day the number housed is counted on (for a stand-in: the farm's first day in the app)
   bookHenHousedPct: number | null; // the breeder's hen-housed % for the same days (only when the number housed is real)
   /** V18 FCR over the flock's days with feed: feed kg ÷ egg kg (egg weight from the BV300 standard unless an actual weight is stored). */
   fcrEstimated: number | null;
@@ -544,8 +545,8 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
       ...(() => {
         const h = henHousedFor(ctx, flockId, rs[rs.length - 1].date, rs[0].date);
         return h
-          ? { henHousedPct: h.hhPct, eggsPerHenHoused: h.perHen, hensHoused: Math.round(h.henDays / h.days), housedSource: h.housed.source, bookHenHousedPct: h.book.hhPct }
-          : { henHousedPct: null, eggsPerHenHoused: null, hensHoused: null, housedSource: null, bookHenHousedPct: null };
+          ? { henHousedPct: h.hhPct, eggsPerHenHoused: h.perHen, hensHoused: Math.round(h.henDays / h.days), housedSource: h.housed.source, housedDate: h.housed.date, bookHenHousedPct: h.book.hhPct }
+          : { henHousedPct: null, eggsPerHenHoused: null, hensHoused: null, housedSource: null, housedDate: null, bookHenHousedPct: null };
       })(),
       ...(() => {
         const f = fcrOf(ctx, rs);

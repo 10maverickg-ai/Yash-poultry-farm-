@@ -14,7 +14,7 @@ const num = (x: unknown): number | null => (x == null ? null : Number(x));
 export async function loadEngineInput(farm: FarmCode): Promise<EngineInput> {
   const [flocks, prod, mov, egg, box, junction, chick, std, moult, ff, kstd, overrides, segHist, weather, eggWeights] = await Promise.all([
     pool.query(
-      `SELECT flock_internal_id, display_label, breed, placement_date, placement_date_confirmed, segment, placement_is_chick_date
+      `SELECT flock_internal_id, display_label, breed, placement_date, placement_date_confirmed, segment, placement_is_chick_date, current_shed
          FROM flocks WHERE farm_code = $1`,
       [farm]
     ),
@@ -105,11 +105,18 @@ export async function loadEngineInput(farm: FarmCode): Promise<EngineInput> {
     (flockIdsByBox.get(k) ?? flockIdsByBox.set(k, []).get(k)!).push(j.flock_internal_id);
   }
 
+  // V22 B: a farm can have two flocks with the same name (Anil farm's BAB-II in sheds 5 and 2); they are told apart by
+  // their shed wherever the engine names a flock ("BAB-II (Shed 5)"). A name used once stays exactly as it is.
+  const sameName = new Map<string, number>();
+  for (const f of flocks.rows) sameName.set(f.display_label, (sameName.get(f.display_label) ?? 0) + 1);
+  const nameOf = (f: { display_label: string; current_shed: string | null }) =>
+    (sameName.get(f.display_label) ?? 0) > 1 ? `${f.display_label} (${f.current_shed ?? "no shed"})` : f.display_label;
+
   return {
     farm,
     flocks: flocks.rows.map((f) => ({
       id: f.flock_internal_id,
-      label: f.display_label,
+      label: nameOf(f),
       breed: f.breed,
       placementDate: f.placement_date ? String(f.placement_date).slice(0, 10) : null,
       placementConfirmed: f.placement_date_confirmed === true,

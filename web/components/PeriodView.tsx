@@ -1,3 +1,4 @@
+import { housedDayWords } from "@/lib/analytics/henHoused";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import Link from "next/link";
 import { watchList, lastDayOfData, SEGMENTS, SEGMENT_NAME, type AlertKind, type Ctx, type Segment } from "@/lib/analytics/engine";
@@ -176,7 +177,7 @@ function FlockTable({ s }: { s: PeriodSummary }) {
         </tbody>
       </table>
       {s.flocks.some((f) => f.fcrEstimated != null) && <p className="muted an-foot">FCR (est.) = feed kg ÷ egg kg, eggs counted at the BV300 standard weight for each flock&apos;s age (the farm does not weigh eggs yet); lower is better; the book for the same days in brackets. Feed g per egg needs no egg weight, so it is exact.</p>}
-      {s.flocks.some((f) => f.housedSource === "standin") && <p className="muted an-foot">Hen-housed % = eggs ÷ hens housed (birds moved in or out counted; deaths, culls and sales not). * against the birds on 2 Jul 2026 (a stand-in): the number housed is not known for those flocks.</p>}
+      {s.flocks.some((f) => f.housedSource === "standin") && <p className="muted an-foot">Hen-housed % = eggs ÷ hens housed (birds moved in or out counted; deaths, culls and sales not). * against the birds on {housedDayWords(s.flocks.find((f) => f.housedSource === "standin")?.housedDate ?? "")} (a stand-in): the number housed is not known for those flocks.</p>}
     </div>
   );
 }

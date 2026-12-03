@@ -1,6 +1,7 @@
 // Tests the BAFTA rate message parser on the sample SMS and layout variants.
 //   node scripts/rates-check.mts
 import { parseRateMessages, parseNetPriceList, rateNumbers, findDate, classifySale, salePrice } from "../lib/rates/parse.ts";
+import { ANIL, YASH } from "../lib/farm.ts";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -34,6 +35,14 @@ eq("classify: 'sale' with a big lot -> farmfresh (big or small grade does not ma
 eq("classify: label says local -> local", classifySale({ category: "sale", label: "Local sale", eggs: 900 }), "local");
 eq("classify: a small lot of 120 eggs is never Farmfresh", classifySale({ category: "sale", label: "Sale", eggs: 120 }), "local");
 eq("classify: 150 eggs is still a small lot; 180 is not", [classifySale({ category: "sale", label: "Sale", eggs: 150 }), classifySale({ category: "sale", label: "Sale", eggs: 180 })], ["local", "farmfresh"]);
+// V22: each farm's own size rule. Yash farm: unchanged (150 eggs). Anil farm: up to 500 trays is local (rate + 0.01),
+// more than 500 trays is Farmfresh (rate − 0.03); 400–500 trays (450 is local there) is local.
+const T = 30;
+eq("Yash farm (farm given): the same 150-egg rule as before", [classifySale({ category: "sale", label: "Sale", eggs: 150, farm: YASH }), classifySale({ category: "sale", label: "Sale", eggs: 180, farm: YASH })], ["local", "farmfresh"]);
+eq("Anil farm: 300, 400, 450 and 500 trays are local", [300, 400, 450, 500].map((t) => classifySale({ category: "sale", label: "SALE (-)", eggs: t * T, farm: ANIL })), ["local", "local", "local", "local"]);
+eq("Anil farm: 501 and 600 trays are Farmfresh", [501, 600].map((t) => classifySale({ category: "sale", label: "SALE (-)", eggs: t * T, farm: ANIL })), ["farmfresh", "farmfresh"]);
+eq("Anil farm: a 'local' label or category is local at any size", [classifySale({ category: "sale", label: "Local", eggs: 900 * T, farm: ANIL }), classifySale({ category: "local_sale", label: "Ashok", eggs: 900 * T, farm: ANIL })], ["local", "local"]);
+eq("Anil farm prices: local = rate + 0.01, Farmfresh = rate − 0.03 (rate 5.70)", [salePrice(5.7, classifySale({ category: "sale", label: "SALE", eggs: 450 * T, farm: ANIL })), salePrice(5.7, classifySale({ category: "sale", label: "SALE", eggs: 600 * T, farm: ANIL }))], [5.71, 5.67]);
 // V9 J9: the owner's own price list is his NET selling price; stored BAFTA rate = list + 0.03
 {
   const list = parseNetPriceList("19 Oct 2026  5.22\n20-10-2026 5.30\n2026-10-21: ₹5.41");

@@ -30,7 +30,8 @@ const leaks = (t: string) => forms.some((f) => t.includes(f));
 const ok = (name: string, cond: boolean, detail = "") => { if (!cond) bad++; const l = `${cond ? "PASS" : "FAIL"}  ${name}${detail && !cond ? "  " + (leaks(detail) ? "(detail hidden: it has the number)" : detail.slice(0, 200)) : ""}`; printed.push(l); console.log(l); };
 
 const { pool } = await import("../lib/db");
-const { ACTIVE_FARM } = await import("../lib/farm");
+// V22: with no farm chosen the app shows Yash farm (DEFAULT_FARM); the person is added there
+const { DEFAULT_FARM: ACTIVE_FARM, FARM_COOKIE } = await import("../lib/farm");
 const { tablesReady } = await import("../lib/whatsapp/runner");
 if (!(await tablesReady(pool as any))) { console.log("FAIL  migration 0054 is not applied in this database"); await pool.end(); process.exit(1); }
 
@@ -122,6 +123,20 @@ try {
   ok("switch off: the person is shown as switched off", (await pool.query(`SELECT active FROM alert_recipients WHERE id = $1`, [personId])).rows[0]?.active === false && /switched off/.test(await p.innerText("main")));
   ok("no page errors", errs.length === 0, errs.join(" | "));
   await ctx.close();
+
+  // ---- V22: the lists are per farm. On Anil farm the person added on Yash farm is not listed and the page says which farm;
+  // on Both the page asks to choose a farm first and has no form to add anyone.
+  const host = new URL(BASE).hostname;
+  for (const [choice, words] of [["APF", /Anil farm/], ["ALL", /Choose Yash farm or Anil farm/]] as const) {
+    const c3 = await b.newContext({ ...pw.devices["iPhone 13"], viewport: { width: 390, height: 844 } });
+    await c3.addCookies([{ name: FARM_COOKIE, value: choice, domain: host, path: "/" }]);
+    const q = await c3.newPage();
+    await q.goto(BASE + "/settings/whatsapp", { waitUntil: "networkidle" });
+    const text = await q.innerText("main");
+    ok(`${choice === "ALL" ? "Both" : "Anil farm"}: the page says ${choice === "ALL" ? "to choose a farm first" : "which farm it is for"}`, words.test(text), text.slice(0, 160));
+    ok(`${choice === "ALL" ? "Both" : "Anil farm"}: the person added on Yash farm is not listed${choice === "ALL" ? " and nothing can be added" : ""}`, !/Check person/.test(text) && (choice !== "ALL" || (await q.locator("main input[name=phone]").count()) === 0));
+    await c3.close();
+  }
 
   // ---- 3. sizes at 360, 390 (phones) and 820 (iPad), with both forms open
   for (const w of [360, 390, 820]) {

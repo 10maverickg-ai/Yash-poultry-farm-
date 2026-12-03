@@ -12,9 +12,10 @@ import type { AddressInfo } from "node:net";
 import { loadInput } from "./fixtureInput.mts";
 import { buildFarmCtx } from "../lib/analytics/ctx";
 import { alertsFor, type Alert, type AlertKind } from "../lib/analytics/engine";
-import { alertLine, buildSummary, cleanParam, lineFor, LIST_LIMIT, renderTemplate, severityOf, TEMPLATE_TEXT, TEMPLATE_NO_ENTRY, TEMPLATE_SUMMARY } from "../lib/whatsapp/lines";
+import { alertLine, buildFarmSummary, buildSummary, cleanParam, reminderWords, lineFor, LIST_LIMIT, renderTemplate, severityOf, TEMPLATE_TEXT, TEMPLATE_NO_ENTRY, TEMPLATE_SUMMARY } from "../lib/whatsapp/lines";
 import { hideNumbers, maskPhone, readWhatsAppEnv, sendTemplate, type WhatsAppEnv } from "../lib/whatsapp/send";
 import { normalizePhone } from "../lib/whatsapp/phone";
+import { ANIL, YASH } from "../lib/farm";
 import { DEFAULT_RETRY_DELAY_MS, runWhatsAppAlerts, sendTestMessage, tablesReady, type Db } from "../lib/whatsapp/runner";
 
 const fx = process.argv[2];
@@ -53,6 +54,19 @@ ok("16 Nov: header and count", s16.header === "16 Nov 2026" && s16.count === "2"
 ok("16 Nov: the message as Papa reads it",
   renderTemplate(TEMPLATE_SUMMARY, s16.lang, [s16.header], [s16.count, s16.list]) ===
     `Farm alerts for 16 Nov 2026\nNew alerts from the farm app (2): ${exp16} Open the app to see the numbers and what to do.\nSent by the farm app\n[Open app]`);
+
+// V22: one message, a part per farm, each starting with the farm's name (Yash farm first). The Anil farm part here re-uses
+// the 16 Nov deaths alert under a Roman label, only to see the layout.
+{
+  const anilAlert = { ...bab4!, key: `${bab4!.key}|anil`, flockLabel: "BAB-IV", registerLabel: "BAB-IV" };
+  const two = buildFarmSummary([{ farm: YASH, alerts: d16 }, { farm: ANIL, alerts: [anilAlert] }], "en", "2026-11-16");
+  ok("two farms, English: \"Yash farm: 1) … | Anil farm: 1) …\"", two.list.startsWith("Yash farm: 1) BAB-4: 21 birds died on 16 Nov (usual 9) • 2) Big eggs") && / \| Anil farm: 1\) BAB-IV: 21 birds died on 16 Nov \(usual 9\)$/.test(two.list) && two.count === "3", two.list);
+  const twoHi = buildFarmSummary([{ farm: YASH, alerts: d16 }, { farm: ANIL, alerts: [anilAlert] }], "hi", "2026-11-16");
+  ok("two farms, Hindi: each part starts with the farm's Hindi name", twoHi.list.startsWith("यश फ़ार्म: 1) ") && twoHi.list.includes(" | अनिल फ़ार्म: 1) "), twoHi.list);
+  const twoBoth = buildFarmSummary([{ farm: YASH, alerts: [] }, { farm: ANIL, alerts: [anilAlert] }], "both", "2026-11-16");
+  ok("one farm with alerts: only its part, named in both languages", twoBoth.list.startsWith("Anil farm / अनिल फ़ार्म: 1) BAB-IV") && !twoBoth.list.includes("Yash farm"), twoBoth.list);
+  ok("the reminder names the farms: \"Yash farm and Anil farm on 29 Nov 2026\"", reminderWords([YASH, ANIL], "2026-11-29", "en") === "Yash farm and Anil farm on 29 Nov 2026" && reminderWords([ANIL], "2026-11-29", "hi") === "अनिल फ़ार्म, 29 नवंबर 2026");
+}
 
 // 22 Nov, BAB-4: 15 deaths, but its usual over 15–21 Nov is 8+21+8+13+8+12+11 = 81 ÷ 7 = 11.6 a day; 15 is not more than
 // 2 × 11.6 = 23.1, so the engine raises NO deaths alert (the rule is not changed here). The message has the egg build-up only:
@@ -159,6 +173,7 @@ if (!(await tablesReady(db))) {
   process.exit(1);
 }
 const FARM = `TEST_WA_${randomUUID().slice(0, 8)}`;
+const FARM2 = `TEST_WB_${randomUUID().slice(0, 8)}`;
 type Got = { path: string; auth: string; body: { to: string; template: { name: string; language: { code: string }; components: { type: string; parameters: { text: string }[] }[] } } };
 const got: Got[] = [];
 let mode: "ok" | "fail" | "fail-once" = "ok";
@@ -195,6 +210,7 @@ const run = async (env: WhatsAppEnv, alerts: Alert[], asOf: string, now: string,
 const rows = async (where = "") => (await pool.query(`SELECT alert_key, status, error_text, provider_message_id, recipient_id, batch_id FROM alert_deliveries WHERE farm_code = $1 ${where} ORDER BY id`, [FARM])).rows;
 try {
   const ins = async (name: string, phone: string, language: string) => Number((await pool.query(`INSERT INTO alert_recipients (farm_code, name, phone_e164, language) VALUES ($1, $2, $3, $4) RETURNING id`, [FARM, name, phone, language])).rows[0].id);
+  const ins2 = async (name: string, phone: string, language: string) => Number((await pool.query(`INSERT INTO alert_recipients (farm_code, name, phone_e164, language) VALUES ($1, $2, $3, $4) RETURNING id`, [FARM2, name, phone, language])).rows[0].id);
   const papa = await ins("Papa (test)", FATHER, "both");
   const me = await ins("Owner (test)", OWNER, "en");
   const MORNING_17 = "2026-11-17T03:00:00Z"; // 08:30 India time
@@ -216,8 +232,8 @@ try {
   ok("live: sent to the right numbers, with the token, at /{phone number id}/messages", !!toPapa && !!toMe && got.every((g) => g.auth === `Bearer ${TOKEN}` && g.path === "/TESTPHONEID/messages"));
   const params = (g: Got | undefined, t: string) => g?.body.template.components.find((c) => c.type === t)?.parameters.map((p) => p.text) ?? [];
   ok("live: template farm_alerts_summary, English template for Both and for English", got.every((g) => g.body.template.name === TEMPLATE_SUMMARY && g.body.template.language.code === "en"));
-  ok("live: Papa (Both) gets the hand-worked 16 Nov list", params(toPapa, "header")[0] === "16 Nov 2026" && params(toPapa, "body")[0] === "2" && params(toPapa, "body")[1] === exp16, params(toPapa, "body")[1]);
-  ok("live: the owner (English) gets English only", !dev.test(params(toMe, "body")[1] ?? "") && (params(toMe, "body")[1] ?? "").startsWith("1) BAB-4: 21 birds died on 16 Nov (usual 9)"));
+  ok("live: Papa (Both) gets the hand-worked 16 Nov list", params(toPapa, "header")[0] === "16 Nov 2026" && params(toPapa, "body")[0] === "2" && params(toPapa, "body")[1] === `${FARM}: ${exp16}`, params(toPapa, "body")[1]);
+  ok("live: the owner (English) gets English only", !dev.test(params(toMe, "body")[1] ?? "") && (params(toMe, "body")[1] ?? "").startsWith(`${FARM}: 1) BAB-4: 21 birds died on 16 Nov (usual 9)`));
   ok("live: no variable holds a new line or a tab", got.every((g) => g.body.template.components.every((c) => c.parameters.every((p) => !/[\n\t]| {5,}/.test(p.text)))));
   ok("live: the deliveries say sent, with WhatsApp's message id", (await rows("AND status = 'sent'")).length === 4 && (await rows("AND status = 'sent'")).every((x) => String(x.provider_message_id).startsWith("wamid.TEST")));
   const n0 = got.length;
@@ -279,9 +295,31 @@ try {
   ok("evening run with figures in: no reminder", r.reminder === "figures are in" && got.length === gotR);
   r = await run(liveEnv, [], "2026-11-28", "2026-11-29T15:00:00Z", noFigures);
   const rem = got[got.length - 1];
-  ok("evening run, no figures for today: the reminder template, with the date", r.reminder === "sent" && got.length === gotR + 1 && rem.body.template.name === TEMPLATE_NO_ENTRY && params(rem, "body")[0] === "29 Nov 2026");
+  ok("evening run, no figures for today: the reminder template, with the date", r.reminder === "sent" && got.length === gotR + 1 && rem.body.template.name === TEMPLATE_NO_ENTRY && params(rem, "body")[0] === `${FARM} on 29 Nov 2026`, params(rem, "body")[0]);
   r = await run(liveEnv, [], "2026-11-28", "2026-11-29T15:40:00Z", noFigures);
   ok("the reminder goes once for that date", r.reminder === "already sent" && got.length === gotR + 1);
+
+  // V22: two farms in one run (two made-up farm codes). Papa is on both lists → ONE message with a part for each farm; the
+  // owner is switched on for the second farm only → one message with that part only. The evening reminder names both.
+  // (the owner was switched off for the first farm above and stays off there)
+  await ins2("Papa (test)", FATHER, "both");
+  await ins2("Owner (test)", OWNER, "en");
+  const gotF = got.length;
+  const anil16 = d16.filter((a) => a.kind === "high_mortality").map((a) => ({ ...a, key: `${a.key}|f2` }));
+  r = await runWhatsAppAlerts({ db, env: liveEnv, farms: [FARM, FARM2], now: new Date("2026-12-01T03:00:00Z"), send: { baseUrl }, retryDelayMs: 0, sleep: async () => {}, log: (l) => logs.push(l),
+    loadAlerts: async (f) => (f === FARM ? { asOf: "2026-11-30", alerts: day("2026-11-16").map((a) => ({ ...a, key: `${a.key}|f1`, date: "2026-11-30" })) } : { asOf: "2026-11-30", alerts: anil16.map((a) => ({ ...a, date: "2026-11-30" })) }), hasEntriesFor: async () => true });
+  reports.push(r);
+  const papaMsg = got.slice(gotF).find((g) => g.body.to === FATHER.slice(1));
+  const meMsg = got.slice(gotF).find((g) => g.body.to === OWNER.slice(1));
+  ok("two farms: one message per person, not one per farm", got.length === gotF + 2 && r.messages === 2 && r.farms.length === 2, JSON.stringify({ n: got.length - gotF, m: r.messages }));
+  ok("two farms: Papa's message has a part for each farm, in order", !!papaMsg && params(papaMsg, "body")[1].startsWith(`${FARM}: 1) `) && params(papaMsg, "body")[1].includes(` | ${FARM2}: 1) `) && params(papaMsg, "body")[0] === "3", papaMsg && params(papaMsg, "body")[1]);
+  ok("two farms: the owner (on the second farm only) gets that farm's part only", !!meMsg && params(meMsg, "body")[1].startsWith(`${FARM2}: 1) `) && !params(meMsg, "body")[1].includes(`${FARM}:`), meMsg && params(meMsg, "body")[1]);
+  ok("two farms: each farm's deliveries are written under that farm", (await pool.query(`SELECT count(*) FROM alert_deliveries WHERE farm_code = $1 AND alert_key LIKE '%|f2'`, [FARM2])).rows[0].count === "2" && (await pool.query(`SELECT count(*) FROM alert_deliveries WHERE farm_code = $1 AND alert_key LIKE '%|f2'`, [FARM])).rows[0].count === "0");
+  const gotE = got.length;
+  r = await runWhatsAppAlerts({ db, env: liveEnv, farms: [FARM, FARM2], now: new Date("2026-12-01T15:00:00Z"), send: { baseUrl }, retryDelayMs: 0, sleep: async () => {}, log: (l) => logs.push(l), loadAlerts: async () => ({ asOf: "2026-11-30", alerts: [] }), hasEntriesFor: async () => false });
+  reports.push(r);
+  const papaRem = got.slice(gotE).find((g) => g.body.to === FATHER.slice(1));
+  ok("two farms, evening, no figures on either: Papa gets ONE reminder naming both farms", got.slice(gotE).filter((g) => g.body.to === FATHER.slice(1)).length === 1 && params(papaRem, "body")[0] === `${FARM} and ${FARM2} on 1 Dec 2026`, papaRem && params(papaRem, "body")[0]);
 
   // the test message: says what is missing; with the settings, sends the summary template with TEST in it
   const t0 = await sendTestMessage({ db, env: { ...dryEnv, token: null, phoneNumberId: null }, farmCode: FARM }, papa);
@@ -303,11 +341,11 @@ try {
   ok("no number in the job's answers", !leaks(JSON.stringify(reports)));
   ok("no number in the error texts written down", !leaks(stored));
 } finally {
-  await pool.query(`DELETE FROM alert_deliveries WHERE farm_code = $1`, [FARM]);
-  await pool.query(`DELETE FROM alert_recipients WHERE farm_code = $1`, [FARM]);
+  await pool.query(`DELETE FROM alert_deliveries WHERE farm_code = ANY($1::text[])`, [[FARM, FARM2]]);
+  await pool.query(`DELETE FROM alert_recipients WHERE farm_code = ANY($1::text[])`, [[FARM, FARM2]]);
   server.close();
 }
-const left = Number((await pool.query(`SELECT (SELECT count(*) FROM alert_deliveries WHERE farm_code = $1) + (SELECT count(*) FROM alert_recipients WHERE farm_code = $1) AS n`, [FARM])).rows[0].n);
+const left = Number((await pool.query(`SELECT (SELECT count(*) FROM alert_deliveries WHERE farm_code = ANY($1::text[])) + (SELECT count(*) FROM alert_recipients WHERE farm_code = ANY($1::text[])) AS n`, [[FARM, FARM2]])).rows[0].n);
 ok("nothing is left behind in the database", left === 0);
 await pool.end();
 
