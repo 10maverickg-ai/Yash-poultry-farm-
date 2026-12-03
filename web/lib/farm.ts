@@ -27,10 +27,18 @@ export interface FarmInfo {
   hindi: string;
   /**
    * V22 B: the biggest egg sale that is a LOCAL sale (rate + ₹0.01 an egg); a bigger one is Farmfresh (rate − ₹0.03).
-   * Yash farm: 150 eggs (unchanged). Anil farm: 500 trays (owner: up to about 400 trays, 450 included, is local; more than
-   * 500 trays is Farmfresh; 400 to 500 is local).
+   * Yash farm: 150 eggs (unchanged).
+   * V22b: null = the ledger line's own category decides (sale = Farmfresh, local_sale = local); no size rule is applied in
+   * code. Anil farm: its sales are already typed in the stored data (up to 15,000 eggs local, above Farmfresh; Javed is
+   * Farmfresh, everyone else local), so the app reads what is stored and a typed line keeps the type the person chose.
    */
-  localSaleMaxEggs: number;
+  localSaleMaxEggs: number | null;
+  /**
+   * V22b: the egg ledgers whose sale lines become sales rows. Yash farm: both (big and small eggs are sold from their own
+   * ledger). Anil farm: the big-egg ledger only, as in its books (its small-egg ledger's lines get no sales row, so saving a
+   * rate never creates one for them).
+   */
+  saleLedgers: ("big" | "small")[];
   /**
    * V22 B: the feed box's stocks (daily_feed_bag_stock.flock_group). Yash farm: one box for the whole page ("ALL", typed
    * on the screen as before: empty here). Anil farm: four separate stocks, each with opening + new − used = closing (F mill,
@@ -52,8 +60,8 @@ export interface FarmInfo {
 }
 
 export const FARMS: Record<FarmCode, FarmInfo> = {
-  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, feedStocks: [], eggLedgers: "page" },
-  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 500 * 30, feedStocks: [...FEED_STOCKS], eggLedgers: "farm" },
+  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, saleLedgers: ["big", "small"], feedStocks: [], eggLedgers: "page" },
+  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: null, saleLedgers: ["big"], feedStocks: [...FEED_STOCKS], eggLedgers: "farm" },
 };
 export const BOTH_INFO = { short: "Both", name: "Both farms", colour: "#4a5563" };
 

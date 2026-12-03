@@ -374,9 +374,9 @@ function Headline({ s, c }: { s: PeriodSummary; c: Change[] }) {
       <details style={{ marginTop: "0.6rem" }}>
         <summary>More numbers</summary>
         <ul className="an-list">
-          <li>Birds: opening {s.birds.opening != null ? n0(s.birds.opening) : "–"}, closing {s.birds.closing != null ? n0(s.birds.closing) : "–"}. Moved out: {n0(s.birds.soldOut)} sold, {n0(s.birds.anilOut)} to Anil farm; in: {n0(s.birds.anilIn)} from Anil farm. These are movements, not deaths.</li>
+          <li>Birds: opening {s.birds.opening != null ? n0(s.birds.opening) : "–"}, closing {s.birds.closing != null ? n0(s.birds.closing) : "–"}. Moved out: {n0(s.birds.soldOut)} sold, {n0(s.birds.anilOut)} to {s.birds.otherFarm}; in: {n0(s.birds.anilIn)} from {s.birds.otherFarm}. These are movements, not deaths.</li>
           {s.farmLevel ? (
-            <li>Breakage {n0(s.eggs.breakage)} eggs{s.eggs.breakagePct != null ? ` (${s.eggs.breakagePct.toFixed(2)}% of eggs laid)` : ""}; labour take, gifts and other {n0(s.eggs.otherOut)} eggs{s.eggs.otherOutPct != null ? ` (${s.eggs.otherOutPct.toFixed(2)}%)` : ""}.</li>
+            <li>Breakage {n0(s.eggs.breakage)} eggs{s.eggs.breakagePct != null ? ` (${s.eggs.breakagePct.toFixed(2)}% of eggs laid)` : ""}; labour take, gifts and other {n0(s.eggs.otherOut)} eggs{s.eggs.otherOutPct != null ? ` (${s.eggs.otherOutPct.toFixed(2)}%)` : ""}{s.eggs.labourTake || s.eggs.crossFarmOut ? `: labour took ${n0(s.eggs.labourTake)}${s.eggs.crossFarmOut ? `, eggs moved between the farms ${s.eggs.crossFarmOut > 0 ? `${n0(s.eggs.crossFarmOut)} out to` : `${n0(-s.eggs.crossFarmOut)} in from`} ${s.birds.otherFarm} (net)` : ""}, gifts and other ${n0(s.eggs.otherOut - s.eggs.labourTake - s.eggs.crossFarmOut)}` : ""}.</li>
           ) : (
             <li>Breakage and labour take: written in the egg ledger for the whole page, not split by flock.</li>
           )}

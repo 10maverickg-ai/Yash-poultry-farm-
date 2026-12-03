@@ -138,12 +138,15 @@ export type SaleKind = "farmfresh" | "local";
  * Farmfresh or local? A ledger line categorised local_sale, a label that says
  * "local", or any lot up to the farm's local-sale size is local (a person's name is
  * categorised local_sale by the ledger step). Everything else sold is Farmfresh.
- * V22: the size is per farm (lib/farm.ts localSaleMaxEggs): Yash farm 150 eggs as before (also when no farm is given),
- * Anil farm 500 trays.
+ * V22: the size is per farm (lib/farm.ts localSaleMaxEggs): Yash farm 150 eggs as before (also when no farm is given).
+ * V22b: a farm with no size (Anil farm) takes the line's own category: local_sale = local, sale = Farmfresh. Nothing is
+ * worked out from the size or the name there (its stored sales are already typed; a typed line keeps the chosen type).
  */
 export function classifySale(input: { category: string | null; label: string; eggs: number; farm?: FarmCode }): SaleKind {
   if (input.category === "local_sale") return "local";
-  if (Math.abs(input.eggs) <= (input.farm ? FARMS[input.farm].localSaleMaxEggs : SMALL_LOT_MAX_EGGS)) return "local";
+  const max = input.farm ? FARMS[input.farm].localSaleMaxEggs : SMALL_LOT_MAX_EGGS;
+  if (max == null) return "farmfresh";
+  if (Math.abs(input.eggs) <= max) return "local";
   if (/\blocal\b/i.test(input.label)) return "local";
   return "farmfresh";
 }

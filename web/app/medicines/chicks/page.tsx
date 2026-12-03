@@ -1,4 +1,5 @@
 import { getFarm } from "@/lib/farmRequest";
+import { farmShort, otherFarm } from "@/lib/farm";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { chickBatchesForPlan, listPlanSteps, listTemplate } from "@/lib/medicines/chickStore";
@@ -14,7 +15,8 @@ export const metadata = { title: "Chick vaccination plan" };
 export const dynamic = "force-dynamic";
 
 const iso = /^\d{4}-\d{2}-\d{2}$/;
-const STATUS_WORD: Record<string, string> = { in_chick_shed: "in the chick shed", moved_to_layer: "moved to the layer cages", to_anil_farm: "went to Anil farm", mixed: "split between flocks" };
+// V22b: the status "to_anil_farm" means "went to the other farm" (Anil farm seen from Yash farm, Yash farm seen from Anil farm)
+const statusWord = (other: string): Record<string, string> => ({ in_chick_shed: "in the chick shed", moved_to_layer: "moved to the layer cages", to_anil_farm: `went to ${other}`, mixed: "split between flocks" });
 
 export default async function ChickPlanPage({ searchParams }: { searchParams: Promise<{ preview?: string }> }) {
   const farm = await getFarm();
@@ -61,7 +63,7 @@ export default async function ChickPlanPage({ searchParams }: { searchParams: Pr
         return (
           <section key={b.id} aria-label={`Chick batch of ${dmy(b.arrival)}`}>
             <div className="card">
-              <b>Batch of {dmy(b.arrival)}</b> <span className="muted an-tiny">· {b.count.toLocaleString("en-IN")} chicks · {STATUS_WORD[b.status] ?? b.status}{b.flockLabel ? ` (${b.flockLabel})` : ""} · {age >= 1 ? `day ${age} today` : `arrives in ${1 - age} day${1 - age === 1 ? "" : "s"}`}</span>
+              <b>Batch of {dmy(b.arrival)}</b> <span className="muted an-tiny">· {b.count.toLocaleString("en-IN")} chicks · {statusWord(farmShort(otherFarm(farm)))[b.status] ?? b.status}{b.flockLabel ? ` (${b.flockLabel})` : ""} · {age >= 1 ? `day ${age} today` : `arrives in ${1 - age} day${1 - age === 1 ? "" : "s"}`}</span>
               {mine.length > 0 ? (
                 <div className="muted an-tiny">{counts.done} done · {counts.overdue > 0 ? <b style={{ color: "#b91c1c" }}>{counts.overdue} overdue</b> : "0 overdue"} · {counts.open} still to come or due</div>
               ) : (

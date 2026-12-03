@@ -14,7 +14,7 @@ const num = (x: unknown): number | null => (x == null ? null : Number(x));
 export async function loadEngineInput(farm: FarmCode): Promise<EngineInput> {
   const [flocks, prod, mov, egg, box, junction, chick, std, moult, ff, kstd, overrides, segHist, weather, eggWeights] = await Promise.all([
     pool.query(
-      `SELECT flock_internal_id, display_label, breed, placement_date, placement_date_confirmed, segment, placement_is_chick_date, current_shed
+      `SELECT flock_internal_id, display_label, breed, placement_date, placement_date_confirmed, segment, placement_is_chick_date, current_shed, status
          FROM flocks WHERE farm_code = $1`,
       [farm]
     ),
@@ -123,6 +123,7 @@ export async function loadEngineInput(farm: FarmCode): Promise<EngineInput> {
       segment: f.segment === "main" || f.segment === "young" ? f.segment : null,
       segmentHistory: histBy.get(f.flock_internal_id),
       placementIsChickDate: f.placement_is_chick_date === true,
+      active: f.status === "active",
     })),
     prod: prod.rows.map((r) => ({
       id: Number(r.id),

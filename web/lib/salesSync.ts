@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { EntryCategory, EggStockSection } from "./eggstock-types";
-import type { FarmCode } from "./farm";
+import { FARMS, type FarmCode } from "./farm";
 import { rateFor } from "./rates/lookup";
 import { classifySale, salePrice, type SaleKind } from "./rates/parse";
 import { recipientFor } from "./sales/recipients";
@@ -73,7 +73,8 @@ export async function syncSaleForEntry(
           WHERE id = $1`,
         [entry.linkedSaleId, date, qty, section]
       );
-    } else {
+    } else if (FARMS[farmCode].saleLedgers.includes(section as "big" | "small")) {
+      // V22b: only the ledgers whose sale lines are sales on this farm (Anil farm: the big-egg ledger only)
       const kind = classifySale({ category: entry.category, label: entry.labelAsWritten, eggs: qty, farm: farmCode });
       // Price from that day's BAFTA rate; a day without its own rate reuses the
       // previous day's for up to 3 days ("rate not updated" on the Sales page);

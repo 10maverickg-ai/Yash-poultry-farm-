@@ -40,6 +40,7 @@ import {
   type RefReason,
   type SegFilter,
 } from "./engine";
+import { farmShort, otherFarm } from "../farm";
 import { BAG_KG, costsNeverEntered, periodEconomics, sumCosts, summarizeSources, type CostInput, type CostSourceSummary, type DayEconomics } from "../costs/engine";
 import { feedPriceChanges } from "../costs/feedPrice";
 import { feedEfficiency } from "./feedEfficiency";
@@ -260,6 +261,9 @@ export interface PeriodSummary {
     breakagePct: number | null; // of eggs laid
     otherOut: number; // labour take, gifts, other (not sales, not breakage)
     otherOutPct: number | null;
+    /** V22b: two parts of otherOut, shown so the total is not a mystery (the total itself is unchanged) */
+    labourTake: number; // category labour_take (named people, "Lever gay")
+    crossFarmOut: number; // category cross_farm_adjustment, net: + went to the other farm, − came in from it
   };
   birds: {
     opening: number | null;
@@ -271,6 +275,7 @@ export interface PeriodSummary {
     anilOut: number;
     anilIn: number;
     otherAdjust: number;
+    otherFarm: string; // V22b: "Anil farm" seen from Yash farm, "Yash farm" seen from Anil farm
   };
   feed: {
     bags: number;
@@ -386,6 +391,8 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
   const ded = farmLevel ? extras.deductions.filter((d) => d.date >= from && d.date <= to && (seg === "all" || ledgerSegment(ctx, d.section ?? "big", d.date) === seg)) : [];
   const breakage = sum(ded.filter((d) => d.category === "breakage").map((d) => d.eggs));
   const otherOut = sum(ded.filter((d) => d.category !== "breakage").map((d) => d.eggs));
+  const labourTake = sum(ded.filter((d) => d.category === "labour_take").map((d) => d.eggs));
+  const crossFarmOut = sum(ded.filter((d) => d.category === "cross_farm_adjustment").map((d) => d.eggs));
 
   // birds: opening = day-before closing when known, else first day's end count rebuilt
   const popOn = (d: string) => sum(ctx.input.prod.filter((r) => r.date === d && inScope(r)).map((r) => r.pop ?? 0));
@@ -593,6 +600,8 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
       breakagePct: farmLevel ? pct(breakage, eggsTotal) : null,
       otherOut,
       otherOutPct: farmLevel ? pct(otherOut, eggsTotal) : null,
+      labourTake,
+      crossFarmOut,
     },
     birds: {
       opening,
@@ -604,6 +613,7 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
       anilOut: -sum(mv.filter((m) => m.type === "transfer_out").map((m) => m.change)),
       anilIn: sum(mv.filter((m) => m.type === "transfer_in").map((m) => m.change)),
       otherAdjust: sum(mv.filter((m) => !isAnil(m) && m.type !== "sale").map((m) => m.change)),
+      otherFarm: ctx.input.farm ? farmShort(otherFarm(ctx.input.farm)) : "the other farm",
     },
     feed: {
       bags,

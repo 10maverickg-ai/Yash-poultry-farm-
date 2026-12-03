@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { pool, withTransaction } from "@/lib/db";
-import { FARM_CODES, type FarmCode } from "@/lib/farm";
+import { FARMS, FARM_CODES, type FarmCode } from "@/lib/farm";
 import { rateNumbers } from "./parse";
 import { syncSaleForEntry } from "@/lib/salesSync";
 import type { EntryCategory, EggStockSection } from "@/lib/eggstock-types";
@@ -75,7 +75,7 @@ export async function saveRates(entries: RateToSave[]): Promise<{ saved: number;
   return { saved: entries.length, salesCreated };
 }
 
-/** Creates a sales row for every ledger sale/local_sale line of `date` that has none yet. */
+/** Creates a sales row for every ledger sale/local_sale line of `date` that has none yet (V22b: only in the farm's sale ledgers). */
 export async function createMissingSalesForDate(farm: FarmCode, client: PoolClient, date: string): Promise<number> {
   const { rows } = await client.query(
     `SELECT e.id, e.category, e.label_as_written, e.amount_eggs, e.linked_sale_id, s.section
@@ -84,8 +84,9 @@ export async function createMissingSalesForDate(farm: FarmCode, client: PoolClie
       WHERE s.farm_code = $1 AND s.date = $2 AND s.deleted_at IS NULL
         AND e.category IN ('sale','local_sale') AND e.linked_sale_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM sales x WHERE x.source_ledger_entry_id = e.id)
+        AND s.section = ANY($3)
       ORDER BY e.id`,
-    [farm, date]
+    [farm, date, FARMS[farm].saleLedgers]
   );
   for (const r of rows) {
     await syncSaleForEntry(

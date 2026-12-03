@@ -5,7 +5,7 @@ import { refreshWeatherQuietly } from "@/lib/weather/store";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import Link from "next/link";
 import { loadEngineInput } from "@/lib/analytics/load";
-import { addDays, flockCards, lastDayOfData, SEGMENTS, SEGMENT_NAME } from "@/lib/analytics/engine";
+import { addDays, flockCards, isActiveFlock, lastDayOfData, SEGMENTS, SEGMENT_NAME } from "@/lib/analytics/engine";
 import { loadPeriodExtras } from "@/lib/analytics/periodLoad";
 import { allSegmentPanels, farmCheck } from "@/lib/analytics/segments";
 import { buildToday, type TodayItem } from "@/lib/analytics/today";
@@ -90,7 +90,8 @@ async function FarmToday({ farm }: { farm: FarmCode }) {
   const latest = lastDayOfData(ctx);
   const panels = allSegmentPanels(ctx, extras, latest);
   const chk = farmCheck(ctx, latest);
-  const cards = flockCards(ctx, latest).filter((c) => c.status !== "left");
+  // V22b: the current view shows active flocks only (a depleted flock is history, even if a late row was written for it)
+  const cards = flockCards(ctx, latest).filter((c) => c.status !== "left" && isActiveFlock(ctx, c.flockId));
   const money = dayEconomics(costInput, latest);
 
   // what is missing: only facts that can be checked from the database

@@ -1,9 +1,10 @@
 import { pool } from "@/lib/db";
-import { farmShort, farmSlug, otherFarm, type FarmCode } from "@/lib/farm";
+import { FARMS, farmShort, farmSlug, otherFarm, type FarmCode } from "@/lib/farm";
 
 // Two read-only lists the Sales page adds (V5 2.2):
 //  - ledger "sale" / "local_sale" lines that have no sales row yet because no
-//    BAFTA rate has been entered for their day (never priced with a guess);
+//    BAFTA rate has been entered for their day (never priced with a guess); V22b: only in the farm's sale ledgers
+//    (Anil farm: the big-egg ledger), since the other ledger's lines never get a row;
 //  - bird sales: flock_movements of type 'sale' with a price per bird.
 
 export interface UnpricedLedgerSale {
@@ -26,8 +27,9 @@ export async function listUnpricedLedgerSales(farm: FarmCode): Promise<UnpricedL
         AND e.category IN ('sale', 'local_sale')
         AND e.linked_sale_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM sales x WHERE x.source_ledger_entry_id = e.id)
+        AND s.section = ANY($2)
       ORDER BY s.date DESC, e.id`,
-    [farm]
+    [farm, FARMS[farm].saleLedgers]
   );
   return rows.map((r) => ({
     entryId: Number(r.id),

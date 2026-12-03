@@ -42,6 +42,9 @@ export interface FlockRef {
   placementIsChickDate?: boolean; // the placement date is the chick arrival date (age counts from day-old)
   // When a flock moved between segments: history keeps the old segment, the new one counts from `from`.
   segmentHistory?: { from: string; segment: Segment | null }[];
+  /** V22b: flocks.status = 'active'. Current views (Today, Analytics on the latest day) show active flocks only; a depleted
+   * flock (e.g. "BAB-I (old, sold Sep 2026)") stays in the history. Undefined (older test inputs) counts as active. */
+  active?: boolean;
 }
 
 export interface MoultPeriod {
@@ -643,6 +646,9 @@ export function stdFor(ctx: Ctx, flock: FlockRef | undefined, asOf: string): { s
   }
   return { std: s, age, why: "", reason: "ok" };
 }
+
+/** V22b: the flock is active now (flocks.status). Only for views of the present; history keeps every flock. */
+export const isActiveFlock = (ctx: Ctx, flockId: string): boolean => ctx.flockById.get(flockId)?.active !== false;
 
 export function flockCards(ctx: Ctx, asOf: string): FlockCard[] {
   const cards: FlockCard[] = [];

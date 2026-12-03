@@ -15,6 +15,7 @@ import {
   SEGMENTS,
   SEGMENT_NAME,
   flockCards,
+  isActiveFlock,
   lastDayOfData,
   monthView,
   watchList,
@@ -162,8 +163,10 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
     feedbackRows.rows.map((r) => [r.alert_key, r.verdict])
   );
   const cards = flockCards(ctx, asOf);
-  const live = cards.filter((c) => c.status !== "left");
-  const gone = cards.filter((c) => c.status === "left");
+  // V22b: on the latest day (the current view) a flock that is no longer active counts as gone; an earlier day keeps it
+  const isLive = (c: (typeof cards)[number]) => c.status !== "left" && (asOf < lastDayOfData(ctx) || isActiveFlock(ctx, c.flockId));
+  const live = cards.filter(isLive);
+  const gone = cards.filter((c) => !isLive(c));
   const watchBySeg = { main: watchList(ctx, asOf, "main"), young: watchList(ctx, asOf, "young") };
   const watch: ReturnType<typeof watchList> = [];
   const watchFarm = watch;
