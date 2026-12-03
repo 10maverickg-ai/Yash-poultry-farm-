@@ -5,9 +5,14 @@
 // WhatsApp rule that shapes the message: a template's variable text cannot contain a new line, a tab or more than 4 spaces
 // in a row. So the list of alerts goes in ONE line: "1) … • 2) … • 3) …", and for "Both" each alert is
 // "English / हिन्दी" (the Hindi right after the English, never on its own line).
-import type { Alert, AlertKind } from "@/lib/analytics/engine";
+import { feedStockWords, type Alert, type AlertKind } from "@/lib/analytics/engine";
 import { KIND_TITLE } from "@/lib/analytics/today";
 import { FARMS, isFarmCode } from "@/lib/farm";
+
+// V22 B: a feed alert about one of Anil farm's four stocks names it ("Layer feed"); a whole-day box says "Feed" as before.
+const STOCK_HI: Record<string, string> = { LAYER: "लेयर दाना", NEW_BIRD: "नई मुर्गी का दाना", CHICK: "चूज़ों का दाना", GROWER: "ग्रोअर दाना" };
+const stockEn = (f: Record<string, unknown>): string => (typeof f.stock === "string" ? feedStockWords(f.stock) : "Feed");
+const stockHi = (f: Record<string, unknown>): string => (typeof f.stock === "string" ? STOCK_HI[f.stock] ?? f.stock : "दाना");
 
 export type RecipientLanguage = "en" | "hi" | "both";
 export type Lang = "en" | "hi";
@@ -66,8 +71,8 @@ const EN: Record<AlertKind, Worder> = {
     return `${who}: bird count ${n(f.from)} → ${n(f.to)} on ${d}, ${n(Math.abs(extra))} ${extra > 0 ? "more" : "fewer"} than the deaths explain${f.moved != null ? ", even after the move written" : ", no move written"}`;
   },
   low_feed_stock: (a, f, d) =>
-    f.variant === "stock" ? `Feed is very low on ${d}: ${n(f.bags)} bags left, ${whole(f.perDay)} bags used a day`
-    : f.variant === "shortfall" ? `Feed: less came in than was used, ${n(f.days)} days running (to ${d})`
+    f.variant === "stock" ? `${stockEn(f)} is very low on ${d}: ${n(f.bags)} bags left, ${whole(f.perDay)} bags used a day`
+    : f.variant === "shortfall" ? `${stockEn(f)}: less came in than was used, ${n(f.days)} days running (to ${d})`
     : null,
   egg_buildup: (a, f, d) => `${f.small ? "Small" : "Big"} eggs piling up on ${d}: ${n(f.trays)} trays, ${n(f.days)} days of laying${f.sinceSale != null ? `, no Farmfresh sale for ${n(f.sinceSale)} days` : ""}`,
   feed_efficiency: (a, f, d) => `${f.group} flocks: feed is giving fewer eggs: ${n(f.now)} eggs per kg of feed in the 7 days to ${d}, ${n(f.before)} the week before (${n(f.pct)}% lower)`,
@@ -99,8 +104,8 @@ const HI: Record<AlertKind, Worder> = {
     return `${who}: ${d} को मुर्गियों की गिनती ${n(f.from)} से ${n(f.to)}, मौतों से ${n(Math.abs(extra))} ${extra > 0 ? "ज़्यादा" : "कम"}${f.moved != null ? ", लिखी बदली के बाद भी" : ", कोई बदली नहीं लिखी"}`;
   },
   low_feed_stock: (a, f, d) =>
-    f.variant === "stock" ? `${d} को दाना बहुत कम: ${n(f.bags)} बोरी बची, रोज़ ${wholeHi(f.perDay)} बोरी लगती है`
-    : f.variant === "shortfall" ? `दाना: लगातार ${n(f.days)} दिन जितना लगा उससे कम आया (${d} तक)`
+    f.variant === "stock" ? `${d} को ${stockHi(f)} बहुत कम: ${n(f.bags)} बोरी बची, रोज़ ${wholeHi(f.perDay)} बोरी लगती है`
+    : f.variant === "shortfall" ? `${stockHi(f)}: लगातार ${n(f.days)} दिन जितना लगा उससे कम आया (${d} तक)`
     : null,
   egg_buildup: (a, f, d) => `${d} को ${f.small ? "छोटे" : "बड़े"} अंडे जमा: ${n(f.trays)} ट्रे, ${n(f.days)} दिन का उत्पादन${f.sinceSale != null ? `, ${n(f.sinceSale)} दिन से फ़ार्मफ़्रेश को बिक्री नहीं` : ""}`,
   feed_efficiency: (a, f, d) => `${GROUP_HI[String(f.group)] ?? f.group}: दाने से कम अंडे: ${d} तक 7 दिन में 1 किलो दाने पर ${n(f.now)} अंडे, पिछले हफ़्ते ${n(f.before)} (${n(f.pct)}% कम)`,

@@ -98,6 +98,18 @@ export interface FeedBox {
   flockIds: string[]; // from daily_feed_bag_stock_flocks
 }
 
+/**
+ * V22 B: separate feed stocks. Anil farm's feed box has four stocks (daily_feed_bag_stock.flock_group): Layer, New bird,
+ * Chick, Grower, each with its own opening + new − used = closing. They are different feeds, so stock and days left are
+ * worked out per stock and never added together. A box with any other group (Yash farm's one box "ALL", or its older
+ * boxes by flock range) keeps the earlier rule: one stock for the whole day.
+ */
+export const FEED_STOCKS = ["LAYER", "NEW_BIRD", "CHICK", "GROWER"] as const;
+export const FEED_STOCK_WORDS: Record<string, string> = { LAYER: "Layer", NEW_BIRD: "New bird", CHICK: "Chick", GROWER: "Grower" };
+export const isFeedStock = (group: string): boolean => (FEED_STOCKS as readonly string[]).includes(group);
+/** "Layer feed" for a stock, "Feed" for a whole-day box. */
+export const feedStockWords = (stock: string | null): string => (stock ? `${FEED_STOCK_WORDS[stock] ?? stock} feed` : "Feed");
+
 export interface StdRow {
   age: number;
   hdp: number;
@@ -802,8 +814,20 @@ export function lastDayOfData(ctx: Ctx): string {
 
 // --- alerts ------------------------------------------------------------------
 
-function boxTotalsFull(ctx: Ctx, date: string) {
+/** The boxes of one day for one stock (`stock` null = every box of the day, the rule before V22). */
+function boxesOf(ctx: Ctx, date: string, stock: string | null): FeedBox[] {
   const bs = ctx.boxByDate.get(date) ?? [];
+  return stock == null ? bs : bs.filter((b) => b.group === stock);
+}
+/** The stocks a day's boxes stand for: each separate stock, or [null] (one stock for the day). */
+export function feedStocksOn(ctx: Ctx, date: string): (string | null)[] {
+  const bs = ctx.boxByDate.get(date) ?? [];
+  if (bs.length === 0) return [];
+  return bs.every((b) => isFeedStock(b.group)) ? [...new Set(bs.map((b) => b.group))].sort((a, b) => FEED_STOCKS.indexOf(a as never) - FEED_STOCKS.indexOf(b as never)) : [null];
+}
+
+function boxTotalsFull(ctx: Ctx, date: string, stock: string | null = null) {
+  const bs = boxesOf(ctx, date, stock);
   if (bs.length === 0) return null;
   return {
     received: bs.reduce((s, b) => s + (b.produced ?? 0), 0),
@@ -811,8 +835,8 @@ function boxTotalsFull(ctx: Ctx, date: string) {
   };
 }
 
-function boxTotals(ctx: Ctx, date: string) {
-  const bs = ctx.boxByDate.get(date) ?? [];
+function boxTotals(ctx: Ctx, date: string, stock: string | null = null) {
+  const bs = boxesOf(ctx, date, stock);
   if (bs.length === 0) return null;
   return {
     closing: bs.reduce((s, b) => s + (b.closing ?? 0), 0),
@@ -820,18 +844,31 @@ function boxTotals(ctx: Ctx, date: string) {
   };
 }
 
-/** Closing feed bags / average daily consumption over the last 7 dates with a box row. */
-export function feedDaysLeft(ctx: Ctx, date: string): { days: number; closing: number; perDay: number } | null {
-  const t = boxTotals(ctx, date);
+export interface FeedDaysLeft { days: number; closing: number; perDay: number; /** the stock (LAYER …), null = one stock for the day */ stock: string | null }
+
+/** One stock's closing bags / its average daily consumption over the last 7 dates with a box row for it. */
+function stockDaysLeft(ctx: Ctx, date: string, stock: string | null): FeedDaysLeft | null {
+  const t = boxTotals(ctx, date, stock);
   if (!t) return null;
   const cons: number[] = [];
   for (let i = 0; i < 7; i++) {
-    const x = boxTotals(ctx, addDays(date, -i));
+    const x = boxTotals(ctx, addDays(date, -i), stock);
     if (x && x.consumed > 0) cons.push(x.consumed);
   }
   const perDay = mean(cons);
   if (!perDay) return null;
-  return { days: t.closing / perDay, closing: t.closing, perDay };
+  return { days: t.closing / perDay, closing: t.closing, perDay, stock };
+}
+
+/** V22: days of feed left for each stock of the day (one entry when the day has one box for everything). */
+export function feedDaysLeftByStock(ctx: Ctx, date: string): FeedDaysLeft[] {
+  return feedStocksOn(ctx, date).map((st) => stockDaysLeft(ctx, date, st)).filter((x): x is FeedDaysLeft => x != null);
+}
+
+/** Closing feed bags / average daily consumption over the last 7 dates with a box row: the stock that runs out first. */
+export function feedDaysLeft(ctx: Ctx, date: string): FeedDaysLeft | null {
+  const all = feedDaysLeftByStock(ctx, date);
+  return all.length ? all.reduce((a, b) => (b.days < a.days ? b : a)) : null;
 }
 
 /** The latest Farmfresh sale on or before `date`, or null if none is known in the data. */
@@ -1145,8 +1182,9 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
   // low feed stock: closing (mill + shed) under 0.5 day of consumption, or feed
   // received below consumption on 3 days in a row. (The farm's own mill delivers
   // every day, so stock around 1 day is normal and is not an alert.)
-  const fd = feedDaysLeft(ctx, date);
-  if (fd && fd.days < RULES.feedDaysMin) {
+  // V22 B: per stock where a farm keeps separate stocks (each alert names its stock); one stock for the day otherwise.
+  for (const fd of feedDaysLeftByStock(ctx, date)) {
+    if (fd.days >= RULES.feedDaysMin) continue;
     out.push({
       kind: "low_feed_stock",
       date,
@@ -1155,27 +1193,29 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
       registerLabel: null,
       flockTag: null,
       source: null,
-      facts: { variant: "stock", bags: fd.closing, perDay: round(fd.perDay), days: round(fd.days, 2) },
-      reason: `${fmt(fd.closing)} bags in stock; ${round(fd.perDay)} bags a day used on average over the last 7 days, so ${round(fd.days, 2)} days of feed (alert under ${RULES.feedDaysMin}).`,
+      facts: fd.stock ? { variant: "stock", bags: fd.closing, perDay: round(fd.perDay), days: round(fd.days, 2), stock: fd.stock } : { variant: "stock", bags: fd.closing, perDay: round(fd.perDay), days: round(fd.days, 2) },
+      reason: `${fd.stock ? `${feedStockWords(fd.stock)}: ` : ""}${fmt(fd.closing)} bags in stock; ${round(fd.perDay)} bags a day used on average over the last 7 days, so ${round(fd.days, 2)} days of feed (alert under ${RULES.feedDaysMin}).`,
     });
   }
-  const short: string[] = [];
-  for (let i = 0; i < RULES.feedShortfallDays; i++) {
-    const t = boxTotalsFull(ctx, addDays(date, -i));
-    if (t && t.consumed > 0 && t.received < t.consumed) short.push(`${addDays(date, -i).slice(5)}: ${t.received} in vs ${t.consumed} used`);
-  }
-  if (short.length === RULES.feedShortfallDays) {
-    out.push({
-      kind: "low_feed_stock",
-      date,
-      flockId: null,
-      flockLabel: null,
-      registerLabel: null,
-      flockTag: null,
-      source: null,
-      facts: { variant: "shortfall", days: RULES.feedShortfallDays },
-      reason: `Feed received was below consumption ${RULES.feedShortfallDays} days in a row (${short.reverse().join("; ")}).`,
-    });
+  for (const stock of feedStocksOn(ctx, date)) {
+    const short: string[] = [];
+    for (let i = 0; i < RULES.feedShortfallDays; i++) {
+      const t = boxTotalsFull(ctx, addDays(date, -i), stock);
+      if (t && t.consumed > 0 && t.received < t.consumed) short.push(`${addDays(date, -i).slice(5)}: ${t.received} in vs ${t.consumed} used`);
+    }
+    if (short.length === RULES.feedShortfallDays) {
+      out.push({
+        kind: "low_feed_stock",
+        date,
+        flockId: null,
+        flockLabel: null,
+        registerLabel: null,
+        flockTag: null,
+        source: null,
+        facts: stock ? { variant: "shortfall", days: RULES.feedShortfallDays, stock } : { variant: "shortfall", days: RULES.feedShortfallDays },
+        reason: `${stock ? `${feedStockWords(stock)}: f` : "F"}eed received was below consumption ${RULES.feedShortfallDays} days in a row (${short.reverse().join("; ")}).`,
+      });
+    }
   }
 
   // egg stock build-up, per segment (the farm does not pool mature and young birds):
@@ -1397,7 +1437,7 @@ export function watchList(ctx: Ctx, asOf: string, seg: SegFilter = "all"): Watch
       kind: "feed_days",
       flockId: null,
       label: null,
-      text: `Feed: ${fmt(fd.closing)} bags in stock = ${round(fd.days)} days at ${round(fd.perDay)} bags a day (average used over the last 7 days) — runs out about ${addDays(asOf, Math.floor(fd.days))} without a delivery.`,
+      text: `${feedStockWords(fd.stock)}: ${fmt(fd.closing)} bags in stock = ${round(fd.days)} days at ${round(fd.perDay)} bags a day (average used over the last 7 days) — runs out about ${addDays(asOf, Math.floor(fd.days))} without a delivery.`,
     });
   }
   return items;

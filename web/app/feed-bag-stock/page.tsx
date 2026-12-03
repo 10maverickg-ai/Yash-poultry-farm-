@@ -1,3 +1,4 @@
+import { FARMS } from "@/lib/farm";
 import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
@@ -49,7 +50,7 @@ export default async function FeedBagStockPage({
         </SavedBanner>
       )}
 
-      <FeedBagStockForm key={date} date={date} day={day} />
+      <FeedBagStockForm key={date} date={date} day={day} stocks={FARMS[farm].feedStocks} />
     </>
   );
 }

@@ -29,11 +29,17 @@ export interface FarmInfo {
    * 500 trays is Farmfresh; 400 to 500 is local).
    */
   localSaleMaxEggs: number;
+  /**
+   * V22 B: the feed box's stocks (daily_feed_bag_stock.flock_group). Yash farm: one box for the whole page ("ALL", typed
+   * on the screen as before: empty here). Anil farm: four separate stocks, each with opening + new − used = closing (F mill,
+   * S shed); the screen starts a day with one card per stock.
+   */
+  feedStocks: string[];
 }
 
 export const FARMS: Record<FarmCode, FarmInfo> = {
-  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150 },
-  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 500 * 30 },
+  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, feedStocks: [] },
+  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 500 * 30, feedStocks: ["LAYER", "NEW_BIRD", "CHICK", "GROWER"] },
 };
 export const BOTH_INFO = { short: "Both", name: "Both farms", colour: "#4a5563" };
 

@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
+import { feedStockWords } from "@/lib/analytics/engine";
 import { checkDay, derive, autoBirds, fmt, LEFT_ANSWERS, ADDED_ANSWERS, lineSign, otherFarmWords, type AnswerKey, type Check, type ManualDay } from "@/lib/day/manualDay";
 import type { DayState } from "@/app/day/enter/actions";
 
@@ -15,7 +16,7 @@ interface LedgerState { prevClosing: number | null; opening: S; closing: S; line
 const t = (v: number | null | undefined): S => (v == null ? "" : String(v));
 const num = (s: S): number | null => (s.trim() === "" || !Number.isFinite(Number(s)) ? null : Number(s));
 
-export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movements, otherFarm }: { otherFarm: string; initial: ManualDay; action: (prev: DayState | null, fd: FormData) => Promise<DayState>; saved: boolean; savedBy: string | null; rateNote: string; movements: string[] }) {
+export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movements, otherFarm, feedStocks = [] }: { otherFarm: string; feedStocks?: string[]; initial: ManualDay; action: (prev: DayState | null, fd: FormData) => Promise<DayState>; saved: boolean; savedBy: string | null; rateNote: string; movements: string[] }) {
   const [state, formAction, pending] = useActionState<DayState | null, FormData>(action, null);
   const [flocks, setFlocks] = useState<FlockState[]>(initial.flocks.map((f) => ({ flockId: f.flockId, label: f.label, group: f.group, prevBirds: f.prevBirds, moved: f.moved ?? 0, mortality: t(f.mortality), feed: t(f.feed), eggs: t(f.eggs), birds: t(f.birds), birdsTouched: f.birds != null })));
   const [pages, setPages] = useState({ rightDeaths: "", rightFeed: "", rightEggs: "", leftDeaths: "", leftEggs: "" });
@@ -129,6 +130,8 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
 
   const main = flocks.filter((f) => f.group === "main");
   const young = flocks.filter((f) => f.group === "young");
+  // V22: the page's flocks as written (Yash farm "BAB-1 to BAB-8", Anil farm "BAB-I to …"), never a fixed list
+  const span = (fs: FlockState[]) => (fs.length === 0 ? "" : fs.length === 1 ? `${fs[0].label} ` : `${fs[0].label} to ${fs[fs.length - 1].label} `);
   const payload = JSON.stringify(day);
   const checksBox = (list: Check[], key: string) => (
     <section key={key} className={`card md-checks ${list.length ? "md-checks-bad" : "md-checks-ok"}`} aria-live="polite" aria-label="Checks">
@@ -149,11 +152,19 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
       {movements.length > 0 && <div className="card muted an-tiny">{movements.map((m) => (<div key={m}>{m}</div>))}</div>}
       {checksBox(bad, "checks-top")}
 
-      <h2 id="right">1. Right page: BAB-1 to BAB-8 (big eggs, with feed)</h2>
+      <h2 id="right">1. Right page: {span(main)}(big eggs, with feed)</h2>
       {main.map((f) => flockCard(f))}
       {pageTotals("right")}
 
       <h2 id="feed">2. Feed box</h2>
+      {feedStocks.length > 0 ? (
+        <section className="card stack">
+          <p style={{ margin: 0 }}>
+            This farm keeps {feedStocks.length} separate feed stocks ({feedStocks.map((g) => feedStockWords(g).replace(/ feed$/, "")).join(", ")}). Enter each one on the{" "}
+            <Link href={`/feed-bag-stock?date=${initial.date}`}>Feed bag stock</Link> screen: nothing is saved for the feed box from this page.
+          </p>
+        </section>
+      ) : (
       <section className="card stack">
         <div className="row2">
           <label className="field"><span>Bags in stock this morning <span className="hint">(yesterday closed at {initial.feed.prevClosing != null ? fmt(initial.feed.prevClosing) : "?"})</span></span><input type="number" inputMode="numeric" min="0" value={feed.opening} onChange={(e) => setFeed((s) => ({ ...s, opening: e.target.value }))} /></label>
@@ -169,16 +180,17 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
         </div>
         <p className="muted an-tiny" style={{ margin: 0 }}>Bags that should be left: {x.feedClosing != null ? <b>{fmt(x.feedClosing)}</b> : "–"}; mill + shed: {x.feedShedMill != null ? <b>{fmt(x.feedShedMill)}</b> : "–"}.</p>
       </section>
+      )}
 
       <h2 id="big">3. Big egg ledger</h2>
-      {ledger({ title: "Big eggs (right page flocks)", id: "big", led: big, set: setBig, produced: x.big.produced, total: x.big.totalLine, closing: x.big.closing, ledgerFlocks: "BAB-1 to BAB-8" })}
+      {ledger({ title: "Big eggs (right page flocks)", id: "big", led: big, set: setBig, produced: x.big.produced, total: x.big.totalLine, closing: x.big.closing, ledgerFlocks: span(main).trim() })}
 
-      <h2 id="left">4. Left page: BAB-9 to BAB-11 (small eggs)</h2>
+      <h2 id="left">4. Left page: {span(young)}(small eggs)</h2>
       {young.map((f) => flockCard(f))}
       {pageTotals("left")}
 
       <h2 id="small">5. Small egg ledger</h2>
-      {ledger({ title: "Small eggs (left page flocks)", id: "small", led: small, set: setSmall, produced: x.small.produced, total: x.small.totalLine, closing: x.small.closing, ledgerFlocks: "BAB-9 to BAB-11" })}
+      {ledger({ title: "Small eggs (left page flocks)", id: "small", led: small, set: setSmall, produced: x.small.produced, total: x.small.totalLine, closing: x.small.closing, ledgerFlocks: span(young).trim() })}
 
       <h2 id="chick">6. Chick rows</h2>
       <section className="card stack">

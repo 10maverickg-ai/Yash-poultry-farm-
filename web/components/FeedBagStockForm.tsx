@@ -37,9 +37,12 @@ function blankCard(): GroupCard {
 export function FeedBagStockForm({
   date,
   day,
+  stocks = [],
 }: {
   date: string;
   day: FeedBagStockDay;
+  /** V22 B: the farm's separate feed stocks (Anil farm: LAYER, NEW_BIRD, CHICK, GROWER): a new day starts with one card each */
+  stocks?: string[];
 }) {
   const [state, formAction, pending] = useActionState(
     saveFeedBagStock.bind(null, date),
@@ -85,7 +88,7 @@ export function FeedBagStockForm({
   }
 
   const [cards, setCards] = useState<GroupCard[]>(
-    initialCards.length > 0 ? initialCards : [blankCard()]
+    initialCards.length > 0 ? initialCards : stocks.length > 0 ? stocks.map((g) => ({ ...blankCard(), groupName: g })) : [blankCard()]
   );
 
   const setCard = (key: number, patch: Partial<GroupCard>) =>
@@ -101,7 +104,7 @@ export function FeedBagStockForm({
           index={i}
           card={card}
           activeFlocks={day.activeFlocks}
-          knownGroupNames={day.knownGroupNames}
+          knownGroupNames={[...new Set([...stocks, ...day.knownGroupNames])]}
           savedFlagged={day.groups.find((g) => g.flock_group === card.groupName)?.flagged}
           savedFlagReason={
             day.groups.find((g) => g.flock_group === card.groupName)?.flag_reason

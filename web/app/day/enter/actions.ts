@@ -1,7 +1,7 @@
 "use server";
 
 import { getFarm } from "@/lib/farmRequest";
-import { forFarm, CHOOSE_FARM_FIRST } from "@/lib/farm";
+import { FARMS, forFarm, CHOOSE_FARM_FIRST } from "@/lib/farm";
 
 import { withTransaction, pool } from "@/lib/db";
 import { insertDailyProductionRow } from "@/lib/extraction/writeDailyProduction";
@@ -86,8 +86,9 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
         await client.query(`UPDATE daily_production SET source_tag = $2 WHERE id = $1`, [r.rowId, SOURCE]);
         if (r.reasons.length) flags.push(`${f.label}: ${r.reasons.join("; ")}`);
       }
-      // feed box: ONE box for the whole right page (group ALL), as in the register since 21 Aug
-      if (day.feed.opening != null || day.feed.produced != null || day.feed.mill != null || day.feed.shed != null) {
+      // feed box: ONE box for the whole right page (group ALL), as in Yash farm's register since 21 Aug. A farm with separate
+      // feed stocks (Anil farm) enters them on the Feed bag stock screen; this page writes no box for it.
+      if (FARMS[farm].feedStocks.length === 0 && (day.feed.opening != null || day.feed.produced != null || day.feed.mill != null || day.feed.shed != null)) {
         const resolved: ResolvedFeedBox = {
           flockGroup: "ALL",
           openingBalanceBags: day.feed.opening, openingBalanceBagsOriginal: null,

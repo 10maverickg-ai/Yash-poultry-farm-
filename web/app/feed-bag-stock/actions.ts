@@ -1,6 +1,8 @@
 "use server";
 
 import { writeFarm } from "@/lib/farmRequest";
+import { FARMS } from "@/lib/farm";
+import { assertFlocksOnFarm } from "@/lib/flocks";
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -78,6 +80,11 @@ export async function saveFeedBagStock(
         const consumed = optInt(formData, `consumed_${i}`);
         const mill = optInt(formData, `mill_${i}`);
         const shed = optInt(formData, `shed_${i}`);
+        // V22 B: a farm's own stock cards (Anil farm: Layer, New bird, Chick, Grower) start pre-named; one left blank is not
+        // entered, so no empty row is saved for it
+        if (FARMS[farm].feedStocks.includes(groupName) && linkedFlockIds.length === 0 &&
+            [opening, produced, total, consumed, mill, shed, optInt(formData, `closing_${i}`)].every((v) => v == null)) continue;
+        await assertFlocksOnFarm(client, farm, linkedFlockIds);
         const closing = optInt(formData, `closing_${i}`);
 
         const { rows: existingRows } = await client.query(
@@ -205,7 +212,7 @@ export async function saveFeedBagStock(
       }
 
       if (savedCount === 0)
-        throw new Error("Nothing to save — every group card is unnamed");
+        throw new Error("Nothing to save: every card is blank or has no name. Type the numbers for at least one feed stock, then press Save.");
     });
   } catch (err) {
     return { error: errorMessage(err), values: formValues(formData) };
