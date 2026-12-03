@@ -42,7 +42,7 @@ export default async function EnterDayPage({ searchParams }: { searchParams: Pro
         <label className="field" style={{ margin: 0 }}><span>Date of the page</span><input type="date" name="date" defaultValue={date} max={today} /></label>
         <button type="submit" className="btn-secondary">Open this day</button>
       </form>
-      <ManualDayForm key={date + String(ctx.saved)} initial={ctx.day} action={saveManualDay} saved={ctx.saved} savedBy={ctx.savedBy} rateNote={rateNote} movements={ctx.movements} otherFarm={farmShort(otherFarm(farm))} feedStocks={FARMS[farm].feedStocks} />
+      <ManualDayForm key={date + String(ctx.saved)} initial={ctx.day} action={saveManualDay} saved={ctx.saved} savedBy={ctx.savedBy} rateNote={rateNote} movements={ctx.movements} otherFarm={farmShort(otherFarm(farm))} feedStocks={FARMS[farm].feedStocks} layout={{ wholeFarmLedgers: FARMS[farm].eggLedgers === "farm", feedStocks: FARMS[farm].feedStocks.length > 0 }} />
       <p className="muted an-tiny"><Link href="/upload">← Upload photos</Link> · <Link href="/day">Day view</Link></p>
     </>
   );

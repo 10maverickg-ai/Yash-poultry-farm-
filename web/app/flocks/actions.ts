@@ -37,19 +37,16 @@ export async function createFlock(
     const labelFrom = placementDate ?? new Date().toISOString().slice(0, 10);
 
     await withTransaction(async (client) => {
-      // V22: a flock kept in two sheds has one row per shed (Anil farm's register: BAB-II in Shed 5 and in Shed 2), so the
-      // same label is refused only in the same shed, or when a shed is missing and the two rows could not be told apart
-      const shed = optStr(formData, "current_shed");
+      // V22b: one active flock per label. A flock kept in two sheds (Anil farm's BAB-II in sheds 5 and 2) is ONE flock with
+      // ONE daily row whose shed reads "5+2"; V22's second row per shed is withdrawn (the real register is kept that way).
       const { rows } = await client.query(
-        `SELECT current_shed FROM flocks
+        `SELECT 1 FROM flocks
           WHERE farm_code = $1 AND display_label = $2 AND status = 'active'`,
         [farm, displayLabel]
       );
-      if (rows.some((r) => !shed || !r.current_shed || r.current_shed === shed))
+      if (rows.length > 0)
         throw new Error(
-          shed && rows.every((r) => r.current_shed)
-            ? `An active flock "${displayLabel}" is already in this shed. Use the renumbering form if labels are shifting.`
-            : `An active flock already uses label "${displayLabel}". If it is the same flock kept in another shed, choose the shed for both rows so they can be told apart; use the renumbering form if labels are shifting.`
+          `An active flock already uses label "${displayLabel}". A flock kept in two sheds is one flock: its daily row carries both sheds (like 5+2). Use the renumbering form if labels are shifting.`
         );
 
       const inserted = await client.query(

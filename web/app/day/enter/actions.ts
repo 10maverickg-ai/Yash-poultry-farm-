@@ -5,6 +5,7 @@ import { FARMS, forFarm, CHOOSE_FARM_FIRST } from "@/lib/farm";
 
 import { withTransaction, pool } from "@/lib/db";
 import { insertDailyProductionRow } from "@/lib/extraction/writeDailyProduction";
+import { applyWholeFarmEggCheck } from "@/lib/eggLedgerCheck";
 import { writeEggLedgerSection, writeFeedBox } from "@/lib/extraction/writeLedgerFeed";
 import type { ResolvedEggLedgerSection } from "@/lib/extraction/eggLedgerResolve";
 import type { ResolvedFeedBox } from "@/lib/extraction/feedBoxResolve";
@@ -52,8 +53,11 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
   const farm = await getFarm();
   if (!farm) return { ok: false, message: `${CHOOSE_FARM_FIRST}. Nothing was saved.` };
   try {
-    const day = parseDay(String(formData.get("payload") ?? ""));
-    if (!day) return { ok: false, message: "The page could not be read. Reload it and try again; nothing was saved." };
+    const parsed = parseDay(String(formData.get("payload") ?? ""));
+    if (!parsed) return { ok: false, message: "The page could not be read. Reload it and try again; nothing was saved." };
+    // V22b: the register's layout comes from the farm (lib/farm.ts), never from the form
+    const whole = FARMS[farm].eggLedgers === "farm";
+    const day = { ...parsed, layout: { wholeFarmLedgers: whole, feedStocks: FARMS[farm].feedStocks.length > 0 } };
     const checks = checkDay(day);
     const hard = checks.filter((c) => c.level === "error");
     if (hard.length) return { ok: false, message: hard.map((c) => c.text).join(" ") };
@@ -66,14 +70,28 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
     const youngIds = day.flocks.filter((f) => f.group === "young").map((f) => f.flockId);
     const flags: string[] = [];
 
+    // V22b: on a whole-farm register (Anil farm) a flock kept in two sheds is ONE row a day whose shed reads like "5+2"; a typed
+    // day keeps each flock's shed as on its latest earlier row (never a fixed list). Yash farm's typed rows stay without a shed.
+    const shedOf = new Map<string, string>();
+    if (whole) {
+      const { rows: sh } = await pool.query(
+        `SELECT DISTINCT ON (flock_internal_id) flock_internal_id, shed_code FROM daily_production
+          WHERE farm_code = $1 AND date < $2::date AND deleted_at IS NULL AND shed_code IS NOT NULL
+          ORDER BY flock_internal_id, date DESC`,
+        [farm, day.date]
+      );
+      for (const r of sh) shedOf.set(r.flock_internal_id, r.shed_code);
+    }
     await withTransaction(async (client) => {
       for (const f of withData) {
         const r = await insertDailyProductionRow(client, farm, day.date, f.flockId, {
           displayLabelAsWritten: f.label,
-          shedCode: null,
+          shedCode: shedOf.get(f.flockId) ?? null,
           mortality: f.mortality,
-          feedBags: f.group === "main" ? f.feed : null,
-          noFeedColumn: f.group === "young",
+          // V22b: on a whole-farm register (Anil farm) any flock row may carry feed, and a blank one is not "missing"
+          // (the grower flock's feed is often blank; the feed is checked per stock on the Feed bag stock screen)
+          feedBags: whole || f.group === "main" ? f.feed : null,
+          noFeedColumn: whole ? f.feed == null : f.group === "young",
           eggsTotal: f.eggs,
           birdPopulation: f.birds,
           hdPercentWritten: null,
@@ -105,11 +123,18 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
         await client.query(`UPDATE daily_feed_bag_stock SET source_tag = $2 WHERE id = $1`, [w.id, SOURCE]);
         if (w.flagged) flags.push(`Feed box: ${w.flagReason}`);
       }
+      // V22b: a farm whose ledgers take all its flocks' eggs together (Anil farm) links no flocks to a ledger (each ledger is
+      // not one page's flocks) and is checked big + small vs all the day's rows instead
       for (const [sec, led, v, ids] of [["big", day.big, x.big, mainIds], ["small", day.small, x.small, youngIds]] as const) {
-        if (led.opening == null && led.lines.length === 0 && v.produced === 0) continue;
-        const w = await writeEggLedgerSection(client, farm, day.date, null, resolvedLedger(sec, led, v.produced, v.totalLine, v.closing), ids);
+        if (led.opening == null && led.lines.length === 0 && v.produced === 0 && led.laid == null) continue;
+        const w = await writeEggLedgerSection(client, farm, day.date, null, resolvedLedger(sec, led, v.produced, v.totalLine, v.closing), whole ? [] : ids);
         await client.query(`UPDATE daily_egg_stock_summary SET source_tag = $2 WHERE id = $1`, [w.id, SOURCE]);
-        if (w.flagged) flags.push(`${sec === "big" ? "Big" : "Small"} egg ledger: ${w.flagReason}`);
+        if (w.flagged && !whole) flags.push(`${sec === "big" ? "Big" : "Small"} egg ledger: ${w.flagReason}`);
+      }
+      if (whole) {
+        await applyWholeFarmEggCheck(client, farm, day.date);
+        const { rows: fl } = await client.query(`SELECT section, flag_reason FROM daily_egg_stock_summary WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL AND flagged ORDER BY section`, [farm, day.date]);
+        for (const r of fl) flags.push(`${r.section === "big" ? "Big" : "Small"} egg ledger: ${r.flag_reason}`);
       }
       // chick rows: the day's rows are replaced by what was typed
       await client.query(`DELETE FROM chick_daily_mortality WHERE farm_code = $1 AND date = $2`, [farm, day.date]);

@@ -4,6 +4,8 @@ import { ChooseFarm } from "@/components/ChooseFarm";
 import { getEggStockDay } from "@/lib/eggstock";
 import { EggStockForm } from "@/components/EggStockForm";
 import { pool } from "@/lib/db";
+import { FARMS } from "@/lib/farm";
+import { listEggsBetweenFarms } from "@/lib/eggsBetweenFarms";
 
 export const dynamic = "force-dynamic";
 
@@ -31,10 +33,19 @@ export default async function EggStockPage({
     [farm, date]
   );
   const eggsOf = (k: string) => Number(seg.rows.find((r) => r.segment === k)?.eggs ?? 0);
-  const groups = [
-    { name: "Main flocks (big ledger)", sec: day.sections.find((s) => s.section === "big")?.summary ?? null, flocks: eggsOf("main") },
-    { name: "Young flocks (small ledger)", sec: day.sections.find((s) => s.section === "small")?.summary ?? null, flocks: eggsOf("young") },
-  ];
+  // V22b: a farm whose two ledgers take ALL its flocks' eggs together (Anil farm: each row carries eggs I and eggs II) has no
+  // "own flocks" per ledger; only the whole farm is compared (big laid + small laid = all the flock rows)
+  const whole = FARMS[farm].eggLedgers === "farm";
+  const groups = whole
+    ? [
+        { name: "Big eggs (eggs I of every flock)", sec: day.sections.find((s) => s.section === "big")?.summary ?? null, flocks: null as number | null },
+        { name: "Small eggs (eggs II of every flock)", sec: day.sections.find((s) => s.section === "small")?.summary ?? null, flocks: null as number | null },
+      ]
+    : [
+        { name: "Main flocks (big ledger)", sec: day.sections.find((s) => s.section === "big")?.summary ?? null, flocks: eggsOf("main") as number | null },
+        { name: "Young flocks (small ledger)", sec: day.sections.find((s) => s.section === "small")?.summary ?? null, flocks: eggsOf("young") as number | null },
+      ];
+  const moves = await listEggsBetweenFarms(farm, date);
   const n0 = (x: number | null | undefined) => (x == null ? "–" : x.toLocaleString("en-IN"));
   const sumOf = (f: (g: (typeof groups)[number]) => number | null | undefined) => groups.reduce((t, g) => t + (f(g) ?? 0), 0);
   const allFlocks = seg.rows.reduce((t, r) => t + Number(r.eggs), 0);
@@ -82,12 +93,27 @@ export default async function EggStockPage({
           </table>
         </div>
         <p className="muted an-foot" style={{ marginBottom: 0 }}>
-          Check: {groups.every((g) => g.sec) ? (
+          Check: {!groups.every((g) => g.sec) ? "one of the two ledgers is not saved for this day."
+            : whole ? (
+              groups.some((g) => g.sec!.total_eggs_produced == null)
+                ? "a ledger has no laid figure, so the two ledgers are not compared with the flock rows."
+                : sumOf((g) => g.sec?.total_eggs_produced) === allFlocks
+                  ? "big laid + small laid equals the eggs on all the flock rows ✓ (this farm's rows carry eggs I and II, so the two ledgers are checked together, wherever a flock is written)."
+                  : `big laid + small laid is ${n0(sumOf((g) => g.sec?.total_eggs_produced))} but the flock rows add up to ${n0(allFlocks)} (difference ${n0(Math.abs(sumOf((g) => g.sec?.total_eggs_produced) - allFlocks))}). It is flagged for review.`
+            ) : (
             groups.every((g) => g.sec!.total_eggs_produced == null || g.sec!.total_eggs_produced === g.flocks)
               ? "each ledger's laid figure equals its own flocks' rows, and the whole farm is the sum of the two ✓."
               : "a ledger's laid figure differs from its own flocks' rows (before 4 Oct the small ledger held graded small eggs of the main flocks, so it will not match its rows then)."
-          ) : "one of the two ledgers is not saved for this day."}
+          )}
         </p>
+        {moves.length > 0 && (
+          <div style={{ marginTop: "0.5rem" }}>
+            <b>Eggs moved between the farms this day</b>
+            <ul className="an-list" style={{ margin: 0 }}>
+              {moves.map((m) => (<li key={m.entryId}>{m.text}</li>))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <EggStockForm key={date} date={date} day={day} />

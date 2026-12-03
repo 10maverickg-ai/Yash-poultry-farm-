@@ -106,7 +106,7 @@ export function buildToday(
       right.push({ id: `mort-${g}`, title: `Deaths are low in the ${g === "main" ? "main" : "young"} flocks.`, detail: `${n1(p.deathsPerDay7)} deaths a day; ${p.mortPct7.toFixed(2)}% of the birds in 7 days.`, href: `/analytics?date=${asOf}`, group: g });
     }
     if (p.alerts.length === 0) right.push({ id: `noalert-${g}`, title: `No alerts for the ${g === "main" ? "main" : "young"} flocks today.`, href: `/analytics?date=${asOf}#alerts`, group: g });
-    if (p.stock && p.stock.days <= 4) right.push({ id: `stock-${g}`, title: `${g === "main" ? "Big" : "Small"} egg stock is ${n1(p.stock.days)} days of laying — eggs are moving.`, detail: `${n0(p.stock.closing)} eggs in the ledger.`, href: `/egg-stock?date=${asOf}`, group: g });
+    if (p.stock && p.stock.days <= 4) right.push({ id: `stock-${g}`, title: `${p.wholeFarmLedgers ? "Egg stock" : g === "main" ? "Big egg stock" : "Small egg stock"} is ${n1(p.stock.days)} days of laying — eggs are moving.`, detail: `${n0(p.stock.closing)} eggs in the ledger.`, href: `/egg-stock?date=${asOf}`, group: g });
     if (g === "main" && p.feed.daysLeft != null && p.feed.daysLeft >= 1) right.push(p.feed.daysLeftStock
       ? { id: "feed-ok", title: `${feedStockWords(p.feed.daysLeftStock)} stock is ${n1(p.feed.daysLeft)} days.`, detail: "The lowest of the farm's feed stocks; the others have more.", href: "/feed-bag-stock", group: g }
       : { id: "feed-ok", title: `Feed stock is ${n1(p.feed.daysLeft)} days.`, detail: "The mill delivers every day, so about 1 day in stock is normal.", href: "/feed-bag-stock", group: g });
@@ -180,7 +180,7 @@ export function buildToday(
       soon.push({ id: `amber-${c.flockId}`, title: `${c.label} is a little below our realistic target.`, detail: c.statusNote, href: flockHref(c), group: g });
     }
     if (p.stock && p.stock.days > 4) {
-      soon.push({ id: `stock-high-${g}`, title: `${g === "main" ? "Big" : "Small"} eggs are building up: ${n1(p.stock.days)} days of laying in stock.`, detail: `${n0(p.stock.closing)} eggs. Sell or collect soon.`, href: `/egg-stock?date=${asOf}`, group: g });
+      soon.push({ id: `stock-high-${g}`, title: `${p.wholeFarmLedgers ? "Eggs" : g === "main" ? "Big eggs" : "Small eggs"} are building up: ${n1(p.stock.days)} days of laying in stock.`, detail: `${n0(p.stock.closing)} eggs. Sell or collect soon.`, href: `/egg-stock?date=${asOf}`, group: g });
     }
     if (g === "main" && p.feed.daysLeft != null && p.feed.daysLeft < 1) {
       soon.push({ id: "feed-low", title: `Feed will run out in about ${n1(p.feed.daysLeft)} days without a delivery.`, detail: `About ${n0(p.feed.bagsPerDay7)} bags a day are used (average of the last 7 days).`, href: "/feed-bag-stock", group: g });

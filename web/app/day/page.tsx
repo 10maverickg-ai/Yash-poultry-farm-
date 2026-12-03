@@ -141,7 +141,9 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
               <strong className="an-flock-name"><Link href={`/flocks/${r.flockId}`} className="plain-link">{r.flockName}</Link></strong>
               <div className="muted an-tiny">
                 {r.registerLabel && r.registerLabel !== r.flockName ? `written in the register as ${r.registerLabel}` : ""}
+                {r.sheds ? `${r.registerLabel && r.registerLabel !== r.flockName ? " · " : ""}one row for sheds ${r.sheds}` : ""}
               </div>
+              {r.shedNote && <div className="muted an-tiny">{r.shedNote}</div>}
             </div>
             <div className="day-hd">
               <div className="hd-calc-value">{r.hdCalc != null ? `${r.hdCalc.toFixed(1)}%` : "–"}</div>

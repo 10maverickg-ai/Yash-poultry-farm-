@@ -37,11 +37,23 @@ export interface FarmInfo {
    * S shed); the screen starts a day with one card per stock.
    */
   feedStocks: string[];
+  /**
+   * V22b: how the register ties the egg ledgers to the flock rows (so a farm is never flagged just because its register is
+   * laid out differently).
+   *  "page" (Yash farm): the big-egg ledger takes the eggs of the right page's flocks, the small-egg ledger those of the
+   *    left page's (young) flocks; each ledger is checked against its own page's rows, and the totals written at the bottom
+   *    of each page are checked against the rows.
+   *  "farm" (Anil farm): each flock row carries eggs I and eggs II (big and small), so the two ledgers TOGETHER take the eggs
+   *    of every flock row, wherever a flock is written (a flock can move between the pages). The ledgers are checked
+   *    together against all the day's flock rows (big laid + small laid = the rows' eggs), egg stock is the farm's (both
+   *    ledgers against all flocks), and the page totals the supervisor writes are not checked: the rows are added up instead.
+   */
+  eggLedgers: "page" | "farm";
 }
 
 export const FARMS: Record<FarmCode, FarmInfo> = {
-  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, feedStocks: [] },
-  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 500 * 30, feedStocks: [...FEED_STOCKS] },
+  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, feedStocks: [], eggLedgers: "page" },
+  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 500 * 30, feedStocks: [...FEED_STOCKS], eggLedgers: "farm" },
 };
 export const BOTH_INFO = { short: "Both", name: "Both farms", colour: "#4a5563" };
 

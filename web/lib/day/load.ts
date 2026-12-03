@@ -21,6 +21,8 @@ export interface DayFlockRow {
   flagged: boolean;
   reviewed: boolean;
   flagReason: string | null;
+  sheds: string | null; // V22b: "5+2" when one row covers two sheds
+  shedNote: string | null; // V22b: that row's per-shed figures (page_notes)
 }
 export interface DayMovement {
   id: number;
@@ -60,7 +62,7 @@ export async function loadDay(farm: FarmCode, date: string): Promise<DayData> {
               COALESCE((SELECT h.segment FROM flock_segment_history h WHERE h.flock_internal_id = dp.flock_internal_id AND h.effective_from <= dp.date ORDER BY h.effective_from DESC LIMIT 1), f.segment) AS segment,
               dp.display_label_as_written, dp.mortality, dp.feed_bags, dp.eggs_total,
               dp.bird_population, dp.hd_percent_written, dp.flagged, dp.flag_reason,
-              dp.reviewed_by_owner
+              dp.reviewed_by_owner, dp.shed_code, dp.page_notes
          FROM daily_production dp
          JOIN flocks f USING (flock_internal_id)
         WHERE dp.farm_code = $1 AND dp.date = $2 AND dp.deleted_at IS NULL`,
@@ -107,6 +109,9 @@ export async function loadDay(farm: FarmCode, date: string): Promise<DayData> {
       flagged: r.flagged,
       reviewed: r.reviewed_by_owner,
       flagReason: r.flag_reason,
+      // V22b: a flock kept in two sheds is one row whose shed reads like "5+2"; the per-shed figures are in the row's note
+      sheds: typeof r.shed_code === "string" && r.shed_code.includes("+") ? r.shed_code : null,
+      shedNote: typeof r.shed_code === "string" && r.shed_code.includes("+") ? (r.page_notes ?? null) : null,
     }))
     .sort((a, b) => compareLabels(a.flockName, b.flockName));
   return {

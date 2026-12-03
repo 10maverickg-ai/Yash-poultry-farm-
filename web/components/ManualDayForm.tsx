@@ -3,7 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
 import { feedStockWords } from "@/lib/analytics/engine";
-import { checkDay, derive, autoBirds, fmt, LEFT_ANSWERS, ADDED_ANSWERS, lineSign, otherFarmWords, type AnswerKey, type Check, type ManualDay } from "@/lib/day/manualDay";
+import { checkDay, derive, autoBirds, fmt, LEFT_ANSWERS, ADDED_ANSWERS, lineSign, otherFarmWords, type AnswerKey, type Check, type DayLayout, type ManualDay } from "@/lib/day/manualDay";
 import type { DayState } from "@/app/day/enter/actions";
 
 // "Enter a day by hand" (V12 N4). Everything typed here is kept as text while typing, turned into numbers for the checks, and sent as
@@ -11,17 +11,20 @@ import type { DayState } from "@/app/day/enter/actions";
 type S = string;
 interface FlockState { flockId: string; label: string; group: "main" | "young"; prevBirds: number | null; moved: number; mortality: S; feed: S; eggs: S; birds: S; birdsTouched: boolean }
 interface LineState { answer: AnswerKey; eggs: S; label: S }
-interface LedgerState { prevClosing: number | null; opening: S; closing: S; lines: LineState[] }
+interface LedgerState { prevClosing: number | null; opening: S; closing: S; lines: LineState[]; laid: S }
 
 const t = (v: number | null | undefined): S => (v == null ? "" : String(v));
 const num = (s: S): number | null => (s.trim() === "" || !Number.isFinite(Number(s)) ? null : Number(s));
 
-export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movements, otherFarm, feedStocks = [] }: { otherFarm: string; feedStocks?: string[]; initial: ManualDay; action: (prev: DayState | null, fd: FormData) => Promise<DayState>; saved: boolean; savedBy: string | null; rateNote: string; movements: string[] }) {
+export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movements, otherFarm, feedStocks = [], layout }: { otherFarm: string; feedStocks?: string[]; layout?: DayLayout; initial: ManualDay; action: (prev: DayState | null, fd: FormData) => Promise<DayState>; saved: boolean; savedBy: string | null; rateNote: string; movements: string[] }) {
   const [state, formAction, pending] = useActionState<DayState | null, FormData>(action, null);
   const [flocks, setFlocks] = useState<FlockState[]>(initial.flocks.map((f) => ({ flockId: f.flockId, label: f.label, group: f.group, prevBirds: f.prevBirds, moved: f.moved ?? 0, mortality: t(f.mortality), feed: t(f.feed), eggs: t(f.eggs), birds: t(f.birds), birdsTouched: f.birds != null })));
   const [pages, setPages] = useState({ rightDeaths: "", rightFeed: "", rightEggs: "", leftDeaths: "", leftEggs: "" });
   const [feed, setFeed] = useState({ opening: t(initial.feed.opening), produced: t(initial.feed.produced), mill: t(initial.feed.mill), shed: t(initial.feed.shed) });
-  const mkLedger = (l: ManualDay["big"]): LedgerState => ({ prevClosing: l.prevClosing, opening: t(l.opening), closing: t(l.closing), lines: l.lines.map((x) => ({ answer: x.answer, eggs: String(x.eggs), label: x.label })) });
+  const mkLedger = (l: ManualDay["big"]): LedgerState => ({ prevClosing: l.prevClosing, opening: t(l.opening), closing: t(l.closing), lines: l.lines.map((x) => ({ answer: x.answer, eggs: String(x.eggs), label: x.label })), laid: t(l.laid) });
+  // V22b: a whole-farm register (Anil farm): one list of flock rows (a flock's page does not matter), each ledger's laid
+  // figure typed, the rows added up instead of the page totals
+  const whole = !!layout?.wholeFarmLedgers;
   const [big, setBig] = useState<LedgerState>(mkLedger(initial.big));
   const [small, setSmall] = useState<LedgerState>(mkLedger(initial.small));
   const [chick, setChick] = useState(initial.chick.map((c) => ({ label: c.label, deaths: t(c.deaths) })));
@@ -29,13 +32,14 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
 
   const day: ManualDay = useMemo(() => ({
     date: initial.date,
+    layout,
     flocks: flocks.map((f) => ({ flockId: f.flockId, label: f.label, group: f.group, prevBirds: f.prevBirds, moved: f.moved, mortality: num(f.mortality), feed: num(f.feed), eggs: num(f.eggs), birds: num(f.birds) })),
     pages: { rightDeaths: num(pages.rightDeaths), rightFeed: num(pages.rightFeed), rightEggs: num(pages.rightEggs), leftDeaths: num(pages.leftDeaths), leftEggs: num(pages.leftEggs) },
     feed: { prevClosing: initial.feed.prevClosing, opening: num(feed.opening), produced: num(feed.produced), mill: num(feed.mill), shed: num(feed.shed) },
-    big: { prevClosing: big.prevClosing, opening: num(big.opening), closing: num(big.closing), lines: big.lines.map((l) => ({ answer: l.answer, eggs: Math.round(num(l.eggs) ?? 0), label: l.label })) },
-    small: { prevClosing: small.prevClosing, opening: num(small.opening), closing: num(small.closing), lines: small.lines.map((l) => ({ answer: l.answer, eggs: Math.round(num(l.eggs) ?? 0), label: l.label })) },
+    big: { prevClosing: big.prevClosing, opening: num(big.opening), closing: num(big.closing), lines: big.lines.map((l) => ({ answer: l.answer, eggs: Math.round(num(l.eggs) ?? 0), label: l.label })), laid: num(big.laid) },
+    small: { prevClosing: small.prevClosing, opening: num(small.opening), closing: num(small.closing), lines: small.lines.map((l) => ({ answer: l.answer, eggs: Math.round(num(l.eggs) ?? 0), label: l.label })), laid: num(small.laid) },
     chick: chick.map((c) => ({ label: c.label, deaths: num(c.deaths) })),
-  }), [flocks, pages, feed, big, small, chick, initial]);
+  }), [flocks, pages, feed, big, small, chick, initial, layout]);
   const x = derive(day);
   const checks = useMemo(() => checkDay(day), [day]);
   const bad = checks.filter((c) => c.level !== "ok");
@@ -60,8 +64,8 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
         <div className="md-flock-head"><b>{f.label}</b><span className="muted an-tiny">{f.prevBirds != null ? `yesterday ${fmt(f.prevBirds)} birds${f.moved ? `, ${f.moved > 0 ? "+" : "−"}${fmt(Math.abs(f.moved))} moved today` : ""}` : "no row yesterday"}</span></div>
         <div className="row2">
           <label className="field"><span>Deaths</span><input type="number" inputMode="numeric" min="0" value={f.mortality} onChange={(e) => setFlock(f.flockId, { mortality: e.target.value })} aria-label={`${f.label} deaths today`} /></label>
-          {f.group === "main" ? (
-            <label className="field"><span>Feed bags</span><input type="number" inputMode="numeric" min="0" value={f.feed} onChange={(e) => setFlock(f.flockId, { feed: e.target.value })} aria-label={`${f.label} feed bags today`} /></label>
+          {f.group === "main" || whole ? (
+            <label className="field"><span>Feed bags{whole && <span className="hint"> (blank if not written)</span>}</span><input type="number" inputMode="numeric" min="0" value={f.feed} onChange={(e) => setFlock(f.flockId, { feed: e.target.value })} aria-label={`${f.label} feed bags today`} /></label>
           ) : (
             <div className="field"><span>Feed</span><span className="muted an-tiny">not written for this page</span></div>
           )}
@@ -89,7 +93,11 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
   const ledger = ({ title, id, led, set, produced, total, closing, ledgerFlocks }: { title: string; id: "big" | "small"; led: LedgerState; set: (f: (l: LedgerState) => LedgerState) => void; produced: number; total: number | null; closing: number | null; ledgerFlocks: string }) => (
     <section key={id} className="card stack md-ledger" aria-label={title}>
       <h3 style={{ margin: 0 }}>{title}</h3>
-      <p className="muted an-tiny" style={{ margin: 0 }}>Eggs laid by {ledgerFlocks}: <b>{fmt(produced)}</b> (added up from the flock rows).</p>
+      {whole ? (
+        <label className="field"><span>Eggs laid today <span className="hint">({id === "big" ? "eggs I" : "eggs II"} of every flock row, as written in this ledger)</span></span><input type="number" inputMode="numeric" min="0" step="30" value={led.laid} onChange={(e) => set((l) => ({ ...l, laid: e.target.value }))} aria-label={`${id} ledger eggs laid today`} /></label>
+      ) : (
+        <p className="muted an-tiny" style={{ margin: 0 }}>Eggs laid by {ledgerFlocks}: <b>{fmt(produced)}</b> (added up from the flock rows).</p>
+      )}
       <div className="row2">
         <label className="field"><span>Eggs in stock this morning <span className="hint">(yesterday closed at {led.prevClosing != null ? fmt(led.prevClosing) : "?"})</span></span><input type="number" inputMode="numeric" min="0" value={led.opening} onChange={(e) => set((l) => ({ ...l, opening: e.target.value }))} /></label>
         <div className="field"><span>Total line <span className="hint">(morning stock + laid)</span></span><b className="md-calc">{total != null ? fmt(total) : "–"}</b></div>
@@ -152,9 +160,21 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
       {movements.length > 0 && <div className="card muted an-tiny">{movements.map((m) => (<div key={m}>{m}</div>))}</div>}
       {checksBox(bad, "checks-top")}
 
-      <h2 id="right">1. Right page: {span(main)}(big eggs, with feed)</h2>
-      {main.map((f) => flockCard(f))}
-      {pageTotals("right")}
+      {whole ? (
+        <>
+          <h2 id="right">1. Flock rows: {span(flocks)}(as written, on either page)</h2>
+          {flocks.map((f) => flockCard(f))}
+          <p className="card muted an-tiny" aria-label="Rows added up">
+            <b>The rows added up:</b> {fmt(x.allDeaths)} deaths · {fmt(x.allFeed)} feed bags · {fmt(x.allEggs)} eggs. The app uses these; the totals the supervisor writes at the bottom of the page are not checked.
+          </p>
+        </>
+      ) : (
+        <>
+          <h2 id="right">1. Right page: {span(main)}(big eggs, with feed)</h2>
+          {main.map((f) => flockCard(f))}
+          {pageTotals("right")}
+        </>
+      )}
 
       <h2 id="feed">2. Feed box</h2>
       {feedStocks.length > 0 ? (
@@ -183,16 +203,20 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
       )}
 
       <h2 id="big">3. Big egg ledger</h2>
-      {ledger({ title: "Big eggs (right page flocks)", id: "big", led: big, set: setBig, produced: x.big.produced, total: x.big.totalLine, closing: x.big.closing, ledgerFlocks: span(main).trim() })}
+      {ledger({ title: whole ? "Big eggs (eggs I)" : "Big eggs (right page flocks)", id: "big", led: big, set: setBig, produced: x.big.produced, total: x.big.totalLine, closing: x.big.closing, ledgerFlocks: span(main).trim() })}
 
-      <h2 id="left">4. Left page: {span(young)}(small eggs)</h2>
-      {young.map((f) => flockCard(f))}
-      {pageTotals("left")}
+      {!whole && (
+        <>
+          <h2 id="left">4. Left page: {span(young)}(small eggs)</h2>
+          {young.map((f) => flockCard(f))}
+          {pageTotals("left")}
+        </>
+      )}
 
-      <h2 id="small">5. Small egg ledger</h2>
-      {ledger({ title: "Small eggs (left page flocks)", id: "small", led: small, set: setSmall, produced: x.small.produced, total: x.small.totalLine, closing: x.small.closing, ledgerFlocks: span(young).trim() })}
+      <h2 id="small">{whole ? 4 : 5}. Small egg ledger</h2>
+      {ledger({ title: whole ? "Small eggs (eggs II)" : "Small eggs (left page flocks)", id: "small", led: small, set: setSmall, produced: x.small.produced, total: x.small.totalLine, closing: x.small.closing, ledgerFlocks: span(young).trim() })}
 
-      <h2 id="chick">6. Chick rows</h2>
+      <h2 id="chick">{whole ? 5 : 6}. Chick rows</h2>
       <section className="card stack">
         {chick.map((c, i) => (
           <div key={i} className="row2">

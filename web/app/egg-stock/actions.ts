@@ -1,5 +1,6 @@
 "use server";
 
+import { applyWholeFarmEggCheck } from "@/lib/eggLedgerCheck";
 import { assertFlocksOnFarm } from "@/lib/flocks";
 import { writeFarm } from "@/lib/farmRequest";
 
@@ -310,6 +311,8 @@ export async function saveEggStock(
           [summaryId]
         );
       }
+      // V22b: a farm whose two ledgers take all its flocks' eggs together (Anil farm) is checked big + small vs all rows
+      await applyWholeFarmEggCheck(client, farm, date);
     });
   } catch (err) {
     return { error: errorMessage(err), values: formValues(formData) };

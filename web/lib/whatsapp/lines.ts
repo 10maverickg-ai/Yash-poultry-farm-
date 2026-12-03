@@ -79,7 +79,7 @@ const EN: Record<AlertKind, Worder> = {
     f.variant === "stock" ? `${stockEn(f)} is very low on ${d}: ${n(f.bags)} bags left, ${whole(f.perDay)} bags used a day`
     : f.variant === "shortfall" ? `${stockEn(f)}: less came in than was used, ${n(f.days)} days running (to ${d})`
     : null,
-  egg_buildup: (a, f, d) => `${f.small ? "Small" : "Big"} eggs piling up on ${d}: ${n(f.trays)} trays, ${n(f.days)} days of laying${f.sinceSale != null ? `, no Farmfresh sale for ${n(f.sinceSale)} days` : ""}`,
+  egg_buildup: (a, f, d) => `${f.all ? "Eggs" : f.small ? "Small eggs" : "Big eggs"} piling up on ${d}: ${n(f.trays)} trays, ${n(f.days)} days of laying${f.sinceSale != null ? `, no Farmfresh sale for ${n(f.sinceSale)} days` : ""}`,
   feed_efficiency: (a, f, d) => `${f.group} flocks: feed is giving fewer eggs: ${n(f.now)} eggs per kg of feed in the 7 days to ${d}, ${n(f.before)} the week before (${n(f.pct)}% lower)`,
   fcr: (a, f, d) => {
     const parts: string[] = [];
@@ -113,7 +113,7 @@ const HI: Record<AlertKind, Worder> = {
     f.variant === "stock" ? `${d} को ${stockHi(f)} बहुत कम: ${n(f.bags)} बोरी बची, रोज़ ${wholeHi(f.perDay)} बोरी लगती है`
     : f.variant === "shortfall" ? `${stockHi(f)}: लगातार ${n(f.days)} दिन जितना लगा उससे कम आया (${d} तक)`
     : null,
-  egg_buildup: (a, f, d) => `${d} को ${f.small ? "छोटे" : "बड़े"} अंडे जमा: ${n(f.trays)} ट्रे, ${n(f.days)} दिन का उत्पादन${f.sinceSale != null ? `, ${n(f.sinceSale)} दिन से फ़ार्मफ़्रेश को बिक्री नहीं` : ""}`,
+  egg_buildup: (a, f, d) => `${d} को ${f.all ? "" : f.small ? "छोटे " : "बड़े "}अंडे जमा: ${n(f.trays)} ट्रे, ${n(f.days)} दिन का उत्पादन${f.sinceSale != null ? `, ${n(f.sinceSale)} दिन से फ़ार्मफ़्रेश को बिक्री नहीं` : ""}`,
   feed_efficiency: (a, f, d) => `${GROUP_HI[String(f.group)] ?? f.group}: दाने से कम अंडे: ${d} तक 7 दिन में 1 किलो दाने पर ${n(f.now)} अंडे, पिछले हफ़्ते ${n(f.before)} (${n(f.pct)}% कम)`,
   fcr: (a, f, d) => {
     const parts: string[] = [];

@@ -18,6 +18,7 @@ import type { RealisticModel, RealisticOverride } from "./realisticTypes";
 import type { WeatherDay } from "./weatherTypes";
 import { feedPair, type FeedPair } from "./feed";
 import { feedEfficiency, lastDatesWithRows } from "./feedEfficiency";
+import { FARMS } from "@/lib/farm";
 import { FEED_STOCKS, FEED_STOCK_WORDS, isFeedStock, feedStockWords, feedStockRank, stockRowsCheck, stocksWords } from "@/lib/feedStocks";
 import { fcrOf, type FcrResult } from "./fcr";
 
@@ -327,8 +328,12 @@ export function firstYoungDate(ctx: Ctx): string | null {
  * the day the first young flock reports; before that the small ledger holds graded small eggs of
  * the main flocks, so it belongs to MAIN (documented in docs/DECISIONS.md).
  */
+/** V22b: the farm's two egg ledgers take the eggs of all its flock rows together (Anil farm), not one page each. */
+export const wholeFarmLedgers = (ctx: Ctx): boolean => !!ctx.input.farm && FARMS[ctx.input.farm].eggLedgers === "farm";
+
 export function ledgerSegment(ctx: Ctx, section: string, date: string): Segment {
-  if (section !== "small") return "main";
+  // V22b: a farm whose ledgers take all its flocks' eggs together keeps both ledgers with the main group (its egg stock is the farm's)
+  if (section !== "small" || wholeFarmLedgers(ctx)) return "main";
   const fy = firstYoungDate(ctx);
   return fy != null && date >= fy ? "young" : "main";
 }
@@ -879,11 +884,14 @@ function lastFarmfreshOnOrBefore(ctx: Ctx, date: string, seg: SegFilter = "all")
 
 /** Closing egg stock (all sections recorded that day) / average daily eggs laid over the last 7 days. */
 export function eggStockDays(ctx: Ctx, date: string, seg: SegFilter = "all"): { days: number; closing: number; perDay: number; sections: number } | null {
+  // V22b: whole-farm ledgers (Anil farm): both ledgers' stock against the eggs of ALL flocks; there is no young-only ledger
+  const whole = wholeFarmLedgers(ctx);
+  if (whole && seg === "young") return null;
   const es = (ctx.eggByDate.get(date) ?? []).filter((e) => seg === "all" || ledgerSegment(ctx, e.section, date) === seg);
   if (es.length === 0) return null;
   const laid: number[] = [];
   for (let i = 0; i < 7; i++) {
-    const t = dayTotals(ctx, addDays(date, -i), seg);
+    const t = dayTotals(ctx, addDays(date, -i), whole ? "all" : seg);
     if (t) laid.push(t.eggs);
   }
   const perDay = mean(laid);
@@ -1249,10 +1257,10 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     if (tooMuch || noSale) {
       const parts: string[] = [];
       if (tooMuch) parts.push(`${fmt(es.closing)} eggs (${fmt(es.closing / 30)} trays) in stock vs ${fmt(es.perDay)} laid/day = ${round(es.days, 2)} days (limit ${lim.stockDays})`);
-      if (noSale) parts.push(`${gap} days since the last Farmfresh sale of ${seg === "young" ? "small" : "big"} eggs (${last}; limit ${lim.noSaleDays} days)`);
+      if (noSale) parts.push(`${gap} days since the last Farmfresh sale of ${wholeFarmLedgers(ctx) ? "" : seg === "young" ? "small " : "big "}eggs (${last}; limit ${lim.noSaleDays} days)`);
       out.push({
         kind: "egg_buildup",
-        facts: { eggs: es.closing, trays: Math.round(es.closing / 30), days: round(es.days), sinceSale: noSale ? gap : null, small: seg === "young" ? 1 : 0 },
+        facts: { eggs: es.closing, trays: Math.round(es.closing / 30), days: round(es.days), sinceSale: noSale ? gap : null, small: seg === "young" ? 1 : 0, ...(wholeFarmLedgers(ctx) ? { all: 1 } : {}) },
         segment: seg,
         date,
         flockId: null,
@@ -1260,7 +1268,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         registerLabel: null,
         flockTag: null,
         source: null,
-        reason: `${SEGMENT_SHORT[seg]} flocks: ${parts.join("; ")}${noSale && !tooMuch ? `; stock is ${fmt(es.closing)} eggs = ${round(es.days)} days` : ""}.`,
+        reason: `${wholeFarmLedgers(ctx) ? "All flocks (big and small egg ledgers together)" : `${SEGMENT_SHORT[seg]} flocks`}: ${parts.join("; ")}${noSale && !tooMuch ? `; stock is ${fmt(es.closing)} eggs = ${round(es.days)} days` : ""}.`,
       });
     }
   }
