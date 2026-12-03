@@ -3,7 +3,7 @@
 // V22: three big buttons at the top of every screen: Yash farm, Anil farm, Both. The one on is filled with the farm's colour.
 // The page underneath is drawn for the farm in the "farm" cookie; when this tab comes back into view after the farm was
 // changed in another tab, the page is drawn again, so a form is never sent from a page showing the other farm.
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { chooseFarm } from "@/app/farm-actions";
 import { BOTH_INFO, FARM_CODES, FARM_COOKIE, FARMS, parseFarmChoice, type FarmChoice } from "@/lib/farm";
@@ -22,11 +22,9 @@ export function FarmSwitch({ choice }: { choice: FarmChoice }) {
   const path = usePathname() ?? "/";
   const query = useSearchParams()?.toString() ?? "";
   const router = useRouter();
-  const shown = useRef(choice);
-  shown.current = choice;
   useEffect(() => {
     const check = () => {
-      if (document.visibilityState !== "hidden" && cookieChoice() !== shown.current) router.refresh();
+      if (document.visibilityState !== "hidden" && cookieChoice() !== choice) router.refresh();
     };
     window.addEventListener("focus", check);
     window.addEventListener("pageshow", check);
@@ -36,7 +34,7 @@ export function FarmSwitch({ choice }: { choice: FarmChoice }) {
       window.removeEventListener("pageshow", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [router]);
+  }, [router, choice]);
   return (
     <form action={chooseFarm} className="farm-switch" aria-label="Which farm">
       <input type="hidden" name="back" value={query ? `${path}?${query}` : path} />

@@ -1,10 +1,11 @@
 "use server";
 
+import { assertFlocksOnFarm } from "@/lib/flocks";
 import { writeFarm } from "@/lib/farmRequest";
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { withTransaction } from "@/lib/db";
+import { pool, withTransaction } from "@/lib/db";
 import { ENTRY_CATEGORIES, EGG_STOCK_SECTIONS, type EggStockSection } from "@/lib/eggstock-types";
 import { reconcileManualEdit } from "@/lib/extraction/pipeline";
 import { syncSaleForEntry } from "@/lib/salesSync";
@@ -120,6 +121,7 @@ export async function saveEggStock(
         opening === null && production === null && totalLine === null && closing === null &&
         g13 === null && g14 === null && g15 === null && g15p === null && lines.length === 0;
 
+      await assertFlocksOnFarm(pool, farm, flockIds);
       sectionInputs.set(section, { lines, opening, production, totalLine, closing, g13, g14, g15, g15p, flockIds, blank });
     }
 

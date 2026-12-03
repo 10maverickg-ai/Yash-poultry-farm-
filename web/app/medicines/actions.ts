@@ -4,6 +4,7 @@ import { getFarm } from "@/lib/farmRequest";
 import { CHOOSE_FARM_FIRST, forFarm } from "@/lib/farm";
 
 import { pool, withTransaction } from "@/lib/db";
+import { assertFlocksOnFarm } from "@/lib/flocks";
 import { isPlaceholderDate } from "@/lib/ageWeeks";
 import { randomUUID } from "node:crypto";
 import { validateLine, IMPORT_TAG } from "@/lib/medicines/lines";
@@ -67,6 +68,8 @@ export async function saveEntry(_prev: EntryState | null, formData: FormData): P
     );
     if (!v.ok) return { ok: false, message: v.errors.join(" ") };
     const e = v.entry;
+    const across = await assertFlocksOnFarm(pool, farm, e.flockIds).then(() => null, (err: Error) => err.message);
+    if (across) return { ok: false, message: across };
     const birds = await birdsOn(farm, e.date, e.flockIds);
     const plan = planEntry(e, flocks.map((f) => ({ id: f.id, label: f.label, birds: birds.get(f.id) ?? f.birds })));
     const photo = await photoFrom(formData, e.date);

@@ -75,7 +75,7 @@ export async function listEggStockRecords(farm: FarmCode, limit = 60): Promise<E
             (SELECT count(*)::int FROM daily_egg_stock_entries e
               WHERE e.egg_stock_summary_id = s.id) AS entry_count
        FROM daily_egg_stock_summary s
-      WHERE s.farm_code = $1
+      WHERE s.farm_code = $1 AND s.deleted_at IS NULL
       ORDER BY s.date DESC
       LIMIT $2`,
     [farm, limit]

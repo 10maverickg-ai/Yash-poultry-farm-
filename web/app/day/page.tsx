@@ -1,3 +1,4 @@
+import { FarmTag } from "@/components/FarmTag";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
@@ -49,7 +50,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
   if (!farm) return <ChooseFarm title={metadata.title} back="/day" />;
   const sp = await searchParams;
   const dates = await listProductionDates(farm);
-  if (dates.length === 0) return (<><h1>Daily production</h1><p className="card muted">No days saved yet. Upload a register photo first.</p></>);
+  if (dates.length === 0) return (<><h1>Daily production <FarmTag farm={farm} /></h1><p className="card muted">No days saved yet. Upload a register photo first.</p></>);
   const date = iso.test(sp.date ?? "") ? sp.date! : dates[dates.length - 1];
   // V16: feed on the day AND over the last 7 days, from the same engine as Analytics (one read of the rows)
   const [d, engineInput, pricing] = await Promise.all([loadDay(farm, date), loadEngineInput(farm), loadFeedPricing(farm)]);
@@ -80,7 +81,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
 
   return (
     <>
-      <h1>Daily production</h1>
+      <h1>Daily production <FarmTag farm={farm} /></h1>
       <div className="day-nav">
         {d.prevDate ? <Link className="btn btn-secondary" href={`/day?date=${d.prevDate}`}>← {d.prevDate.slice(5)}</Link> : <span />}
         <form method="get" className="day-pick">

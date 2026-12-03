@@ -36,6 +36,7 @@ export async function addStageEvent(flockId: string, formData: FormData) {
 }
 
 export async function addMoultPeriod(formData: FormData) {
+  const farm = await writeFarm();
   const flockId = String(formData.get("flock") ?? "");
   const start = String(formData.get("start_date") ?? "");
   const end = String(formData.get("end_date") ?? "");
@@ -43,20 +44,28 @@ export async function addMoultPeriod(formData: FormData) {
   if (!flockId) back(path, "Choose the flock.");
   if (!iso.test(start)) back(path, "Choose the start date.");
   if (end && (!iso.test(end) || end < start)) back(path, "The end date must be after the start date.");
-  await pool.query(
-    `INSERT INTO moulting_periods (flock_internal_id, start_date, end_date, confirmed_by_owner, note) VALUES ($1,$2,$3,true,$4)`,
-    [flockId, start, end || null, String(formData.get("note") ?? "") || null]
+  // only a flock of the farm on screen (V22): the row is not written for a flock of the other farm
+  const r = await pool.query(
+    `INSERT INTO moulting_periods (flock_internal_id, start_date, end_date, confirmed_by_owner, note)
+     SELECT $1, $2, $3, true, $4 WHERE EXISTS (SELECT 1 FROM flocks WHERE flock_internal_id = $1 AND farm_code = $5)`,
+    [flockId, start, end || null, String(formData.get("note") ?? "") || null, farm]
   );
+  if (!r.rowCount) back(path, "That flock is not on this farm. Nothing was saved.");
   back(path, "Moulting period saved.", true);
 }
 
 export async function confirmMoult(id: number, formData: FormData) {
+  const farm = await writeFarm();
   const start = String(formData.get("start_date") ?? "");
   const end = String(formData.get("end_date") ?? "");
   const path = "/flocks/moulting";
   if (!iso.test(start)) back(path, "Choose the start date.");
   if (end && (!iso.test(end) || end < start)) back(path, "The end date must be after the start date.");
-  await pool.query(`UPDATE moulting_periods SET start_date = $2, end_date = $3, confirmed_by_owner = true WHERE id = $1`, [id, start, end || null]);
+  await pool.query(
+    `UPDATE moulting_periods m SET start_date = $2, end_date = $3, confirmed_by_owner = true
+      WHERE m.id = $1 AND EXISTS (SELECT 1 FROM flocks f WHERE f.flock_internal_id = m.flock_internal_id AND f.farm_code = $4)`,
+    [id, start, end || null, farm]
+  );
   back(path, "Moulting dates confirmed.", true);
 }
 

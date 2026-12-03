@@ -52,7 +52,7 @@ export async function markEggEntryReviewed(id: number) {
   await pool.query(
     `UPDATE daily_egg_stock_entries SET reviewed_by_owner = true
       WHERE id = $1
-        AND egg_stock_summary_id IN (SELECT id FROM daily_egg_stock_summary WHERE farm_code = $2)`,
+        AND egg_stock_summary_id IN (SELECT id FROM daily_egg_stock_summary WHERE farm_code = $2 AND deleted_at IS NULL)`,
     [id, farm]
   );
   revalidatePath("/flagged");
@@ -280,7 +280,7 @@ export async function answerEggEntry(id: number, answer: string) {
     const { rows } = await client.query(
       `SELECT e.id, e.label_as_written, e.amount_eggs, e.linked_sale_id, s.date, s.section
          FROM daily_egg_stock_entries e JOIN daily_egg_stock_summary s ON s.id = e.egg_stock_summary_id
-        WHERE e.id = $1 AND s.farm_code = $2 FOR UPDATE OF e`,
+        WHERE e.id = $1 AND s.farm_code = $2 AND s.deleted_at IS NULL FOR UPDATE OF e`,
       [id, farm]
     );
     const e = rows[0];

@@ -1,10 +1,11 @@
 "use server";
 
+import { assertFlocksOnFarm } from "@/lib/flocks";
 import { writeFarm } from "@/lib/farmRequest";
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { withTransaction } from "@/lib/db";
+import { pool, withTransaction } from "@/lib/db";
 import {
   type ActionState,
   errorMessage,
@@ -40,6 +41,7 @@ export async function saveProduction(
       if (key.startsWith("label_")) flockIds.push(key.slice("label_".length));
     }
     if (flockIds.length === 0) throw new Error("No flocks on this sheet");
+    await assertFlocksOnFarm(pool, farm, flockIds);
 
     let savedCount = 0;
     await withTransaction(async (client) => {

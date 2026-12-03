@@ -1,3 +1,4 @@
+import { FarmTag } from "@/components/FarmTag";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
@@ -55,7 +56,7 @@ export default async function FlaggedPage({
     const { days, otherOpen } = await loadFlagReview(farm, dateFilter);
     return (
       <>
-        <h1>Flagged records</h1>
+        <h1>Flagged records <FarmTag farm={farm} /></h1>
         {tabs}
         <form method="get" className="card date-filter-form">
           <div className="date-filter-fields">
@@ -98,7 +99,7 @@ export default async function FlaggedPage({
 
   return (
     <>
-      <h1>Flagged records</h1>
+      <h1>Flagged records <FarmTag farm={farm} /></h1>
       {tabs}
       <p className="muted">
         Records that failed a validation rule and haven&apos;t been handled.

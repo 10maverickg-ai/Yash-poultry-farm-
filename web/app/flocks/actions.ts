@@ -92,13 +92,14 @@ export async function updateFlock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const displayLabel = optStr(formData, "display_label");
     if (!displayLabel) throw new Error("Display label is required");
 
     await withTransaction(async (client) => {
       const { rows } = await client.query(
-        `SELECT display_label FROM flocks WHERE flock_internal_id = $1 FOR UPDATE`,
-        [flockId]
+        `SELECT display_label FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2 FOR UPDATE`,
+        [flockId, farm]
       );
       if (rows.length === 0) throw new Error("Flock not found");
       const oldLabel: string = rows[0].display_label;
@@ -111,7 +112,7 @@ export async function updateFlock(
                 current_shed = $9, notes = $10,
                 placement_is_chick_date = $11,
                 placement_date_confirmed = CASE WHEN $12 THEN true ELSE placement_date_confirmed END
-          WHERE flock_internal_id = $1`,
+          WHERE flock_internal_id = $1 AND farm_code = $13`,
         [
           flockId,
           displayLabel,
@@ -125,6 +126,7 @@ export async function updateFlock(
           optStr(formData, "notes"),
           formData.get("placement_is_chick_date") === "on",
           formData.get("placement_date_confirmed") === "on",
+          farm,
         ]
       );
 
@@ -154,6 +156,7 @@ export async function transitionStage(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const newStage = optStr(formData, "new_stage");
     const transitionDate = optDate(formData, "transition_date");
     if (!newStage || !transitionDate)
@@ -161,8 +164,8 @@ export async function transitionStage(
 
     await withTransaction(async (client) => {
       const { rows } = await client.query(
-        `SELECT current_stage FROM flocks WHERE flock_internal_id = $1 FOR UPDATE`,
-        [flockId]
+        `SELECT current_stage FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2 FOR UPDATE`,
+        [flockId, farm]
       );
       if (rows.length === 0) throw new Error("Flock not found");
       const prev: string | null = rows[0].current_stage;
@@ -180,13 +183,13 @@ export async function transitionStage(
                   stage_transition_dates =
                       coalesce(stage_transition_dates, '{}'::jsonb)
                       || jsonb_build_object($3::text, $4::text)
-            WHERE flock_internal_id = $1`,
-          [flockId, newStage, `${prev}_to_${newStage}`, transitionDate]
+            WHERE flock_internal_id = $1 AND farm_code = $5`,
+          [flockId, newStage, `${prev}_to_${newStage}`, transitionDate, farm]
         );
       } else {
         await client.query(
-          `UPDATE flocks SET current_stage = $2 WHERE flock_internal_id = $1`,
-          [flockId, newStage]
+          `UPDATE flocks SET current_stage = $2 WHERE flock_internal_id = $1 AND farm_code = $3`,
+          [flockId, newStage, farm]
         );
       }
     });
@@ -207,6 +210,7 @@ export async function correctStage(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const newStage = optStr(formData, "corrected_stage");
     if (!newStage || !STAGE_ORDER.includes(newStage as (typeof STAGE_ORDER)[number]))
       throw new Error("Choose the correct stage");
@@ -217,8 +221,8 @@ export async function correctStage(
 
     const res = await pool.query(
       `UPDATE flocks SET current_stage = $2
-        WHERE flock_internal_id = $1 AND status = 'active'`,
-      [flockId, newStage]
+        WHERE flock_internal_id = $1 AND status = 'active' AND farm_code = $3`,
+      [flockId, newStage, farm]
     );
     if (res.rowCount === 0) throw new Error("Flock not found or not active");
   } catch (err) {
@@ -238,6 +242,7 @@ export async function depleteFlock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const depletionDate = optDate(formData, "depletion_date");
     if (!depletionDate) throw new Error("Depletion date is required");
 
@@ -245,8 +250,8 @@ export async function depleteFlock(
       const res = await client.query(
         `UPDATE flocks
             SET status = 'depleted', depletion_date = $2
-          WHERE flock_internal_id = $1 AND status = 'active'`,
-        [flockId, depletionDate]
+          WHERE flock_internal_id = $1 AND status = 'active' AND farm_code = $3`,
+        [flockId, depletionDate, farm]
       );
       if (res.rowCount === 0) throw new Error("Flock not found or already depleted");
       await client.query(

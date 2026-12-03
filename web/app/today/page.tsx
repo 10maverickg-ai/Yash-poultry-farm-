@@ -1,3 +1,4 @@
+import { FarmTag } from "@/components/FarmTag";
 import { TargetLines } from "@/components/TargetLines";
 import { after } from "next/server";
 import { refreshWeatherQuietly } from "@/lib/weather/store";
@@ -81,7 +82,7 @@ async function FarmToday({ farm }: { farm: FarmCode }) {
   if (ctx.dates.length === 0)
     return (
       <>
-        <h1>Today</h1>
+        <h1>Today <FarmTag farm={farm} /></h1>
         <p className="card muted">No days have been entered yet. <Link href="/upload">Upload the first register photo</Link>.</p>
       </>
     );
@@ -108,7 +109,7 @@ async function FarmToday({ farm }: { farm: FarmCode }) {
 
   return (
     <>
-      <h1>Today</h1>
+      <h1>Today <FarmTag farm={farm} /></h1>
       <DataStamp latest={latest} today={realToday} />
       <p className="muted an-sub">
         <Link href="/changes">What changed in the app →</Link><br />

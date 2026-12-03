@@ -1,3 +1,4 @@
+import { FarmTag } from "@/components/FarmTag";
 import { after } from "next/server";
 import { slipItems } from "@/lib/analytics/realistic";
 import { forecastAlerts } from "@/lib/analytics/heat";
@@ -117,7 +118,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
   if (sp.view === "custom" && ctx.dates.length > 0) {
     return (
       <>
-        <h1>Analytics</h1>
+        <h1>Analytics <FarmTag farm={farm} /></h1>
         <DataStamp latest={lastDayOfData(ctx)} today={new Date().toISOString().slice(0, 10)} />
         <RangeView input={engineInput} cost={costInput} extras={extras} sp={sp} today={todayIST()} />
       </>
@@ -127,7 +128,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
   if (view !== "day" && ctx.dates.length > 0) {
     return (
       <>
-        <h1>Analytics</h1>
+        <h1>Analytics <FarmTag farm={farm} /></h1>
         <DataStamp latest={lastDayOfData(ctx)} today={new Date().toISOString().slice(0, 10)} />
         <PeriodView input={engineInput} cost={costInput} extras={extras} kind={view} p={sp.p} />
       </>
@@ -137,7 +138,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
   if (ctx.dates.length === 0) {
     return (
       <>
-        <h1>Analytics</h1>
+        <h1>Analytics <FarmTag farm={farm} /></h1>
         <p className="card muted">No Daily Production rows yet.</p>
       </>
     );
@@ -187,7 +188,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
 
   return (
     <>
-      <h1>Analytics</h1>
+      <h1>Analytics <FarmTag farm={farm} /></h1>
       <DataStamp latest={latest} today={new Date().toISOString().slice(0, 10)} />
       <p className="muted an-sub">
         HD % means <b>eggs per 100 birds</b>. The <b>breeder&apos;s target</b> is the book (perfect conditions). <b>Our realistic target</b> is learned from this farm&apos;s own good weeks. <Link href="/analytics/targets">How is this learned? →</Link> <Link href="/flagged">Review flags →</Link>
@@ -235,7 +236,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
       {/* ---- Alerts ---- */}
       <section aria-labelledby="an-alerts-h" id="alerts">
         <h2 id="an-alerts-h">
-          Alerts <span className="badge badge-flagged">{alertsToday.length}</span>
+          Alerts <FarmTag farm={farm} /><span className="badge badge-flagged">{alertsToday.length}</span>
         </h2>
         {alertsToday.length === 0 && <p className="card muted">Nothing to alert on for {pretty(asOf)}.</p>}
         {[...SEGMENTS, null].map((g) => {
@@ -244,7 +245,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
           return (
             <div key={g ?? "none"}>
               <h3 className="an-daystamp">{g ? SEGMENT_NAME[g] : "Flocks with no segment set"} · {list.length}</h3>
-              {list.map((a) => <AlertCard key={a.key} a={a} returnTo={returnTo} verdict={verdicts.get(a.key)} />)}
+              {list.map((a) => <AlertCard key={a.key} a={a} farm={farm} returnTo={returnTo} verdict={verdicts.get(a.key)} />)}
             </div>
           );
         })}
@@ -257,7 +258,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
               <div key={e.date}>
                 <h3 className="an-daystamp">{pretty(e.date)}</h3>
                 {e.alerts.map((a, i) => (
-                  <AlertCard key={i} a={a} returnTo={returnTo} compact verdict={verdicts.get(a.key)} />
+                  <AlertCard key={i} a={a} farm={farm} returnTo={returnTo} compact verdict={verdicts.get(a.key)} />
                 ))}
               </div>
             ))}
@@ -460,10 +461,11 @@ function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTota
   );
 }
 
-function AlertCard({ a, returnTo, compact, verdict }: { a: Alert; returnTo: string; compact?: boolean; verdict?: string }) {
+function AlertCard({ a, farm, returnTo, compact, verdict }: { a: Alert; farm: FarmCode; returnTo: string; compact?: boolean; verdict?: string }) {
   return (
     <div className={`card an-alert an-alert-${a.kind}`}>
       <div className="an-alert-head">
+        <FarmTag farm={farm} />
         <span className="badge badge-flagged">{KIND_LABEL[a.kind]}</span>
         {a.flockLabel && (
           <strong>

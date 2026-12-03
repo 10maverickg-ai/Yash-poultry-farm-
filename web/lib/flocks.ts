@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db";
-import type { FarmCode } from "@/lib/farm";
+import { farmShort, type FarmCode } from "@/lib/farm";
+import type { PoolClient } from "pg";
 import { compareLabels } from "@/lib/naturalSort";
 
 export type FlockStage = "chick" | "grower" | "pre_lay" | "layer" | "moulting";
@@ -94,4 +95,23 @@ export async function listSheds(farm: FarmCode): Promise<Shed[]> {
     [farm]
   );
   return rows;
+}
+
+/** V22: the words used when a form sends flocks of the other farm (a page left open from before the farm was changed). */
+export function otherFarmPageMessage(farm: FarmCode): string {
+  return `${farmShort(farm)}: this page was showing flocks of the other farm (the farm was changed after it opened). Nothing was saved. Open the page again and enter it there.`;
+}
+
+/**
+ * V22: every flock id a form sends must belong to the farm the save goes to. Throws (with plain words) when one does not, so a
+ * page left open on the other farm can never write across farms.
+ */
+export async function assertFlocksOnFarm(db: Pick<PoolClient, "query">, farm: FarmCode, ids: readonly string[]): Promise<void> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return;
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS n FROM flocks WHERE farm_code = $1 AND flock_internal_id::text = ANY($2::text[])`,
+    [farm, unique]
+  );
+  if (rows[0].n !== unique.length) throw new Error(otherFarmPageMessage(farm));
 }
