@@ -129,7 +129,7 @@ async function linkRuns(runs: RunRef[], batchOverride: number | null): Promise<{
       const batch = batchOverride ?? r.b;
       const res = await client.query(
         `UPDATE chick_daily_mortality c SET chick_batch_id = $6
-          WHERE c.farm_code = $1 AND c.row_position = $2 AND c.label_as_written = $3 AND c.date BETWEEN $4 AND $5
+          WHERE c.farm_code = $1 AND c.row_position = $2 AND lower(trim(c.label_as_written)) = lower(trim($3)) AND c.date BETWEEN $4 AND $5
             AND (c.chick_batch_note IS NOT NULL) = $7 AND c.chick_batch_id IS NULL
             AND EXISTS (SELECT 1 FROM chick_batches b WHERE b.id = $6 AND b.farm_code = $1)`,
         [farm, r.p, r.l, r.f, r.t, batch, r.n]
@@ -172,7 +172,7 @@ export async function unlinkChickRun(formData: FormData) {
   if (!run) back(path, "That line could not be read. Reload the page and try again; nothing was changed.");
   const res = await pool.query(
     `UPDATE chick_daily_mortality c SET chick_batch_id = NULL
-      WHERE c.farm_code = $1 AND c.row_position = $2 AND c.label_as_written = $3 AND c.date BETWEEN $4 AND $5
+      WHERE c.farm_code = $1 AND c.row_position = $2 AND lower(trim(c.label_as_written)) = lower(trim($3)) AND c.date BETWEEN $4 AND $5
         AND (c.chick_batch_note IS NOT NULL) = $7 AND c.chick_batch_id = $6`,
     [farm, run.p, run.l, run.f, run.t, run.b, run.n]
   );

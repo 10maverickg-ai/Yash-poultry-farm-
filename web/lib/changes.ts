@@ -9,14 +9,28 @@ export interface Change {
 export const CHANGES: Change[] = [
   {
     date: "2026-12-03",
+    title: "Anil farm as its register is written",
+    points: [
+      "Anil farm's feed stocks are shown in the register's order everywhere: Layer, New bird, Grower, Chick.",
+      "Feed check on Anil farm: Layer and New bird feed used, added together, are checked against the flock rows that eat them (the flocks ticked on Feed bag stock). Grower and Chick feed are not checked against flock rows, and the screen says so. Days of feed left and FCR are shown for each stock (Analytics → Feed stocks).",
+      "Anil farm's two egg ledgers are checked together: big eggs (eggs I) + small eggs (eggs II) laid = the eggs on all the flock rows, wherever a flock is written. A flock that moves from the left page to the right page needs nothing changed.",
+      "A flock kept in two sheds is one row (sheds 5+2, 1+6); the Day screen shows the note with each shed's figures. The supervisor's page totals are not checked: the app adds up the rows.",
+      "Chick deaths by batch: on Flocks → Chick batches the app suggests which batch each chick line belongs to (the name changes from “Chicks” to “Grower” as the birds grow). Nothing is counted for a batch until you tap Link; Unlink undoes it. When more than one batch could fit, the app does not pick: the line waits under “Choose the batch”. The death numbers are always the register's own. Lines of an older batch with no card are listed apart, and nothing is wrong with them.",
+      "Eggs taken by labour and eggs moved between the farms (“Yash (+)”, “Yash (-)”) are shown apart in the week and month views and on Sales, on both farms.",
+      "The old, sold BAB-I is no longer shown as a current flock; Analytics lists it under flocks no longer on the register.",
+      "Nothing changed in Yash farm's numbers.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     title: "Anil farm in the app: choose Yash farm, Anil farm or Both at the top",
     points: [
       "At the top of every screen there are three buttons: Yash farm · Anil farm · Both. The farm you are looking at is always named in a coloured strip (Yash farm green, Anil farm blue), and the app remembers your choice on this phone or iPad.",
       "Yash farm and Anil farm each have their own flocks, sheds, days, feed, eggs, sales, medicines, costs and WhatsApp list. Only the day's egg rate is the same for both. Every save goes to the farm chosen at the top and says so, for example “Anil farm: Batch logged.”",
       "Both is for looking only: Today, Analytics and Records show the two farms side by side and a total. To enter or change anything, choose Yash farm or Anil farm first; the app says so on every other screen.",
       "Anil farm's costs are its own (Buy → Purchases & costs). If a cost was never entered for Anil farm it says “not entered” and the profit is left blank, never a made-up number, on the screens and in the Excel downloads. Anil farm's feed is ₹33.33 a kg. Yash farm's costs and feed formulas are as before.",
-      "Anil farm's sales: up to 500 trays is a local sale at the rate + ₹0.01; more than 500 trays is Farmfresh at the rate − ₹0.03. Yash farm's rule is as before.",
-      "Anil farm's feed is kept in four stocks: Layer, New bird, Chick and Grower, each with mill (F) and shed (S). Feed bag stock starts an Anil farm day with a card for each. Days of feed left shows the lowest stock and names it.",
+      "Anil farm's sales keep the kind they were saved with: Farmfresh at the rate − ₹0.03, local at the rate + ₹0.01. Yash farm's rule is as before.",
+      "Anil farm's feed is kept in four stocks: Layer, New bird, Grower and Chick, each with mill (F) and shed (S). Feed bag stock starts an Anil farm day with a card for each. Days of feed left shows the lowest stock and names it.",
       "Birds or chicks moved between the farms are written once and show on both farms: “to Yash farm” on Anil farm, “from Anil farm” on Yash farm. A move is never counted as deaths or a sale.",
       "Flock names like BAB-I, BAB-II are kept as written; two flocks with the same name show their shed. A flock with no breed says “breed not set” and is not compared with a breeder's book.",
       "WhatsApp: every alert says which farm it is about. Papa still gets one message, with a part for each farm. Add a person on each farm's list (Settings → WhatsApp alerts, with that farm chosen) to get both farms' alerts.",

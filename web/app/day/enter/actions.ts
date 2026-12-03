@@ -137,9 +137,10 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
         const { rows: fl } = await client.query(`SELECT section, flag_reason FROM daily_egg_stock_summary WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL AND flagged ORDER BY section`, [farm, day.date]);
         for (const r of fl) flags.push(`${r.section === "big" ? "Big" : "Small"} egg ledger: ${r.flag_reason}`);
       }
-      // chick rows: the day's rows are replaced by what was typed. V22b: each line keeps its batch note and batch link
-      // (chick_batch_note, chick_batch_id): from the same line saved before on this day, or, on a new day, from the latest
-      // earlier row with the same written name while that batch is still in the chick shed. The deaths are what was typed.
+      // chick rows: the day's rows are replaced by what was typed. V22b: a line keeps its batch link (chick_batch_id) and,
+      // when the same day is saved again, its note (chick_batch_note). On a new day only the link goes on, from the latest
+      // earlier row with the same written name while that batch is still in the chick shed: a note is that day's own
+      // register text (often a reading remark), so it is never copied to another day. The deaths are what was typed.
       const keep = await client.query(
         `SELECT DISTINCT ON (lower(trim(c.label_as_written)), c.date = $2::date)
                 lower(trim(c.label_as_written)) AS name, c.row_position, c.date = $2::date AS today, c.chick_batch_note,
@@ -167,7 +168,7 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
           withBatch
             ? `INSERT INTO chick_daily_mortality (farm_code, date, row_position, label_as_written, deaths, source, chick_batch_note, chick_batch_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`
             : `INSERT INTO chick_daily_mortality (farm_code, date, row_position, label_as_written, deaths, source, chick_batch_note) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [farm, day.date, pos, c.label, c.deaths, SOURCE, k?.chick_batch_note ?? null, ...(withBatch ? [k?.batch_id ?? null] : [])]
+          [farm, day.date, pos, c.label, c.deaths, SOURCE, k?.today ? k.chick_batch_note ?? null : null, ...(withBatch ? [k?.batch_id ?? null] : [])]
         );
       }
     });
