@@ -1,6 +1,7 @@
 import { pool } from "@/lib/db";
 import type { FarmCode } from "@/lib/farm";
 import { sortByLabel } from "@/lib/naturalSort";
+import { sortByFeedStock } from "@/lib/feedStocks";
 
 export interface FeedBagGroupRow {
   id: number;
@@ -83,8 +84,9 @@ export async function getFeedBagStockDay(farm: FarmCode, date: string): Promise<
   ]);
 
   return {
-    groups: groupsRes.rows,
+    // V22b: the register's order (Layer | New bird | Grower | Chick), any other group after them by name
+    groups: sortByFeedStock(groupsRes.rows as FeedBagGroupRow[], (g) => g.flock_group),
     activeFlocks: sortByLabel(flocksRes.rows, (r) => r.display_label),
-    knownGroupNames: namesRes.rows.map((r) => r.flock_group),
+    knownGroupNames: sortByFeedStock(namesRes.rows.map((r) => String(r.flock_group)), (g) => g),
   };
 }

@@ -1,6 +1,7 @@
 import { pool } from "@/lib/db";
 import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
+import { feedStockWords, isFeedStock } from "@/lib/feedStocks";
 
 // Read-only records views (increment 5): recent rows per register so the
 // owner can verify what's been entered, and the flagged queue — the seed of
@@ -205,7 +206,7 @@ export async function listFlagged(farm: FarmCode, filter: DateFilter = {}): Prom
       source: "feed_bag_stock" as const,
       id: r.id,
       date: r.date,
-      title: `Feed Bag Stock — ${r.flock_group}`,
+      title: `Feed Bag Stock — ${isFeedStock(r.flock_group) ? feedStockWords(r.flock_group) : r.flock_group}`,
       flag_reason: r.flag_reason,
       entry_href: `/feed-bag-stock?date=${r.date}`,
       source_photo_url: r.source_photo_url,

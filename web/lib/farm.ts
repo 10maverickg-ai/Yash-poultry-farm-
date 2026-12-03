@@ -2,6 +2,8 @@
 // (scripts/farm-code-check.mts fails the build checks if one does not). Nothing here changes while the app runs: which farm a
 // screen shows is read per request from the "farm" cookie (lib/farmRequest.ts), never kept in a shared variable.
 
+import { FEED_STOCKS } from "@/lib/feedStocks";
+
 export const FARM_CODES = ["YPF", "APF"] as const;
 export type FarmCode = (typeof FARM_CODES)[number];
 /** What the switch at the top can be on: one farm, or "ALL" (both farms side by side, read-only). */
@@ -39,7 +41,7 @@ export interface FarmInfo {
 
 export const FARMS: Record<FarmCode, FarmInfo> = {
   YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, feedStocks: [] },
-  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 500 * 30, feedStocks: ["LAYER", "NEW_BIRD", "CHICK", "GROWER"] },
+  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 500 * 30, feedStocks: [...FEED_STOCKS] },
 };
 export const BOTH_INFO = { short: "Both", name: "Both farms", colour: "#4a5563" };
 

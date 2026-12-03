@@ -18,6 +18,7 @@ import type { RealisticModel, RealisticOverride } from "./realisticTypes";
 import type { WeatherDay } from "./weatherTypes";
 import { feedPair, type FeedPair } from "./feed";
 import { feedEfficiency, lastDatesWithRows } from "./feedEfficiency";
+import { FEED_STOCKS, FEED_STOCK_WORDS, isFeedStock, feedStockWords, feedStockRank } from "@/lib/feedStocks";
 import { fcrOf, type FcrResult } from "./fcr";
 
 // The two groups of the farm. MAIN = right page of the register (big eggs, mature flocks);
@@ -98,17 +99,10 @@ export interface FeedBox {
   flockIds: string[]; // from daily_feed_bag_stock_flocks
 }
 
-/**
- * V22 B: separate feed stocks. Anil farm's feed box has four stocks (daily_feed_bag_stock.flock_group): Layer, New bird,
- * Chick, Grower, each with its own opening + new − used = closing. They are different feeds, so stock and days left are
- * worked out per stock and never added together. A box with any other group (Yash farm's one box "ALL", or its older
- * boxes by flock range) keeps the earlier rule: one stock for the whole day.
- */
-export const FEED_STOCKS = ["LAYER", "NEW_BIRD", "CHICK", "GROWER"] as const;
-export const FEED_STOCK_WORDS: Record<string, string> = { LAYER: "Layer", NEW_BIRD: "New bird", CHICK: "Chick", GROWER: "Grower" };
-export const isFeedStock = (group: string): boolean => (FEED_STOCKS as readonly string[]).includes(group);
-/** "Layer feed" for a stock, "Feed" for a whole-day box. */
-export const feedStockWords = (stock: string | null): string => (stock ? `${FEED_STOCK_WORDS[stock] ?? stock} feed` : "Feed");
+// V22 B: separate feed stocks (Anil farm: Layer | New bird | Grower | Chick, in the register's order): lib/feedStocks.ts.
+// A box with any other group (Yash farm's one box "ALL", or its older boxes by flock range) keeps the earlier rule: one
+// stock for the whole day.
+export { FEED_STOCKS, FEED_STOCK_WORDS, isFeedStock, feedStockWords };
 
 export interface StdRow {
   age: number;
@@ -823,7 +817,7 @@ function boxesOf(ctx: Ctx, date: string, stock: string | null): FeedBox[] {
 export function feedStocksOn(ctx: Ctx, date: string): (string | null)[] {
   const bs = ctx.boxByDate.get(date) ?? [];
   if (bs.length === 0) return [];
-  return bs.every((b) => isFeedStock(b.group)) ? [...new Set(bs.map((b) => b.group))].sort((a, b) => FEED_STOCKS.indexOf(a as never) - FEED_STOCKS.indexOf(b as never)) : [null];
+  return bs.every((b) => isFeedStock(b.group)) ? [...new Set(bs.map((b) => b.group))].sort((a, b) => feedStockRank(a) - feedStockRank(b)) : [null];
 }
 
 function boxTotalsFull(ctx: Ctx, date: string, stock: string | null = null) {
