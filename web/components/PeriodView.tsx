@@ -241,6 +241,11 @@ function Money({ s, month }: { s: PeriodSummary; month?: string }) {
       {m.feedPriceChanges.length > 0 && <p className="an-note pv-pricenote">{priceChangeWords(m)} Each day uses its own price. <Link href="/feed-formulas">Feed formulas →</Link></p>}
       {partialMonthWords(m.sources, todayIST()).map((w) => <p key={w} className="an-note pv-pricenote">{w}</p>)}
       {m.unpricedEggs > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>{n0(m.unpricedEggs)} eggs sold have no rate, so they are left out of revenue. <Link href="/sales/rates">Enter the rates</Link></div>}
+      {m.neverEntered.length > 0 && (
+        <div className="flag-banner" style={{ marginTop: "0.6rem" }}>
+          Profit is left blank: {m.neverEntered.join(", ")} {m.neverEntered.length === 1 ? "has" : "have"} never been entered for this farm. <Link href="/purchases">Enter the costs</Link>
+        </div>
+      )}
       {m.missing.length > 0 && (
         <div className="flag-banner" style={{ marginTop: "0.6rem" }}>
           Cost is missing: {m.missing.join(", ")}. These are <b>missing, not zero</b>, so cost is understated and profit is overstated. <Link href="/purchases">Enter them</Link>

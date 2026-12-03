@@ -11,7 +11,7 @@ import { compareRows, compareSide, readCompare, type CompareRow, type CompareSta
 import { chip } from "@/lib/analytics/chips";
 import { KIND_TITLE } from "@/lib/analytics/today";
 import { BAG_KG, periodEconomics, type CostInput, type DayEconomics } from "@/lib/costs/engine";
-import { onlySource, partialMonthWords, sourceWords } from "@/lib/costs/costWords";
+import { onlySource, overheadNote, partialMonthWords, sourceWords } from "@/lib/costs/costWords";
 import { dmy } from "@/lib/format";
 import { compareSheet, HD_NOTE } from "./compareSheet";
 import { feedPriceChanges } from "@/lib/costs/feedPrice";
@@ -76,7 +76,8 @@ const rowRatio = (top: string, bottom: string, k = 1) => (r: number, L: Record<s
 const FEED_NOTE = `Feed kg = bags × ${BAG_KG} kg. Feed figures, eggs per kg, feed per egg and FCR use only the flock-days that have a feed figure ("feed not recorded" days are left out, never counted as 0).`;
 const FCR_NOTE = "FCR = feed kg ÷ egg kg (lower is better). Egg kg = eggs × the BV300 standard egg weight for the flock's age (estimated), unless a real weighing is stored; flock-days with no egg-weight reference are left out on both sides. Pooled: all feed kg ÷ all egg kg, never an average of daily FCRs.";
 const MONEY_NOTE = "Revenue = priced egg sales only. Cost and profit are ESTIMATES (feed exact: each shed's bags × the bag weight × its own price that day; electricity, labour and packing spread; diesel and medicines on the day bought). Missing inputs are missing, not zero.";
-const OVERHEAD_NOTE = "Averages (owner, 28 Nov 2026), used where there is no real figure and marked \"average\": electricity ₹40,000 a month for a month without a bill (from Nov 2026), diesel ₹10,000 a month for a month without a diesel entry, miscellaneous ₹30,000 a month (vaccines, repairs, transport, vet, anything else). Monthly costs are spread over the days of the month; a month still running counts its days so far. Medicines and vaccines are inside the feed price from 28 Nov 2026. Interest and top dressing: not entered. The farm pays no rent.";
+/** V22: the averages sentence comes from the farm's own cost settings (lib/costs/costWords.ts overheadNote). */
+const overheadOf = (x: { cost: CostInput; c: { range: { to: string } } }) => overheadNote(x.cost.settings, x.cost.today ?? x.c.range.to);
 /** V19: "Feed price changed on 28 Nov 2026 (new formulas) …" for each formula date inside the file's dates. */
 const priceChangeNotes = (x: { cost: CostInput; c: { range: PeriodRange } }) =>
   feedPriceChanges(x.cost.formulations ?? [], x.c.range.from, x.c.range.to).map((d) => `Feed price changed on ${dmy(d)} (new formulas): from that day each shed's feed costs its formula's delivered price per kg; each day uses its own price.`);
@@ -237,7 +238,7 @@ function summaryNotes(x: Ctxs, ss: PeriodSummary[]): string[] {
     for (const z of ss) if (z.feed.fcrLeftOut) notes.push(`FCR: ${z.feed.fcrLeftOut}.`);
   }
   if (x.farm && (x.has("sales") || x.has("costs"))) notes.push(MONEY_NOTE);
-  if (x.farm && x.has("costs")) notes.push(...priceChangeNotes(x), ...partialMonthWords(s.money.sources, x.cost.today ?? null), OVERHEAD_NOTE);
+  if (x.farm && x.has("costs")) notes.push(...priceChangeNotes(x), ...partialMonthWords(s.money.sources, x.cost.today ?? null), overheadOf(x));
   return [...new Set(notes)];
 }
 
@@ -443,7 +444,7 @@ function costsSheet(x: Ctxs, s: PeriodSummary): Dataset {
     // V19: where that day's feed price came from (each shed's own price; one line per price used)
     { key: "feedPrice", header: "Feed price used (₹ per kg, bags)", type: "text", width: 60, value: (i) => (e[i].feedBy.length ? e[i].feedBy.map((g) => `${g.label.startsWith("Formula: ") ? g.label.slice(9) : "Farm default"} ₹${g.perKg.toFixed(3)}/kg: ${g.bags} bags`).join("; ") : null) },
   ];
-  return table("Costs", `Costs by day (estimate) — ${x.c.range.label} — whole farm`, defs, dates.length, [MONEY_NOTE, ...priceChangeNotes(x), ...partialMonthWords(s.money.sources, x.cost.today ?? null), OVERHEAD_NOTE, "Profit is an estimate: it is egg revenue minus this cost (see the Summary sheet)."]);
+  return table("Costs", `Costs by day (estimate) — ${x.c.range.label} — whole farm`, defs, dates.length, [MONEY_NOTE, ...priceChangeNotes(x), ...partialMonthWords(s.money.sources, x.cost.today ?? null), overheadOf(x), "Profit is an estimate: it is egg revenue minus this cost (see the Summary sheet)."]);
 }
 
 function alertsSheet(x: Ctxs, s: PeriodSummary): Dataset {

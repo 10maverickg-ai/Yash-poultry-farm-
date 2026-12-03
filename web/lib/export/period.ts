@@ -10,6 +10,7 @@ import { readRange, type Param } from "@/lib/analytics/rangeParams";
 import { compareRows, compareSide, readCompare } from "@/lib/analytics/compare";
 import { SEGMENT_NAME, type SegFilter } from "@/lib/analytics/engine";
 import { BAG_KG, dayEconomics, periodEconomics, type CostInput } from "@/lib/costs/engine";
+import { farmAverages } from "@/lib/costs/costWords";
 import type { Dataset } from "./types";
 import { compareSheet, HD_NOTE } from "./compareSheet";
 
@@ -28,7 +29,11 @@ async function loadAll(farm: FarmCode) {
   return { ctx, cost, extras };
 }
 
-const MONEY_NOTE = "Revenue = priced egg sales only. Cost and profit are ESTIMATES: feed exact (each shed's own price that day); labour and electricity spread over the month (a month without a bill: the electricity average); diesel as entered, or the diesel average for a month without any; miscellaneous average ₹30,000 a month; packing per tray sold; medicines inside the feed price from 28 Nov 2026. Interest and top dressing: not entered. No rent.";
+/** V22: the money note, with the farm's own averages (never another farm's amounts). */
+const moneyNote = (cost: CostInput): string => {
+  const a = farmAverages(cost.settings, cost.today ?? "9999-12-31");
+  return `Revenue = priced egg sales only. Cost and profit are ESTIMATES: feed exact (each shed's own price that day); labour and electricity spread over the month (a month without a bill: the electricity average, ${a.electricity}); diesel as entered, or the diesel average (${a.diesel}) for a month without any; miscellaneous average ${a.miscellaneous}; packing per tray sold;${a.medicinesInFeedFrom ? ` medicines inside the feed price from ${a.medicinesInFeedFrom};` : ""} interest and top dressing: not entered. No rent line.`;
+};
 
 const letter = (i: number) => String.fromCharCode(65 + i);
 /**
@@ -92,7 +97,7 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
     `${range.label}: ${s.dataNote}. Averages use only days with data.`,
     ...(head.extraNotes ?? []),
     HD_NOTE,
-    ...(farm ? [MONEY_NOTE] : []),
+    ...(farm ? [moneyNote(cost)] : []),
   ];
   if (s.money.missing.length) notes.push(`MISSING, not zero: ${s.money.missing.join(", ")}. Cost is understated and profit overstated until these are entered.`);
   const columns: Dataset["columns"] = [
@@ -149,7 +154,7 @@ export async function periodDataset(farm: FarmCode, kind: PeriodKind, p: string,
     `Group: ${who}.${seg === "all" ? " It mixes mature and young birds; use the Main and Young files for per-group HD %." : " Numerator and denominator are this group's flocks only; cost and profit are not split by group (blank here, see the whole-farm file)."}`,
     `${range.label}: ${s.dataNote}. Averages use only days with data.`,
     HD_NOTE,
-    MONEY_NOTE,
+    moneyNote(cost),
   ];
   if (s.money.missing.length) notes.push(`MISSING, not zero: ${s.money.missing.join(", ")}. Cost is understated and profit overstated until these are entered.`);
   const common = [

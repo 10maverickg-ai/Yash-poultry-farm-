@@ -18,7 +18,7 @@ import { chip } from "@/lib/analytics/chips";
 import { FarmLine, SegmentPanelView } from "@/components/SegmentPanels";
 import { DataStamp } from "@/components/DataStamp";
 import { loadCostInput } from "@/lib/costs/load";
-import { dayEconomics } from "@/lib/costs/engine";
+import { dayEconomics, costsNeverEntered } from "@/lib/costs/engine";
 import { pool } from "@/lib/db";
 import type { FarmCode } from "@/lib/farm";
 import { getFarmChoice } from "@/lib/farmRequest";
@@ -99,7 +99,9 @@ async function FarmToday({ farm }: { farm: FarmCode }) {
   else if (photoQ.rows[0].n === 0) missing.push({ text: `The photos for ${dmy(realYesterday)} are uploaded but not saved yet.`, href: "/upload", cta: "Open the upload queue" });
   if (rateQ.rows[0].n === 0) missing.push({ text: `No egg rate has been entered for ${dmy(realYesterday)}.`, href: "/sales/rates", cta: "Enter the rate" });
   if (money.unpricedEggsSold > 0) missing.push({ text: `${n0(money.unpricedEggsSold)} eggs sold on ${dmy(latest)} have no rate, so the money for that day is left out.`, href: "/sales/rates", cta: "Enter the rate" });
-  if (money.missing.length) missing.push({ text: `The cost is incomplete, so profit is not final: ${money.missing.join(", ")} not entered.`, href: "/purchases", cta: "Open Costs and fill them in" });
+  const never = costsNeverEntered(costInput); // V22 A6
+  if (never.length) missing.push({ text: `Profit is left blank: ${never.join(", ")} ${never.length === 1 ? "has" : "have"} never been entered for this farm.`, href: "/purchases", cta: "Open Costs and enter them" });
+  else if (money.missing.length) missing.push({ text: `The cost is incomplete, so profit is not final: ${money.missing.join(", ")} not entered.`, href: "/purchases", cta: "Open Costs and fill them in" });
 
   const t = buildToday(ctx, extras, costInput, latest, missing);
   // vaccine boosters every 6 months: one line per vaccine (flocks listed) and one line when last dates are missing

@@ -5,7 +5,9 @@ import Link from "next/link";
 import { pool } from "@/lib/db";
 import { loadCostInput } from "@/lib/costs/load";
 import { dmy } from "@/lib/format";
-import { BAG_KG, monthEconomics } from "@/lib/costs/engine";
+import { BAG_KG, costsNeverEntered, monthEconomics } from "@/lib/costs/engine";
+import { FarmTag } from "@/components/FarmTag";
+import { farmShort } from "@/lib/farm";
 import { CostRows, notEnteredExtras } from "@/components/CostRows";
 import { partialMonthWords } from "@/lib/costs/costWords";
 import { todayIST } from "@/lib/weather/openMeteo";
@@ -61,6 +63,43 @@ function Checklist({ month, items }: { month: string; items: ChecklistItem[] }) 
 
 const daysIn = (ym: string) => { const [y, mo] = ym.split("-").map(Number); return new Date(Date.UTC(y, mo, 0)).getUTCDate(); };
 
+/** V22 A6: the cost in force today for one kind (no month), or null: "not entered". Never borrowed from the other farm. */
+const inForce = (settings: { type: string; value: number; effectiveFrom: string; month: string | null }[], type: string, day: string) =>
+  settings.filter((x) => x.type === type && !x.month && x.effectiveFrom <= day).sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0] ?? null;
+
+const CURRENT: { type: string; label: string; unit: string }[] = [
+  { type: "feed_per_kg", label: "Feed price (farm default)", unit: "per kg" },
+  { type: "labour_month", label: "Labour", unit: "a month" },
+  { type: "electricity_month_default", label: "Electricity average (a month without a bill)", unit: "a month" },
+  { type: "diesel_month_default", label: "Diesel average", unit: "a month" },
+  { type: "miscellaneous_month_default", label: "Miscellaneous average", unit: "a month" },
+  { type: "medicine_vaccine_in_feed", label: "Medicines and vaccines", unit: "" },
+  { type: "packing_per_tray", label: "Packing", unit: "per tray sold" },
+  { type: "chick_cost_per_chick", label: "Chick price", unit: "per chick" },
+];
+
+function CurrentCosts({ settings, day, never, hasFormulas }: { settings: { type: string; value: number; effectiveFrom: string; month: string | null }[]; day: string; never: string[]; hasFormulas: boolean }) {
+  const bills = settings.filter((x) => x.type === "electricity_month" && x.month).sort((a, b) => ((a.month ?? "") < (b.month ?? "") ? 1 : -1)).slice(0, 3);
+  return (
+    <div className="card">
+      <div style={{ overflowX: "auto" }}><table className="an-table" style={{ minWidth: 0 }}>
+        <tbody>
+          {CURRENT.map((c) => {
+            const v = inForce(settings, c.type, day);
+            let shown: React.ReactNode = <span className="badge badge-flagged">not entered</span>;
+            if (v && c.type === "medicine_vaccine_in_feed") shown = "inside the feed price";
+            else if (v) shown = <>₹{Number(v.value).toLocaleString("en-IN")} {c.unit} <span className="muted an-tiny">from {dmy(v.effectiveFrom)}</span></>;
+            return <tr key={c.type}><td>{c.label}</td><td className="num">{shown}</td></tr>;
+          })}
+          <tr><td>Electricity bills</td><td className="num">{bills.length ? bills.map((b) => `${b.month}: ₹${Number(b.value).toLocaleString("en-IN")}`).join(" · ") : <span className="badge badge-flagged">not entered</span>}</td></tr>
+          <tr><td>Feed formulas</td><td className="num">{hasFormulas ? <Link href="/feed-formulas">in use (Feed formulas)</Link> : "none: every flock uses the farm default"}</td></tr>
+        </tbody>
+      </table></div>
+      {never.length > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>Never entered for this farm: {never.join(", ")}. Profit is left blank until they are entered below (never counted as ₹0, never taken from the other farm).</div>}
+    </div>
+  );
+}
+
 const latestSetting = (settings: { type: string; value: number; effectiveFrom: string; month: string | null }[], type: string) => settings.filter((x) => x.type === type && !x.month).sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0]?.value ?? null;
 
 export const metadata = { title: "Purchases and costs" };
@@ -80,12 +119,17 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
   // packing ₹ per tray in force at the end of a month (for the line's words)
   const packPerOf = (m: string) => input.settings.filter((x) => x.type === "packing_per_tray" && !x.month && x.effectiveFrom <= `${m}-31`).sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0]?.value ?? null;
   const months = [...new Set(input.prod.map((p) => p.date.slice(0, 7)))].sort().reverse();
+  const never = costsNeverEntered(input); // V22 A6
+  const avg = (t: string) => {
+    const v = inForce(input.settings, t, today);
+    return v ? `₹${Number(v.value).toLocaleString("en-IN")}` : null;
+  };
   const checklists = new Map<string, ChecklistItem[]>();
   for (const m of months) checklists.set(m, await monthChecklist(farm, m));
 
   return (
     <>
-      <h1>Purchases &amp; costs</h1>
+      <h1>Purchases &amp; costs <FarmTag farm={farm} /></h1>
       {sp.saved && <SavedBanner farm={farm}>{sp.saved}</SavedBanner>}
       {sp.error && <div className="error-banner">{sp.error}</div>}
 
@@ -95,9 +139,12 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
           <ExportLinks kind="costs" month={months[0]} label="Costs and profit" />
         </div>
       )}
+      <h2>{farmShort(farm)}: costs in force today</h2>
+      <CurrentCosts settings={input.settings} day={today} never={never} hasFormulas={(input.formulations ?? []).length > 0} />
+
       <h2>Monthly cost (estimate)</h2>
       <p className="muted an-sub">
-        Feed is exact: each shed&apos;s bags × {BAG_KG} kg × its own price that day — from 28 Nov 2026 the nutritionist&apos;s formula for the shed (<Link href="/feed-formulas">Feed formulas</Link>), before that and for sheds without a formula the farm default below. Labour and electricity are the month&apos;s amount spread evenly over its days; a month without an electricity bill uses the average ₹40,000, a month without a diesel entry the average ₹10,000, and miscellaneous (vaccines, repairs, transport, vet, anything else) is an average ₹30,000 a month — each says “average” next to it. A month still running is charged its days so far (the monthly amount × days so far ÷ days in the month). Medicines and vaccines are inside the feed price from 28 Nov 2026. Packing is ₹ per tray sold (big and small eggs); diesel actually entered counts on the day bought; chicks count in the month they arrive. Anything not entered shows “not entered” (never ₹0) and the profit says it is incomplete.
+        Feed is exact: each shed&apos;s bags × {BAG_KG} kg × its own price that day{(input.formulations ?? []).length ? <> — the nutritionist&apos;s formula for the shed from its date (<Link href="/feed-formulas">Feed formulas</Link>), and for sheds without a formula the farm default above</> : " — the farm default above (this farm has no feed formulas)"}. Labour and electricity are the month&apos;s amount spread evenly over its days; a month without an electricity bill uses the average ({avg("electricity_month_default") ?? "not entered"}), a month without a diesel entry the diesel average ({avg("diesel_month_default") ?? "not entered"}), and miscellaneous (vaccines, repairs, transport, vet, anything else) is an average {avg("miscellaneous_month_default") ?? "(not entered)"} a month — each says “average” next to it. A month still running is charged its days so far (the monthly amount × days so far ÷ days in the month). {inForce(input.settings, "medicine_vaccine_in_feed", today) ? "Medicines and vaccines are inside the feed price. " : ""}Packing is ₹ per tray sold (big and small eggs); diesel actually entered counts on the day bought; chicks count in the month they arrive. Anything not entered shows “not entered” (never ₹0); a cost never entered for this farm leaves the profit blank.
       </p>
       {months.map((m) => {
         const e = monthEconomics(input, m);
@@ -107,13 +154,13 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
             {e.costDays < e.daysInMonth && <p className="muted an-tiny" style={{ marginTop: 0 }}><b>To date, not the full month:</b> {e.days} of {daysIn(m)} days have register rows. {partialMonthWords(e.sources, todayIST()).join(" ")}</p>}
             <div style={{ overflowX: "auto" }}><table className="an-table" style={{ minWidth: 0 }}>
               <tbody>
-                <tr><td>Feed</td><td className="num">{e.missing.some((x) => x.startsWith("feed price")) ? <span className="badge badge-flagged">not entered (price starts 1 Aug)</span> : `₹${inr(e.cost.feed)}`}</td></tr>
+                <tr><td>Feed</td><td className="num">{e.missing.some((x) => x.startsWith("feed price")) ? <span className="badge badge-flagged">not entered</span> : `₹${inr(e.cost.feed)}`}</td></tr>
                 <CostRows cost={e.cost} sources={e.sources} missing={e.missing} packPer={packPerOf(m)} chickPrice={chickPrice} />
               </tbody>
               <tfoot>
                 <tr><th>Total cost so far{e.missing.length ? " (incomplete)" : ""} <span className="muted an-tiny">estimate</span></th><th className="num">₹{inr(e.cost.total)}</th></tr>
                 <tr><td>Egg revenue (priced sales)</td><td className="num">{e.revenue ? `₹${inr(e.revenue)}` : "—"}</td></tr>
-                <tr><th>Estimated profit{e.missing.length ? " — INCOMPLETE" : ""} <span className="muted an-tiny">estimate{notEnteredExtras(e.sources).length ? `, before ${notEnteredExtras(e.sources).join(", ")} (not entered)` : ""}</span></th><th className="num">{e.revenue ? `₹${inr(e.profit)}` : "—"}</th></tr>
+                <tr><th>Estimated profit{e.missing.length ? " — INCOMPLETE" : ""} <span className="muted an-tiny">estimate{notEnteredExtras(e.sources).length ? `, before ${notEnteredExtras(e.sources).join(", ")} (not entered)` : ""}</span></th><th className="num">{never.length ? <span className="badge badge-flagged">not entered</span> : e.revenue ? `₹${inr(e.profit)}` : "—"}</th></tr>
               </tfoot>
             </table></div>
             {e.birdSaleRevenue > 0 && <p className="muted an-tiny">Bird sales this month (not in egg revenue): ₹{inr(e.birdSaleRevenue)}</p>}

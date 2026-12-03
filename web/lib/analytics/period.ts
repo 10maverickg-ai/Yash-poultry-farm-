@@ -40,7 +40,7 @@ import {
   type RefReason,
   type SegFilter,
 } from "./engine";
-import { BAG_KG, periodEconomics, sumCosts, summarizeSources, type CostInput, type CostSourceSummary, type DayEconomics } from "../costs/engine";
+import { BAG_KG, costsNeverEntered, periodEconomics, sumCosts, summarizeSources, type CostInput, type CostSourceSummary, type DayEconomics } from "../costs/engine";
 import { feedPriceChanges } from "../costs/feedPrice";
 import { feedEfficiency } from "./feedEfficiency";
 import { henHousedFor, type HousedSource } from "./henHoused";
@@ -320,6 +320,8 @@ export interface PeriodSummary {
     feedNotPriced: string[];
     costSplit: boolean; // false for one segment: shared costs are not split between segments, so cost and profit are shown for the whole farm only
     missing: string[]; // inputs not entered; the cost total is "so far", not complete
+    /** V22 A6: costs this farm has never entered (profit is then blank, never worked out with them as 0) */
+    neverEntered: string[];
     costComplete: boolean;
     profit: number | null; // an ESTIMATE; null when no priced sales
     revenuePerEgg: number | null;
@@ -423,6 +425,7 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
     return o;
   };
   const missing = [...new Set(econ.flatMap((e) => e.missing))];
+  const neverEntered = costsNeverEntered(cost);
   const pricedEggs = sum(priced.map((s) => s.eggs));
   const money: PeriodSummary["money"] = {
     eggsSold,
@@ -450,6 +453,7 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
     cost: costObj,
     chickPurchases: cs((e) => e.chickPurchases),
     missing,
+    neverEntered,
     feedBy: (() => {
       const m = new Map<string, PeriodSummary["money"]["feedBy"][number]>();
       for (const e of econ) for (const g of e.feedBy) {
@@ -467,10 +471,10 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
     sources: summarizeSources(econ),
     costDays: econ.length,
     costComplete: missing.length === 0,
-    profit: split && revenue > 0 ? revenue - costObj.total : null,
+    profit: split && revenue > 0 && !neverEntered.length ? revenue - costObj.total : null,
     revenuePerEgg: eggsSold > 0 && revenue > 0 && unpricedEggs === 0 ? revenue / eggsSold : null,
     costPerEgg: split && eggsTotal > 0 ? costObj.total / eggsTotal : null,
-    profitPerTray: split && revenue > 0 && eggsSold > 0 ? (revenue - costObj.total) / (eggsSold / 30) : null,
+    profitPerTray: split && revenue > 0 && eggsSold > 0 && !neverEntered.length ? (revenue - costObj.total) / (eggsSold / 30) : null,
   };
 
   // per flock

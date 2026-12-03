@@ -43,7 +43,7 @@ import { feedEfficiency, flockEff, effOn, type FeedEff } from "@/lib/analytics/f
 import { flockHenHoused } from "@/lib/analytics/henHoused";
 import { fcrOf, fcrOn, flockFcr, type FcrResult } from "@/lib/analytics/fcr";
 import { FarmLine, SegmentPanelView } from "@/components/SegmentPanels";
-import { BAG_KG, dayEconomics, monthEconomics, rangeEconomics, flockMonthEconomics } from "@/lib/costs/engine";
+import { BAG_KG, dayEconomics, monthEconomics, rangeEconomics, flockMonthEconomics, costsNeverEntered } from "@/lib/costs/engine";
 
 export const dynamic = "force-dynamic";
 
@@ -168,6 +168,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
   const watch: ReturnType<typeof watchList> = [];
   const watchFarm = watch;
   const money = dayEconomics(costInput, asOf);
+  const noProfit = costsNeverEntered(costInput); // V22 A6: a cost never entered for this farm leaves profit blank
   const week = rangeEconomics(costInput, addDays(asOf, -6), asOf);
   const monthMoney = monthEconomics(costInput, month);
   const flockMoney = new Map(flockMonthEconomics(costInput, month).map((f) => [f.flockId, f]));
@@ -224,11 +225,12 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
         <div className="an-grid">
           <div className="an-metric"><div className="an-metric-title">Egg revenue</div><div className="an-metric-value">{money.revenue ? `₹${n0(money.revenue)}` : "—"}</div><div className="an-metric-cmp">{n0(money.eggsSold)} eggs sold</div></div>
           <div className="an-metric"><div className="an-metric-title">Cost</div><div className="an-metric-value">₹{n0(money.cost.total)}</div><div className="an-metric-cmp">feed ₹{n0(money.cost.feed)}</div></div>
-          <div className="an-metric"><div className="an-metric-title">Profit</div><div className="an-metric-value">{money.revenue ? `₹${n0(money.profit)}` : "—"}</div></div>
+          <div className="an-metric"><div className="an-metric-title">Profit</div><div className="an-metric-value">{noProfit.length ? "not entered" : money.revenue ? `₹${n0(money.profit)}` : "—"}</div></div>
           <div className="an-metric"><div className="an-metric-title">Revenue / egg</div><div className="an-metric-value">{money.revenuePerEgg != null ? `₹${money.revenuePerEgg.toFixed(2)}` : "—"}</div></div>
           <div className="an-metric"><div className="an-metric-title">Cost / egg</div><div className="an-metric-value">{money.costPerEgg != null ? `₹${money.costPerEgg.toFixed(2)}` : "—"}</div></div>
         </div>
         {money.unpricedEggsSold > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>{n0(money.unpricedEggsSold)} eggs were sold this day with no BAFTA rate entered, so revenue and profit are left out rather than guessed. <Link href="/sales/rates">Enter the rates</Link></div>}
+        {noProfit.length > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>Profit is left blank: {noProfit.join(", ")} {noProfit.length === 1 ? "has" : "have"} never been entered for this farm. <Link href="/purchases">Enter the costs</Link></div>}
         {money.missing.length > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>Cost is missing: {money.missing.join(", ")}.</div>}
         <p className="muted an-foot">Feed is exact: each shed&apos;s bags × {BAG_KG} kg × its own price that day ({money.feedBy.length ? money.feedBy.map((g) => `${g.label.startsWith("Formula: ") ? g.label.slice(9) : "farm default"} ₹${g.perKg.toFixed(2)}/kg on ${n0(g.bags)} bags`).join("; ") : "no feed that day"}{money.feedNotPriced.length ? `; ${money.feedNotPriced.join(", ")}: price not entered` : ""}; <Link href="/feed-formulas">Feed formulas</Link>). Overheads that day: labour ₹{n0(money.cost.labour)} · electricity {money.sources.electricity.source === "missing" ? "not entered" : `₹${n0(money.cost.electricity)}${money.sources.electricity.source === "average" ? " (average)" : " (bill)"}`} · diesel {money.sources.diesel.source === "average" ? `₹${n0(money.cost.diesel)} (average)` : money.sources.diesel.source === "missing" ? "not entered" : `₹${n0(money.cost.diesel)}`} · miscellaneous {money.sources.miscellaneous.source === "average" ? `₹${n0(money.cost.miscellaneous)} (average)` : "not entered"} · medicines {money.sources.medicine.source === "in_feed" ? "included in feed price" : money.sources.medicine.source === "missing" ? "not entered" : `₹${n0(money.cost.medicine)}`} · packing ₹{n0(money.cost.packing)} (per tray sold) — each monthly amount ÷ the days of the month. Interest and top dressing: not entered. Revenue is eggs <em>sold</em> that day, not laid.</p>
       </section>
@@ -367,15 +369,15 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
           return (
             <div key={g}>
               <h3 className="an-daystamp">{SEGMENT_NAME[g]}</h3>
-              <MonthTable mv={m} monthMoney={monthMoney} flockMoney={flockMoney} effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} />
+              <MonthTable mv={m} monthMoney={monthMoney} flockMoney={flockMoney} effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} noProfit={noProfit.length > 0} />
             </div>
           );
         })}
         <h3 className="an-daystamp">Whole farm (sum of the groups; mixes mature and young birds)</h3>
-        <MonthTable mv={mv} monthMoney={monthMoney} flockMoney={flockMoney} totalOnly effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), "all")} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), "all")} />
+        <MonthTable mv={mv} monthMoney={monthMoney} flockMoney={flockMoney} totalOnly effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), "all")} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), "all")} noProfit={noProfit.length > 0} />
         <p className="muted an-foot">
           Deaths % = deaths ÷ birds at the start of the flock&apos;s first day in the month. Chick-shed deaths this month: {n0(mv.chickDeaths)} (not in the table).
-          {monthMoney.revenue ? ` Farm: revenue ₹${n0(monthMoney.revenue)}, cost ₹${n0(monthMoney.cost.total)}, estimated profit ₹${n0(monthMoney.profit)}${monthMoney.revenuePerEgg != null && monthMoney.costPerEgg != null ? `; revenue per egg ₹${monthMoney.revenuePerEgg.toFixed(2)} vs cost per egg ₹${monthMoney.costPerEgg.toFixed(2)}` : ""}. Per-flock profit is an estimate (feed exact, other costs by bird count, revenue by eggs laid).` : " Revenue and profit are left out for this month: no BAFTA rates have been entered, so nothing is priced."}
+          {monthMoney.revenue ? ` Farm: revenue ₹${n0(monthMoney.revenue)}, cost ₹${n0(monthMoney.cost.total)}, ${noProfit.length ? `profit left blank (never entered: ${noProfit.join(", ")})` : `estimated profit ₹${n0(monthMoney.profit)}`}${monthMoney.revenuePerEgg != null && monthMoney.costPerEgg != null ? `; revenue per egg ₹${monthMoney.revenuePerEgg.toFixed(2)} vs cost per egg ₹${monthMoney.costPerEgg.toFixed(2)}` : ""}. Per-flock profit is an estimate (feed exact, other costs by bird count, revenue by eggs laid).` : " Revenue and profit are left out for this month: no BAFTA rates have been entered, so nothing is priced."}
           {monthMoney.birdSaleRevenue > 0 ? ` Bird sales this month ₹${n0(monthMoney.birdSaleRevenue)} (not in egg revenue).` : ""}
         </p>
       </section>
@@ -395,7 +397,7 @@ function MonthFcr({ f }: { f: FcrResult | undefined }) {
   return <>{n2(f.fcr)}{f.standardFcr != null ? <span className="muted an-tiny"> (book {n2(f.standardFcr)})</span> : null}</>;
 }
 
-function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTotal, fcrByFlock, fcrTotal }: { mv: ReturnType<typeof monthView>; monthMoney: ReturnType<typeof monthEconomics>; flockMoney: Map<string, { profit: number; feed: number; feedMissing: boolean }>; totalOnly?: boolean; effByFlock: Map<string, FeedEff>; effTotal: FeedEff; fcrByFlock: Map<string, FcrResult>; fcrTotal: FcrResult }) {
+function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTotal, fcrByFlock, fcrTotal, noProfit }: { noProfit?: boolean; mv: ReturnType<typeof monthView>; monthMoney: ReturnType<typeof monthEconomics>; flockMoney: Map<string, { profit: number; feed: number; feedMissing: boolean }>; totalOnly?: boolean; effByFlock: Map<string, FeedEff>; effTotal: FeedEff; fcrByFlock: Map<string, FcrResult>; fcrTotal: FcrResult }) {
   return (
         <div className="card an-scroll">
           <table className="an-table">
@@ -429,7 +431,7 @@ function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTota
                   <td className="num">{(() => { const fm = r.flockId ? flockMoney.get(r.flockId) : undefined; return r.feedDays === 0 || !fm ? "–" : fm.feedMissing ? <span className="badge badge-flagged">not entered</span> : n0(fm.feed); })()}</td>
                   <td className="num">{n0(r.mort)}</td>
                   <td className="num">{r.mortPct != null ? r.mortPct.toFixed(2) : "–"}</td>
-                  <td className="num">{r.flockId && monthMoney.revenue && flockMoney.get(r.flockId) ? n0(flockMoney.get(r.flockId)!.profit) : "–"}</td>
+                  <td className="num">{!noProfit && r.flockId && monthMoney.revenue && flockMoney.get(r.flockId) ? n0(flockMoney.get(r.flockId)!.profit) : "–"}</td>
                   <td className="num"><MonthEff e={r.flockId ? effByFlock.get(r.flockId) : undefined} /></td>
                   <td className="num"><MonthFcr f={r.flockId ? fcrByFlock.get(r.flockId) : undefined} /></td>
                 </tr>
@@ -451,7 +453,7 @@ function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTota
                 })()}</th>
                 <th className="num">{n0(mv.total.mort)}</th>
                 <th className="num">–</th>
-                <th className="num">{monthMoney.revenue && mv.total.label === "Farm total" ? n0(monthMoney.profit) : "–"}</th>
+                <th className="num">{!noProfit && monthMoney.revenue && mv.total.label === "Farm total" ? n0(monthMoney.profit) : "–"}</th>
                 <th className="num"><MonthEff e={effTotal} /></th>
                 <th className="num"><MonthFcr f={fcrTotal} /></th>
               </tr>

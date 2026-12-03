@@ -544,3 +544,22 @@ export function flockFeedCosts(input: CostInput, dates: readonly string[]): Floc
     return { ...a, cost, costPerEgg: cost != null && a.eggs > 0 ? cost / a.eggs : null };
   });
 }
+
+/**
+ * V22 A6: the costs a farm has NEVER entered (no cost row of that kind at all, and nothing bought of that kind). Profit is
+ * left blank while one is missing (shown as "not entered"), never worked out with it as 0, and never copied from the other
+ * farm. A cost that is entered but starts later than a day keeps the older rule (that day's profit is an estimate marked
+ * incomplete), so the Yash farm figures before V22 stay exactly as they were.
+ */
+export function costsNeverEntered(input: CostInput): string[] {
+  const has = (t: string) => input.settings.some((s) => s.type === t);
+  const bought = (c: string) => input.purchases.some((p) => p.category === c);
+  const out: string[] = [];
+  if (!has("feed_per_kg") && !(input.formulations ?? []).length) out.push("feed price per kg");
+  if (!has("labour_month") && !bought("labour")) out.push("labour");
+  if (!has("packing_per_tray") && !bought("packing")) out.push("packing price per tray");
+  if (!has("electricity_month") && !has(COST_TYPES.electricityDefault) && !bought("electricity")) out.push("electricity");
+  if (!has(COST_TYPES.dieselDefault) && !input.diesel.length) out.push("diesel");
+  if (!has(COST_TYPES.miscDefault) && !bought("other")) out.push("miscellaneous costs");
+  return out;
+}

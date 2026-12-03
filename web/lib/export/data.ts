@@ -4,7 +4,7 @@ import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 import { loadCostInput } from "@/lib/costs/load";
 import { BAG_KG, monthEconomics, periodEconomics } from "@/lib/costs/engine";
-import { partialMonthWords } from "@/lib/costs/costWords";
+import { farmAverages, partialMonthWords } from "@/lib/costs/costWords";
 import { loadEngineInput } from "@/lib/analytics/load";
 import { buildCtx } from "@/lib/analytics/engine";
 import { hensHoused, housedOn } from "@/lib/analytics/henHoused";
@@ -165,10 +165,11 @@ export async function costsDataset(farm: FarmCode, month: string): Promise<Datas
       note: [e.overheadOnly ? "no register rows: monthly costs only" : "", e.sources.electricity.source === "average" ? "electricity average" : "", e.sources.diesel.source === "average" ? "diesel average" : "", e.sources.miscellaneous.source === "average" ? "miscellaneous average" : "", e.sources.medicine.source === "in_feed" ? "medicines included in feed price" : ""].filter(Boolean).join("; ") || null,
     };
   });
+  const avg = farmAverages(input.settings, `${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, "0")}`);
   const notes = [
-    `ALL COST AND PROFIT FIGURES ARE ESTIMATES. Feed is exact: each shed's bags × ${BAG_KG} kg × its own price per kg that day (from 28 Nov 2026 the nutritionist's formula for the shed; before that, and for a shed without a formula, the farm default).`,
-    "Labour and electricity are the month's amount spread evenly over its days (a month without a bill uses the electricity average ₹40,000 from Nov 2026). Diesel entered counts on the day bought; a month without any diesel entry uses the diesel average ₹10,000. Miscellaneous (vaccines, repairs, transport, vet, anything else) is the average ₹30,000 a month. Each average is marked in the Note column. Packing is ₹ per tray sold (big and small eggs). Medicines and vaccines are inside the feed price from 28 Nov 2026. Interest and top dressing: not entered. The farm pays no rent.",
-    "Revenue is eggs SOLD that day at the saved sale prices, not eggs laid. Bird sales are not included. Chick purchase = chicks that arrived × the average price per chick (a setting, about ₹52), counted on the arrival day, i.e. in the month of arrival — it is NOT spread over the laying months.",
+    `ALL COST AND PROFIT FIGURES ARE ESTIMATES. Feed is exact: each shed's bags × ${BAG_KG} kg × its own price per kg that day (${(input.formulations ?? []).length ? "the nutritionist's formula for the shed from its date; before that, and for a shed without a formula, the farm default" : "the farm default: this farm has no feed formulas"}).`,
+    `Labour and electricity are the month's amount spread evenly over its days (a month without a bill uses the electricity average, ${avg.electricity}). Diesel entered counts on the day bought; a month without any diesel entry uses the diesel average (${avg.diesel}). Miscellaneous (vaccines, repairs, transport, vet, anything else) is the average ${avg.miscellaneous}. Each average is marked in the Note column. Packing is ₹ per tray sold (big and small eggs).${avg.medicinesInFeedFrom ? ` Medicines and vaccines are inside the feed price from ${avg.medicinesInFeedFrom}.` : ""} Interest and top dressing: not entered. There is no rent line.`,
+    "Revenue is eggs SOLD that day at the saved sale prices, not eggs laid. Bird sales are not included. Chick purchase = chicks that arrived × the average price per chick (a cost setting), counted on the arrival day, i.e. in the month of arrival — it is NOT spread over the laying months.",
   ];
   if (m.missing.length) notes.push(`NOT ENTERED (blank above where it is a whole column; the cost total is 'so far', understated, and the profit overstated): ${m.missing.join(", ")}.`);
   if (m.costDays < m.daysInMonth) notes.push(`TO DATE, not the full month: ${m.days} days have register rows. ${partialMonthWords(m.sources, input.today ?? null).join(" ")}`);
