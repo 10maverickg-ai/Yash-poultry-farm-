@@ -220,13 +220,15 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
       <p className="muted an-sub">
         {yashHistory
           ? "Row 1 = left side, row 2 = right side (so a rise can be traced to one side). From 19 Sept the first three rows are written “Grower” and row 4 is “Chicks”. The third row before 27 Aug is “meaning not confirmed”."
-          : "Each line under the name written in the register. A line's name can change as the birds grow; see Chick deaths by batch above for each batch's total."}
+          : "Each stretch of a line under the name written in the register (a new stretch starts when the name, the note or the link changes, or the line stops for more than 3 days). See Chick deaths by batch above for each batch's total."}
       </p>
       <div className="card an-scroll">
         <table className="an-table" style={{ minWidth: 0 }}>
           <thead><tr><th>Row</th><th>Written as</th><th>From</th><th>To</th><th className="num">Deaths</th></tr></thead>
           <tbody>
-            {deaths.rows.map((r, i) => (<tr key={i}><td>{r.position}{r.position === 1 ? " (left)" : r.position === 2 ? " (right)" : ""}</td><td>{r.label}</td><td>{r.from.slice(5)}</td><td>{r.to.slice(5)}</td><td className="num">{n0(r.deaths)}</td></tr>))}
+            {yashHistory
+              ? deaths.rows.map((r, i) => (<tr key={i}><td>{r.position}{r.position === 1 ? " (left)" : r.position === 2 ? " (right)" : ""}</td><td>{r.label}</td><td>{r.from.slice(5)}</td><td>{r.to.slice(5)}</td><td className="num">{n0(r.deaths)}</td></tr>))
+              : [...runs].sort((a, b) => a.position - b.position || (a.from < b.from ? -1 : 1)).map((r) => (<tr key={r.key}><td>{r.position}</td><td>{r.label}{r.hasNote ? " (with a note)" : ""}</td><td>{r.from.slice(5)}</td><td>{r.to.slice(5)}</td><td className="num">{n0(r.deaths)}</td></tr>))}
           </tbody>
         </table>
       </div>

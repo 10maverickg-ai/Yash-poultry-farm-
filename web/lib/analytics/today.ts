@@ -5,7 +5,7 @@ import { forecastAlerts } from "./heat";
 import { todayIST } from "@/lib/weather/openMeteo";
 import {
   flockCards,
-  SEGMENT_NAME,
+  segmentName,
   watchList,
   type AlertKind,
   type Ctx,
@@ -80,7 +80,7 @@ export function buildToday(
   for (const p of panels) {
     if (!p.hasData) continue;
     const g = p.segment;
-    const name = SEGMENT_NAME[g];
+    const name = segmentName(ctx, g);
     const mine = cards.filter((c) => c.segment === g);
     const onTarget = mine.filter((c) => c.status === "green");
     // ---- right

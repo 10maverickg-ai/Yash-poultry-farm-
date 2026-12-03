@@ -5,7 +5,7 @@ import Link from "next/link";
 import { listProductionDates, loadDay, hdOf } from "@/lib/day/load";
 import { ExportLinks } from "@/components/ExportLinks";
 import { dmy } from "@/lib/format";
-import { SEGMENT_NAME, buildCtx } from "@/lib/analytics/engine";
+import { buildCtx, segmentName } from "@/lib/analytics/engine";
 import { loadEngineInput } from "@/lib/analytics/load";
 import { flockFeed, segmentFeed } from "@/lib/analytics/feed";
 import { FeedCells } from "@/components/SegmentPanels";
@@ -105,7 +105,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
           <>
             {groups.map((x) => (
               <div key={x.g ?? "none"} style={{ marginBottom: "0.8rem" }}>
-                <h3 className="an-daystamp" style={{ marginTop: 0 }}>{x.g ? SEGMENT_NAME[x.g] : "Segment not set"} · {x.rs.length} flock{x.rs.length === 1 ? "" : "s"}</h3>
+                <h3 className="an-daystamp" style={{ marginTop: 0 }}>{x.g ? segmentName(ctx, x.g) : "Segment not set"} · {x.rs.length} flock{x.rs.length === 1 ? "" : "s"}</h3>
                 <div className="an-grid">
                   <div className="an-metric"><div className="an-metric-title">HD % (eggs ÷ birds)</div><div className="an-metric-value">{x.hd != null ? `${x.hd.toFixed(1)}%` : "–"}</div></div>
                   <div className="an-metric"><div className="an-metric-title">Eggs</div><div className="an-metric-value">{n0(x.eggs)}</div><div className="an-metric-cmp">{n0(Math.round(x.eggs / 30))} trays</div></div>
@@ -117,7 +117,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
               </div>
             ))}
             <p className="muted an-sub" style={{ marginBottom: 0 }}>
-              <b>Whole farm</b> (sum of the groups; it mixes mature and young birds, so its HD % describes neither): {n0(eggs)} eggs · {n0(birds)} birds · {n0(mort)} deaths · {groups.some((x) => x.fed) ? `feed ${n0(feed)} bags that day${groups.some((x) => !x.fed) ? ` (groups that record feed: ${groups.filter((x) => x.fed).map((x) => (x.g ? SEGMENT_NAME[x.g].split(" (")[0].toLowerCase() : "segment not set")).join(", ")})` : ""}` : "feed not recorded"} · HD {hd != null ? `${hd.toFixed(1)}%` : "–"}.{(() => {
+              <b>Whole farm</b> (sum of the groups; it mixes mature and young birds, so its HD % describes neither): {n0(eggs)} eggs · {n0(birds)} birds · {n0(mort)} deaths · {groups.some((x) => x.fed) ? `feed ${n0(feed)} bags that day${groups.some((x) => !x.fed) ? ` (groups that record feed: ${groups.filter((x) => x.fed).map((x) => (x.g ? segmentName(ctx, x.g).split(" (")[0].toLowerCase() : "segment not set")).join(", ")})` : ""}` : "feed not recorded"} · HD {hd != null ? `${hd.toFixed(1)}%` : "–"}.{(() => {
                 const cs = d.rows.filter((r) => r.feed != null && r.feed > 0).map((r) => feedCost(r.flockName, r.feed));
                 if (cs.length === 0) return null;
                 return cs.some((c) => c.cost == null) ? " Feed cost: a price is not entered for some flocks." : ` Feed cost ₹${n0(Math.round(cs.reduce((t, c) => t + c.cost!, 0)))} (each flock's bags × ${BAG_KG} kg × its own price).`;
@@ -133,7 +133,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
 
       {groups.map((x) => (
         <div key={x.g ?? "none"}>
-          <h2 className="an-daystamp">{x.g ? SEGMENT_NAME[x.g] : "Segment not set"}</h2>
+          <h2 className="an-daystamp">{x.g ? segmentName(ctx, x.g) : "Segment not set"}</h2>
           {x.rs.map((r) => (
         <div key={r.id} className={`card day-flock${r.flagged && !r.reviewed ? " day-flagged" : ""}`}>
           <div className="day-flock-head">

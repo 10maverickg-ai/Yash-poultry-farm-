@@ -116,7 +116,7 @@ export default async function EggStockPage({
         )}
       </section>
 
-      <EggStockForm key={date} date={date} day={day} />
+      <EggStockForm key={date} date={date} day={day} wholeFarm={FARMS[farm].eggLedgers === "farm"} />
     </>
   );
 }

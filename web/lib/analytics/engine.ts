@@ -18,7 +18,7 @@ import type { RealisticModel, RealisticOverride } from "./realisticTypes";
 import type { WeatherDay } from "./weatherTypes";
 import { feedPair, type FeedPair } from "./feed";
 import { feedEfficiency, lastDatesWithRows } from "./feedEfficiency";
-import { FARMS } from "@/lib/farm";
+import { FARMS, type FarmCode } from "@/lib/farm";
 import { FEED_STOCKS, FEED_STOCK_WORDS, isFeedStock, feedStockWords, feedStockRank, stockRowsCheck, stocksWords } from "@/lib/feedStocks";
 import { fcrOf, type FcrResult } from "./fcr";
 
@@ -28,6 +28,10 @@ import { fcrOf, type FcrResult } from "./fcr";
 export type Segment = "main" | "young";
 export const SEGMENTS: Segment[] = ["main", "young"];
 export const SEGMENT_NAME: Record<Segment, string> = { main: "Main flocks (big eggs)", young: "Young flocks (small eggs)" };
+/** V22b: a farm whose flock rows each carry eggs I and eggs II (Anil farm, eggLedgers "farm") does not sell big eggs from one
+ * group and small from the other, so its groups are just "Main flocks" / "Young flocks". Yash farm keeps SEGMENT_NAME. */
+export const segmentName = (ctx: { input: { farm?: FarmCode | null } }, seg: Segment): string =>
+  ctx.input.farm && FARMS[ctx.input.farm].eggLedgers === "farm" ? (seg === "main" ? "Main flocks" : "Young flocks") : SEGMENT_NAME[seg];
 export const SEGMENT_SHORT: Record<Segment, string> = { main: "Main", young: "Young" };
 /** A young flock is "ramping up" until this many days after its first laying day. */
 export const RAMP_DAYS = 60;
@@ -1193,7 +1197,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     const sc = stockRowsCheck((ctx.boxByDate.get(date) ?? []).filter((b) => isFeedStock(b.group)), (id) => rowOn(ctx, id, date)?.feed);
     const first = sc ? (ctx.boxByDate.get(date) ?? []).find((b) => b.id === sc.boxIds[0]) : undefined;
     if (sc && first && !first.reviewed && sc.rows !== sc.used) {
-      const names = sc.flockIds.map((id) => flockName(ctx, id, rowOn(ctx, id, date)?.label ?? id));
+      const names = sc.flockIds.map((id) => flockName(ctx, id, rowOn(ctx, id, date)?.label ?? id)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
       out.push({
         kind: "feed_anomaly",
         date,

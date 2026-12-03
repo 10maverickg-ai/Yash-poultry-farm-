@@ -205,7 +205,7 @@ export default async function SalesPage({
               </tbody>
             </table>
           </div>
-          <p className="muted an-sub">The recipient never changes a price. A sale to a Yash P.F. farm is priced like a Farmfresh sale: the day&apos;s selling price. If the day&apos;s rate changes later (for example when a subsidy arrives), use <Link href="/sales/reprice">Re-price a day</Link>.</p>
+          <p className="muted an-sub">The recipient never changes a price. {whole ? "Each sale's kind (Farmfresh or local) is the one stored with it; Farmfresh = the day's rate − ₹0.03 an egg, local = the rate + ₹0.01." : <>A sale to a Yash P.F. farm is priced like a Farmfresh sale: the day&apos;s selling price.</>} If the day&apos;s rate changes later (for example when a subsidy arrives), use <Link href="/sales/reprice">Re-price a day</Link>.</p>
 
           <h2>Sales</h2>
           <div className="table-wrap">

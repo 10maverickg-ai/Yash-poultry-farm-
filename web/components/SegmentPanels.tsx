@@ -14,6 +14,8 @@ const dm = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7))
 const span = (from: string | null, to: string | null) => (from && to ? (from === to ? dm(to) : `${dm(from)} – ${dm(to)}`) : "");
 
 const n0 = (x: number) => Math.round(x).toLocaleString("en-IN");
+// V22b: on a farm whose rows each carry eggs I and II (wholeFarmLedgers), a group is not "big eggs" or "small eggs"
+const panelName = (p: { segment: Segment; wholeFarmLedgers: boolean }) => (p.wholeFarmLedgers ? SEGMENT_NAME[p.segment].split(" (")[0] : SEGMENT_NAME[p.segment]);
 const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString("en-IN");
 const inr = (x: number) => `₹${n0(x)}`;
 
@@ -23,8 +25,13 @@ const WHAT: Record<Segment, string> = {
 };
 
 // V22: a farm with separate feed stocks (Anil farm) is not described as "the one feed box"
+// V22b: a farm whose rows each carry eggs I and II, and whose flocks can be written on either page (Anil farm)
+const WHOLE_WHAT: Record<Segment, string> = {
+  main: "Mature flocks. Each flock row has eggs I and eggs II; the two egg ledgers take every flock's eggs together.",
+  young: `Young flocks still climbing to peak (each row has eggs I and eggs II; which page a flock is written on does not matter). Feed is shown on the days the register records it. Each flock is "ramping up" for its first ${RAMP_DAYS} days of lay.`,
+};
 const stocksWords = (stocks: string[]) =>
-  `Mature flocks, big eggs. Feed is recorded for this group. This farm keeps ${stocks.length} separate feed stocks (${stocks.map((g) => feedStockWords(g).replace(/ feed$/, "")).join(", ")}); feed days left is the lowest of them.`;
+  `Mature flocks (each row has eggs I and eggs II). Feed is recorded for this group. This farm keeps ${stocks.length} separate feed stocks (${stocks.map((g) => feedStockWords(g).replace(/ feed$/, "")).join(", ")}); feed days left is the lowest of them.`;
 
 function Cell({ title, value, sub, words }: { title: string; value: string; sub?: string; words?: boolean }) {
   return (
@@ -76,12 +83,12 @@ export function FeedCells({ f, daysLeft, onDay = false }: { f: FeedPair; daysLef
 export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHref?: string }) {
   const t = p.today;
   return (
-    <section className={`card seg-panel seg-${p.segment}`} aria-label={SEGMENT_NAME[p.segment]}>
+    <section className={`card seg-panel seg-${p.segment}`} aria-label={panelName(p)}>
       <h2 style={{ marginTop: 0 }}>
-        {detailHref ? <Link href={detailHref.split("#")[0]} className="plain-link">{SEGMENT_NAME[p.segment]} ›</Link> : SEGMENT_NAME[p.segment]}
+        {detailHref ? <Link href={detailHref.split("#")[0]} className="plain-link">{panelName(p)} ›</Link> : panelName(p)}
         {p.ramping > 0 && <span className="an-pill an-pill-ramping" style={{ marginLeft: "0.5rem" }}>↗ {p.ramping} ramping up</span>}
       </h2>
-      <p className="muted an-sub" style={{ marginTop: 0 }}>{p.feedStocks.length && p.segment === "main" ? stocksWords(p.feedStocks) : WHAT[p.segment]}</p>
+      <p className="muted an-sub" style={{ marginTop: 0 }}>{p.feedStocks.length && p.segment === "main" ? stocksWords(p.feedStocks) : p.wholeFarmLedgers ? WHOLE_WHAT[p.segment] : WHAT[p.segment]}</p>
       {!t ? (
         <p className="muted">No rows for this group on this day.</p>
       ) : (
@@ -110,10 +117,15 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
           <p className="muted an-tiny" style={{ margin: 0 }}>A gap means no feed figure (or no egg weight) that day. Lower is better: less feed for each kg of eggs.{p.fcr.week.standardFcr != null ? ` The book for these ages: ${p.fcr.week.standardFcr.toFixed(2)}.` : ""}</p>
         </div>
       )}
+      {p.wholeFarmLedgers && p.segment === "young" ? (
+        // V22b: this farm's ledgers take every flock's eggs together, so its sales are the whole farm's (shown with the main flocks)
+        <p className="an-foot muted" style={{ marginBottom: 0 }}>Eggs sold: kept for the whole farm, not per group (shown with the main flocks).</p>
+      ) : (
       <p className="an-foot" style={{ marginBottom: 0 }}>
-        <b>Eggs sold, last 7 days:</b> big eggs {inr(p.revenue.weekBig)} · small eggs {inr(p.revenue.weekSmall)}{p.revenue.day ? ` (${inr(p.revenue.day)} today)` : ""}.
+        <b>Eggs sold, last 7 days{p.wholeFarmLedgers ? " (whole farm)" : ""}:</b> big eggs {inr(p.revenue.weekBig)} · small eggs {inr(p.revenue.weekSmall)}{p.revenue.day ? ` (${inr(p.revenue.day)} today)` : ""}.
         {p.revenue.unpricedEggsWeek > 0 ? ` ${n0(p.revenue.unpricedEggsWeek)} eggs unpriced.` : ""}
       </p>
+      )}
       <div style={{ marginTop: "0.5rem" }}>
         <b>Alerts: {p.alerts.length}</b>
         {p.alerts.length > 0 && (

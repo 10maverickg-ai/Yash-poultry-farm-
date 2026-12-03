@@ -13,7 +13,7 @@ import {
   alertsFor,
   breedName,
   SEGMENTS,
-  SEGMENT_NAME,
+  segmentName,
   flockCards,
   isActiveFlock,
   lastDayOfData,
@@ -249,7 +249,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
           if (list.length === 0) return null;
           return (
             <div key={g ?? "none"}>
-              <h3 className="an-daystamp">{g ? SEGMENT_NAME[g] : "Flocks with no segment set"} · {list.length}</h3>
+              <h3 className="an-daystamp">{g ? segmentName(ctx, g) : "Flocks with no segment set"} · {list.length}</h3>
               {list.map((a) => <AlertCard key={a.key} a={a} farm={farm} returnTo={returnTo} verdict={verdicts.get(a.key)} />)}
             </div>
           );
@@ -281,7 +281,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
           const w = watchBySeg[g];
           return (
             <div className="card" key={g}>
-              <h3 style={{ marginTop: 0 }}>{SEGMENT_NAME[g]}</h3>
+              <h3 style={{ marginTop: 0 }}>{segmentName(ctx, g)}</h3>
               {slips.filter((x) => x.group === g).map((x) => (
                 <p key={x.id} className="an-note" style={{ borderLeft: "4px solid #b7791f", paddingLeft: "0.5rem" }}>
                   <strong>⚠ {x.title}</strong> {x.detail} <Link href="/analytics/targets">See how it moved →</Link>
@@ -334,7 +334,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
           if (list.length === 0) return null;
           return (
             <div key={g ?? "none"}>
-              <h3 className="an-daystamp">{g ? SEGMENT_NAME[g] : "Segment not set"} · {list.length}</h3>
+              <h3 className="an-daystamp">{g ? segmentName(ctx, g) : "Segment not set"} · {list.length}</h3>
               <div className="an-cards">
                 {list.map((c) => <FlockCardView key={c.flockId} c={c} eff={flockEff(ctx, c.flockId, asOf)} hh={flockHenHoused(ctx, c.flockId, asOf)} fcr={flockFcr(ctx, c.flockId, asOf)} feed={{ price: feedPriceFor(costInput.settings, costInput.formulations ?? [], c.label, asOf), next: nextFormulationFor(costInput.formulations ?? [], c.label, asOf) }} />)}
               </div>
@@ -371,7 +371,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
           if (m.rows.length === 0) return null;
           return (
             <div key={g}>
-              <h3 className="an-daystamp">{SEGMENT_NAME[g]}</h3>
+              <h3 className="an-daystamp">{segmentName(ctx, g)}</h3>
               <MonthTable mv={m} monthMoney={monthMoney} flockMoney={flockMoney} effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} noProfit={noProfit.length > 0} />
             </div>
           );

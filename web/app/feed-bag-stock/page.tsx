@@ -1,3 +1,4 @@
+import { compareLabels } from "@/lib/naturalSort";
 import { FARMS } from "@/lib/farm";
 import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
@@ -31,7 +32,7 @@ export default async function FeedBagStockPage({
   const sc = stocks.length
     ? stockRowsCheck(day.groups.map((g) => ({ id: g.id, group: g.flock_group, consumed: g.consumed_bags, flockIds: g.linked_flock_ids })), (id) => feedOf.get(id))
     : null;
-  const names = (ids: string[]) => ids.map((id) => nameOf.get(id) ?? "a flock not on this farm's list that day").join(", ");
+  const names = (ids: string[]) => ids.map((id) => nameOf.get(id) ?? "a flock not on this farm's list that day").sort(compareLabels).join(", ");
 
   return (
     <>

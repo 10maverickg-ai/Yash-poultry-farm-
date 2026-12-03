@@ -35,7 +35,9 @@ export default async function EnterDayPage({ searchParams }: { searchParams: Pro
       <h1>Enter a day by hand</h1>
       <p className="muted">
         For when the photo reader is not available. Type one day from the register: the birds, opening stocks and layout are filled in from yesterday{ctx.prevDate ? ` (${dmy(ctx.prevDate)})` : ""}.
-        The checks below add up your rows against the page totals, the birds from day to day, the feed box and both egg ledgers. The day is saved in exactly the
+        {FARMS[farm].eggLedgers === "farm"
+          ? "The checks below follow the birds from day to day and check both egg ledgers together against all your flock rows (the page totals are not checked: the rows are added up). The day is saved in exactly the"
+          : "The checks below add up your rows against the page totals, the birds from day to day, the feed box and both egg ledgers. The day is saved in exactly the"}
         same tables as a photo, marked “manual entry”. Anything that does not tie is saved with a flag, never guessed.
       </p>
       <form method="get" className="day-pick" style={{ marginBottom: "0.75rem" }}>

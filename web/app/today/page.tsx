@@ -5,7 +5,7 @@ import { refreshWeatherQuietly } from "@/lib/weather/store";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import Link from "next/link";
 import { loadEngineInput } from "@/lib/analytics/load";
-import { addDays, flockCards, isActiveFlock, lastDayOfData, SEGMENTS, SEGMENT_NAME } from "@/lib/analytics/engine";
+import { addDays, flockCards, isActiveFlock, lastDayOfData, SEGMENTS, segmentName } from "@/lib/analytics/engine";
 import { loadPeriodExtras } from "@/lib/analytics/periodLoad";
 import { allSegmentPanels, farmCheck } from "@/lib/analytics/segments";
 import { buildToday, type TodayItem } from "@/lib/analytics/today";
@@ -143,7 +143,7 @@ async function FarmToday({ farm }: { farm: FarmCode }) {
           if (list.length === 0) return null;
           return (
             <div key={g ?? "none"}>
-              <h3 className="an-daystamp">{g ? SEGMENT_NAME[g] : "Group not set"}</h3>
+              <h3 className="an-daystamp">{g ? segmentName(ctx, g) : "Group not set"}</h3>
               {list.map((c) => {
                 const row = (ctx.byFlock.get(c.flockId) ?? []).find((r) => r.date === latest);
                 const ch = chip(c);

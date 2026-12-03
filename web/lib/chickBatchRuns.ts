@@ -109,7 +109,7 @@ export function chickRuns(rows: ChickDeathRow[], batches: ChickBatchInfo[]): Chi
           suggestedId = b?.id ?? null;
           why = b
             ? `the latest batch that had arrived by ${r.date} and was still in the chick shed`
-            : `no batch card had arrived by ${r.date} (an older batch with no card)`;
+            : `no batch card had arrived by ${r.date}: an older batch with no card`;
         }
       }
       run = { last: i, key: "", position: r.position, label: r.label, from: r.date, to: r.date, days: 1, deaths: r.deaths, hasNote: !!r.note, notes: r.note ? [r.note] : [], batchId: r.batchId, suggestedId, why };

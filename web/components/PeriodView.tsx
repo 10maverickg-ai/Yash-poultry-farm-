@@ -1,7 +1,7 @@
 import { housedDayWords } from "@/lib/analytics/henHoused";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import Link from "next/link";
-import { watchList, lastDayOfData, SEGMENTS, SEGMENT_NAME, type AlertKind, type Ctx, type Segment } from "@/lib/analytics/engine";
+import { watchList, lastDayOfData, SEGMENTS, segmentName, type AlertKind, type Ctx, type Segment } from "@/lib/analytics/engine";
 import {
   compare,
   lastYearRange,
@@ -584,8 +584,8 @@ function SegmentBlock({ ctx, input, kind, range, prevR, seg, title, sum, prev, S
   const what = custom ? "range" : kind;
   const prevLabel = custom ? `the ${prevR.days} day${prevR.days === 1 ? "" : "s"} before (${prevR.label})` : prev.daysWithData > 0 ? prevR.label : `the previous ${kind}`;
   return (
-    <section aria-label={title ?? (seg ? SEGMENT_NAME[seg] : "Chosen flocks")} className={`seg-block seg-block-${seg ?? "chosen"}`}>
-      <h2 className="seg-h">{title ?? (seg ? SEGMENT_NAME[seg] : "Chosen flocks")}</h2>
+    <section aria-label={title ?? (seg ? segmentName(ctx, seg) : "Chosen flocks")} className={`seg-block seg-block-${seg ?? "chosen"}`}>
+      <h2 className="seg-h">{title ?? (seg ? segmentName(ctx, seg) : "Chosen flocks")}</h2>
       {sum.daysWithData === 0 ? (
         <p className="card muted">No rows for {seg ? "this group" : "these flocks"} in this {what}.</p>
       ) : (

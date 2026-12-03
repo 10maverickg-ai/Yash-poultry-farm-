@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import type { FarmCode } from "@/lib/farm";
+import { FARMS, type FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 
 // One day of the farm, read-only: flock rows (real flock name first, register
@@ -56,6 +56,7 @@ export async function listProductionDates(farm: FarmCode): Promise<string[]> {
 }
 
 export async function loadDay(farm: FarmCode, date: string): Promise<DayData> {
+  const whole = FARMS[farm].eggLedgers === "farm";
   const [prod, chick, mov, led, nav] = await Promise.all([
     pool.query(
       `SELECT dp.id, dp.flock_internal_id, f.display_label AS flock_name, f.placement_date,
@@ -113,7 +114,8 @@ export async function loadDay(farm: FarmCode, date: string): Promise<DayData> {
       flagReason: r.flag_reason,
       // V22b: a flock kept in two sheds is one row whose shed reads like "5+2"; the per-shed figures are in the row's note
       sheds: typeof r.shed_code === "string" && r.shed_code.includes("+") ? r.shed_code : null,
-      shedNote: typeof r.shed_code === "string" && r.shed_code.includes("+") ? (r.page_notes ?? null) : null,
+      // …and on a farm whose rows each carry eggs I and II (Anil farm) every row's own note is shown (eggs I + II, which page)
+      shedNote: (typeof r.shed_code === "string" && r.shed_code.includes("+")) || (whole && !/^Typed in the app/.test(r.page_notes ?? "")) ? (r.page_notes ?? null) : null,
     }))
     .sort((a, b) => compareLabels(a.flockName, b.flockName));
   return {
