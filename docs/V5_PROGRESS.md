@@ -933,7 +933,7 @@ Branch `claude/v22` from main. It also carries the V21 commits (V21 #34 was not 
 | A3 no single farm left | built | Every loader in `lib/` takes the farm as a required argument; every page and save action takes it from the request. All 64 files that used `ACTIVE_FARM` are listed in the PR with what was done to each. Alerts and WhatsApp lines say which farm ("Anil farm: …"); the twice-a-day job runs every farm that has figures and sends **one message per person with a part per farm**. New `scripts/farm-code-check.mts` fails if a farm code is written anywhere outside `lib/farm.ts`. |
 | A4 Both = look only | built | Today, Analytics and Records show the two farms side by side and a total; a blank stays blank (never 0). Every other screen says "Choose Yash farm or Anil farm first" with the two buttons; every save refuses in Both with the same words, and downloads refuse too. A save message names the farm ("Anil farm: Batch logged."). |
 | A5 shared egg rate | built | The daily egg rate has no farm and serves both farms; saving a rate makes the missing sales for both farms. |
-| A6 per-farm costs | built | Buy → Purchases & costs shows each farm's own costs in force, with "not entered" for a cost the farm never entered. A cost a farm never entered leaves profit blank (never 0, never Yash's number): nothing is copied from Yash in code. Anil farm keeps ₹33.33 a kg and has no formulas; Yash farm's costs and formulas are as before. |
+| A6 per-farm costs | built | Buy → Purchases & costs shows each farm's own costs in force, with "not entered" for a cost the farm never entered. A cost a farm never entered leaves profit blank (never 0, never Yash's number), on the screens **and in every download** (Share workbook, week / month / year files, Costs and profit): no profit on any row or total, no formula that would bring one back in Excel, and a note saying what was never entered and where to enter it. Nothing is copied from Yash in code. Anil farm keeps ₹33.33 a kg and has no formulas; Yash farm's costs and formulas are as before. |
 | A7 moves between the farms | built | A move is recorded once, on the farm where it was seen, and shows on both: birds on Sales (Yash farm: "from Anil farm"; Anil farm: "to Yash farm"), chicks on Flocks → Batches ("500 chicks of Anil farm's batch"). Never a death, never a sale, unless the owner says so. Both directions. |
 | B1 Roman labels | built | Labels are kept as written (BAB-I … BAB-IV); they sort by value (I, II, III, IV, … not alphabetically). Two flocks with the same label show their shed: "BAB-II (Shed 5)", "BAB-II (Shed 2)". Flock screens show the shed and the farm. **Add a flock** now allows the same label in another shed (a flock kept in two sheds is two rows) and still refuses it in the same shed or without a shed. |
 | B2 Anil farm sale rule | built | Up to 500 trays (15,000 eggs) = local at rate + ₹0.01; more than 500 trays = Farmfresh at rate − ₹0.03. Yash farm's rule (150 eggs) unchanged. `rates-check`: 300, 400, 450 and 500 trays local; 501 and 600 Farmfresh; at rate ₹5.70: ₹5.71 and ₹5.67. |
@@ -950,3 +950,40 @@ Branch `claude/v22` from main. It also carries the V21 commits (V21 #34 was not 
 - The text of 74 Yash farm pages (every page, every fold opened) on the branch was compared with the same pages on main (a second copy of the app at the commit before V22) on the same data. Every money figure, egg, bird and feed number is the same.
 - The only differences are new words: the shed in flock headings, the Purchases & costs screen's "costs in force" panel, and the move between the farms (Sales: "200 from Anil farm"; Batches: "500 chicks of Anil farm's batch"), which exist only because the test data had them. And the weather screen's last-try time.
 - The branch with and without the Anil farm data: 74 / 74 Yash farm pages show the same numbers.
+
+**Checks run (3 Dec 2026, local copy, data up to 28 Nov):**
+- `tsc` clean, `eslint` 0 problems, `next build` passes (the usual first-run notice, then the retry).
+- `farm-code-check` (new): 341 code files, no farm code outside `lib/farm.ts`.
+- `layout-check`, with the temporary Anil farm data: every page × Yash farm / Anil farm / Both × 360 / 390 / 820 px. Chromium 450 / 450 and WebKit (iPhone Safari's engine) 450 / 450.
+  - The first Chromium pass reported 6 pages (Targets, an Anil flock page) "under the bar". The cause was a table header row hidden on purpose for screen readers (clipped to nothing), which the check measured. The check now leaves such parts out; the 6 passed again.
+  - Again with Anil farm empty, as it will be live right after deploy: 441 / 441 in Chromium (inside `run-all`).
+- One-off browser tests on the local copy (not kept in the repository, because they need the temporary data):
+  - Anil farm, Yash farm and Both screens: 47 / 47 in Chromium and in WebKit.
+  - Add a flock, a second shed, a chick batch, the other farm's flock refused, a Yash → Anil move, saving a rate: 15 / 15 in Chromium and in WebKit.
+  - Downloads with a cost never entered: 13 / 13.
+- `whatsapp-check` 105 / 105. `whatsapp-screen-check` 30 / 30 in Chromium and 30 / 30 in WebKit (each farm's own list, and Both).
+- `rates-check` 31 / 31 (Anil farm's 500-tray rule); `feed-check` 31 / 31 (four stocks); `period-check` 54 / 54 and `share-check` (a cost never entered: profit blank everywhere in the file).
+- **Yash farm's numbers:** 74 pages compared with main on the same data: the same, apart from the new words listed above. The same 74 pages before the Anil data was loaded, while it was there, and after it was deleted: the same numbers (only the weather screen's times move).
+- `run-all`, Anil data deleted, app running: **40 of 44 pass.**
+  - The 4 that fail are the older ones: `fcr-check` 1, `share-check` 1, `feedprice-check` 8, `overhead-check` 5.
+  - Run on main with the same data, they fail with **the same test names**, so they are not from V22. They were not changed (as asked).
+- **Found and fixed by the last `run-all`:**
+  - Three checks still called the loaders without the farm. Scripts are not type-checked, so `tsc` did not catch it.
+  - The downloads still worked out a profit per day when a cost was never entered.
+  - The made-up farm in three checks had never "entered" diesel or miscellaneous, so it now got no profit. It now has every cost, with new tests for the blank profit.
+
+## V22 Needs owner
+- **Anil farm's first real register photos.** The temporary test data guessed the register's layout.
+  - The egg-stock check still expects a big-egg and a small-egg page every day, as Yash farm's register has. If Anil farm's register is different, tell me and the check will follow it.
+- **The WhatsApp list for Anil farm:** choose Anil farm at the top, open Settings → WhatsApp alerts, add Papa (same number). Papa still gets one message, with a part for each farm.
+- **Anil farm's medicine list** starts empty. Add the items it uses, on Anil farm.
+- **Words still from Yash farm**, to change if wanted:
+  - "right page / left page" for the two groups;
+  - the sale recipients "Yash P.F. 12 / 13 / 14 farm";
+  - "(BAB-9, 10, 11)" in a download note.
+- The Chick and Grower feed stocks' alerts are filed under the main group.
+
+## V22 Could not test
+- **Real phones** (iPhone Safari, Android Chrome, iPad): only Chromium and WebKit with iPhone 13 and iPad (gen 7) sizes.
+- **Vercel**: the preview build and the twice-a-day job on Vercel. **Real WhatsApp** (no credentials yet).
+- **Anil farm's real data**: only a temporary local dataset, deleted afterwards. The live database was read once (Anil farm's cost rows) and not written.
