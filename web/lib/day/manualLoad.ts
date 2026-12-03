@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 import { rateFor } from "@/lib/rates/lookup";
 import type { AnswerKey, ManualDay } from "./manualDay";
@@ -32,21 +32,21 @@ function answerFor(category: string | null, signed: number): AnswerKey {
   }
 }
 
-export async function loadManualContext(date: string): Promise<ManualContext> {
+export async function loadManualContext(farm: FarmCode, date: string): Promise<ManualContext> {
   const [fl, prevD] = await Promise.all([
-    pool.query(`SELECT flock_internal_id, display_label, segment FROM flocks WHERE farm_code = $1 AND (status = 'active' OR depletion_date >= $2::date) ORDER BY display_label`, [ACTIVE_FARM, date]),
-    pool.query(`SELECT max(date) AS d FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL AND date < $2::date`, [ACTIVE_FARM, date]),
+    pool.query(`SELECT flock_internal_id, display_label, segment FROM flocks WHERE farm_code = $1 AND (status = 'active' OR depletion_date >= $2::date) ORDER BY display_label`, [farm, date]),
+    pool.query(`SELECT max(date) AS d FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL AND date < $2::date`, [farm, date]),
   ]);
   const prevDate: string | null = prevD.rows[0]?.d ? D(prevD.rows[0].d) : null;
   const [prevRows, thisRows, moves, prevFeed, thisFeed, prevLed, thisLed, chick, rate] = await Promise.all([
-    prevDate ? pool.query(`SELECT flock_internal_id, bird_population FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [ACTIVE_FARM, prevDate]) : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
-    pool.query(`SELECT flock_internal_id, mortality, feed_bags, eggs_total, bird_population, source_tag FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [ACTIVE_FARM, date]),
-    pool.query(`SELECT m.flock_internal_id, m.birds_change, m.movement_type, f.display_label FROM flock_movements m JOIN flocks f USING (flock_internal_id) WHERE m.farm_code = $1 AND m.date = $2`, [ACTIVE_FARM, date]),
-    pool.query(`SELECT closing_balance_bags FROM daily_feed_bag_stock WHERE farm_code = $1 AND flock_group = 'ALL' AND date < $2::date AND deleted_at IS NULL ORDER BY date DESC LIMIT 1`, [ACTIVE_FARM, date]),
-    pool.query(`SELECT opening_balance_bags, produced_bags, mill_inventory_bags, shed_inventory_bags, source_tag FROM daily_feed_bag_stock WHERE farm_code = $1 AND flock_group = 'ALL' AND date = $2 AND deleted_at IS NULL`, [ACTIVE_FARM, date]),
-    pool.query(`SELECT DISTINCT ON (section) section, closing_balance_eggs FROM daily_egg_stock_summary WHERE farm_code = $1 AND date < $2::date AND deleted_at IS NULL ORDER BY section, date DESC`, [ACTIVE_FARM, date]),
-    pool.query(`SELECT s.id, s.section, s.opening_balance_eggs, s.closing_balance_eggs, s.source_tag FROM daily_egg_stock_summary s WHERE s.farm_code = $1 AND s.date = $2 AND s.deleted_at IS NULL`, [ACTIVE_FARM, date]),
-    pool.query(`SELECT row_position, label_as_written, deaths FROM chick_daily_mortality WHERE farm_code = $1 AND date = $2 ORDER BY row_position`, [ACTIVE_FARM, date]),
+    prevDate ? pool.query(`SELECT flock_internal_id, bird_population FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [farm, prevDate]) : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+    pool.query(`SELECT flock_internal_id, mortality, feed_bags, eggs_total, bird_population, source_tag FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [farm, date]),
+    pool.query(`SELECT m.flock_internal_id, m.birds_change, m.movement_type, f.display_label FROM flock_movements m JOIN flocks f USING (flock_internal_id) WHERE m.farm_code = $1 AND m.date = $2`, [farm, date]),
+    pool.query(`SELECT closing_balance_bags FROM daily_feed_bag_stock WHERE farm_code = $1 AND flock_group = 'ALL' AND date < $2::date AND deleted_at IS NULL ORDER BY date DESC LIMIT 1`, [farm, date]),
+    pool.query(`SELECT opening_balance_bags, produced_bags, mill_inventory_bags, shed_inventory_bags, source_tag FROM daily_feed_bag_stock WHERE farm_code = $1 AND flock_group = 'ALL' AND date = $2 AND deleted_at IS NULL`, [farm, date]),
+    pool.query(`SELECT DISTINCT ON (section) section, closing_balance_eggs FROM daily_egg_stock_summary WHERE farm_code = $1 AND date < $2::date AND deleted_at IS NULL ORDER BY section, date DESC`, [farm, date]),
+    pool.query(`SELECT s.id, s.section, s.opening_balance_eggs, s.closing_balance_eggs, s.source_tag FROM daily_egg_stock_summary s WHERE s.farm_code = $1 AND s.date = $2 AND s.deleted_at IS NULL`, [farm, date]),
+    pool.query(`SELECT row_position, label_as_written, deaths FROM chick_daily_mortality WHERE farm_code = $1 AND date = $2 ORDER BY row_position`, [farm, date]),
     rateFor(pool, date),
   ]);
   const prevPop = new Map(prevRows.rows.map((r) => [r.flock_internal_id as string, n(r.bird_population)]));

@@ -1,5 +1,7 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { withTransaction } from "@/lib/db";
 import { createPlanForBatch, setStepGiven } from "@/lib/medicines/chickStore";
 
@@ -12,7 +14,8 @@ const FAILED = "That could not be saved just now. Try again in a moment.";
 /* eslint-disable-next-line @typescript-eslint/no-unused-vars */
 export async function makeChickPlan(batchId: number, _prev: PlanState | null, _formData: FormData): Promise<PlanState> {
   try {
-    const n = await withTransaction((c) => createPlanForBatch(c, batchId));
+    const farm = await writeFarm();
+    const n = await withTransaction((c) => createPlanForBatch(farm, c, batchId));
     return n > 0 ? { ok: true, message: `The plan was made: ${n} step${n === 1 ? "" : "s"}.` } : { ok: false, message: "Nothing was added: the plan for this batch is already made." };
   } catch {
     return { ok: false, message: FAILED };
@@ -21,11 +24,12 @@ export async function makeChickPlan(batchId: number, _prev: PlanState | null, _f
 
 // Tick a step off with the date it was really done (never assumed). A date in the future is refused.
 export async function tickStep(id: number, _prev: PlanState | null, formData: FormData): Promise<PlanState> {
+  const farm = await writeFarm();
   const d = String(formData.get("given_date") ?? "");
   if (!iso.test(d)) return { ok: false, message: "Choose the date it was done." };
   if (d > today()) return { ok: false, message: "That date is in the future. Choose the date it was done." };
   try {
-    return (await setStepGiven(id, d)) ? { ok: true, message: "Ticked off." } : { ok: false, message: "That step is no longer in the plan." };
+    return (await setStepGiven(farm, id, d)) ? { ok: true, message: "Ticked off." } : { ok: false, message: "That step is no longer in the plan." };
   } catch {
     return { ok: false, message: FAILED };
   }
@@ -34,7 +38,8 @@ export async function tickStep(id: number, _prev: PlanState | null, formData: Fo
 /* eslint-disable-next-line @typescript-eslint/no-unused-vars */
 export async function untickStep(id: number, _prev: PlanState | null, _formData: FormData): Promise<PlanState> {
   try {
-    return (await setStepGiven(id, null)) ? { ok: true, message: "Taken back: the step is open again." } : { ok: false, message: "That step is no longer in the plan." };
+    const farm = await writeFarm();
+    return (await setStepGiven(farm, id, null)) ? { ok: true, message: "Taken back: the step is open again." } : { ok: false, message: "That step is no longer in the plan." };
   } catch {
     return { ok: false, message: FAILED };
   }

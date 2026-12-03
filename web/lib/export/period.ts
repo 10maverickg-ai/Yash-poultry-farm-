@@ -1,3 +1,4 @@
+import { farmSlug, type FarmCode } from "@/lib/farm";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import { loadEngineInput } from "@/lib/analytics/load";
 import { loadPeriodExtras } from "@/lib/analytics/periodLoad";
@@ -21,8 +22,8 @@ export function validPeriod(kind: string, p: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(p) && !Number.isNaN(Date.parse(p));
 }
 
-async function loadAll() {
-  const [input, cost, extras] = await Promise.all([loadEngineInput(), loadCostInput(), loadPeriodExtras()]);
+async function loadAll(farm: FarmCode) {
+  const [input, cost, extras] = await Promise.all([loadEngineInput(farm), loadCostInput(farm), loadPeriodExtras(farm)]);
   const { ctx } = buildFarmCtx(input);
   return { ctx, cost, extras };
 }
@@ -135,8 +136,8 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
   return withEggsPerKg({ name: head.name, title: head.title, columns, rows, notes, formulas }, eggsFed, s.series.map((d) => fcrOf(ctx, rowsOn(ctx, d.date, seg, only))));
 }
 
-export async function periodDataset(kind: PeriodKind, p: string, seg: SegFilter = "all"): Promise<Dataset> {
-  const { ctx, cost, extras } = await loadAll();
+export async function periodDataset(farm: FarmCode, kind: PeriodKind, p: string, seg: SegFilter = "all"): Promise<Dataset> {
+  const { ctx, cost, extras } = await loadAll(farm);
   const anchor = kind === "year" ? `${p}-01-01` : kind === "month" ? `${p}-01` : p;
   const range = rangeOf(kind, anchor);
   const who = seg === "all" ? "Whole farm (sum of the groups)" : SEGMENT_NAME[seg];
@@ -197,24 +198,24 @@ export async function periodDataset(kind: PeriodKind, p: string, seg: SegFilter 
 }
 
 /** V15: the Custom range exactly as the screen shows it (same address: from, to, f). */
-export async function rangeDataset(sp: { from?: Param; to?: Param; f?: Param }, seg: SegFilter, today: string): Promise<{ ds: Dataset; stem: string }> {
-  const { ctx, cost, extras } = await loadAll();
+export async function rangeDataset(farm: FarmCode, sp: { from?: Param; to?: Param; f?: Param }, seg: SegFilter, today: string): Promise<{ ds: Dataset; stem: string }> {
+  const { ctx, cost, extras } = await loadAll(farm);
   const ch = readRange(ctx, sp, today);
   const chosen = ch.flockIds.length > 0;
   const filter: RangeFilter = chosen ? { flocks: ch.flockIds } : { segment: seg };
   const who = chosen ? `Flocks ${ch.flockLabels.join(", ")}` : seg === "all" ? "Whole farm (sum of the groups)" : SEGMENT_NAME[seg];
   const cov = rangeCoverage(ctx, ch.range);
   const ds = dayRowsDataset(ctx, cost, extras, ch.range, filter, { name: "Range summary", title: `${ch.range.label} (${ch.range.days} days) — day by day — ${who}`, who, extraNotes: [...ch.notes, ...(cov.note ? [cov.note] : [])] });
-  const stem = `yash-farm-range-${ch.range.from}-to-${ch.range.to}-${chosen ? ch.flockLabels.join("-").replace(/[^A-Za-z0-9-]+/g, "") : seg === "all" ? "whole-farm" : seg}`;
+  const stem = `${farmSlug(farm)}-farm-range-${ch.range.from}-to-${ch.range.to}-${chosen ? ch.flockLabels.join("-").replace(/[^A-Za-z0-9-]+/g, "") : seg === "all" ? "whole-farm" : seg}`;
   return { ds, stem };
 }
 
 /** V15: the Compare table: one row per measure, A and B as numbers or dates, the difference as a formula (B − A). */
-export async function compareDataset(sp: Record<string, Param>, today: string): Promise<{ ds: Dataset; stem: string }> {
-  const { ctx, cost, extras } = await loadAll();
+export async function compareDataset(farm: FarmCode, sp: Record<string, Param>, today: string): Promise<{ ds: Dataset; stem: string }> {
+  const { ctx, cost, extras } = await loadAll(farm);
   const st = readCompare(ctx, sp, today);
   const A = compareSide(ctx, cost, extras, st.a);
   const B = compareSide(ctx, cost, extras, st.b);
   const tag = (x: typeof A) => `${x.side.flockId ? x.side.flockLabel.replace(/[^A-Za-z0-9-]+/g, "") : "all"}-${x.side.range.from}`;
-  return { ds: compareSheet(A, B, st, compareRows(A, B)), stem: `yash-farm-compare-${tag(A)}-vs-${tag(B)}` };
+  return { ds: compareSheet(A, B, st, compareRows(A, B)), stem: `${farmSlug(farm)}-farm-compare-${tag(A)}-vs-${tag(B)}` };
 }

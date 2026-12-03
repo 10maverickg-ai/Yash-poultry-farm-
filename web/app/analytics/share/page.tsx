@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import { loadEngineInput } from "@/lib/analytics/load";
@@ -12,8 +14,10 @@ import { SharePanel } from "@/components/SharePanel";
 
 // V18 A1b: the "Choose what to share" page. Every Analytics view links here with its own dates and flocks.
 export default async function SharePage({ searchParams }: { searchParams: Promise<Record<string, Param>> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title="Share Analytics" back="/analytics/share" />;
   const sp = await searchParams;
-  const { ctx } = buildFarmCtx(await loadEngineInput());
+  const { ctx } = buildFarmCtx(await loadEngineInput(farm));
   if (ctx.dates.length === 0) {
     return (
       <>
@@ -48,7 +52,7 @@ export default async function SharePage({ searchParams }: { searchParams: Promis
         An Excel or CSV file of the numbers, for WhatsApp, mail or your files. <Link href={back}>← Back to {VIEW_LABEL[c.view]}</Link>
       </p>
       {c.notes.length > 0 && <div className="flag-banner" role="status">{c.notes.map((n, i) => <p key={i} style={{ margin: 0 }}>{n}</p>)}</div>}
-      <SharePanel view={c.view} from={c.range.from} to={c.range.to} flocks={c.flockLabels} inc={c.inc} options={options} chips={chips} dataDates={ctx.dates} today={today} compare={cmp} />
+      <SharePanel farm={farm} view={c.view} from={c.range.from} to={c.range.to} flocks={c.flockLabels} inc={c.inc} options={options} chips={chips} dataDates={ctx.dates} today={today} compare={cmp} />
     </>
   );
 }

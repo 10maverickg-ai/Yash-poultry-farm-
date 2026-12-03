@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { sortByLabel } from "@/lib/naturalSort";
 
 // One entry slot per flock whose display label is effective on the chosen
@@ -31,7 +31,7 @@ export interface ProductionSlot {
   };
 }
 
-export async function getProductionSheet(date: string): Promise<ProductionSlot[]> {
+export async function getProductionSheet(farm: FarmCode, date: string): Promise<ProductionSlot[]> {
   const { rows } = await pool.query(
     `SELECT h.display_label,
             f.flock_internal_id,
@@ -48,7 +48,7 @@ export async function getProductionSheet(date: string): Promise<ProductionSlot[]
       WHERE f.farm_code = $1
         AND h.effective_from <= $2
         AND (h.effective_to IS NULL OR h.effective_to >= $2)`,
-    [ACTIVE_FARM, date]
+    [farm, date]
   );
   const slots = rows.map((r) => ({
     flock_internal_id: r.flock_internal_id,

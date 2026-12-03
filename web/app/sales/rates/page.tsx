@@ -1,8 +1,9 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listRates } from "@/lib/rates/store";
 import { RatesForm } from "@/components/RatesForm";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { datesNeedingReprice } from "@/lib/rates/repriceStore";
 import { dmy } from "@/lib/format";
 
@@ -11,7 +12,9 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Egg rates" };
 
 export default async function RatesPage() {
-  const [rates, mismatched] = await Promise.all([listRates(45), datesNeedingReprice(10)]);
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/sales/rates" />;
+  const [rates, mismatched] = await Promise.all([listRates(45), datesNeedingReprice(farm, 10)]);
   // Days that have ledger sale lines but no rate of their own.
   const { rows: missing } = await pool.query(
     `SELECT s.date, count(*)::int AS lines
@@ -20,7 +23,7 @@ export default async function RatesPage() {
       WHERE s.farm_code = $1 AND s.deleted_at IS NULL AND e.category IN ('sale','local_sale')
         AND NOT EXISTS (SELECT 1 FROM daily_egg_rates r WHERE r.date = s.date)
       GROUP BY s.date ORDER BY s.date`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return (
     <>

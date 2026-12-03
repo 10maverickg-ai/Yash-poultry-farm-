@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { type ActionState, errorMessage, formValues, optInt, optStr } from "@/lib/forms";
 import { reconcileManualEdit } from "@/lib/extraction/pipeline";
 
@@ -42,6 +43,7 @@ export async function saveFeedBagStock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid date");
     const groupCount = optInt(formData, "group_count") ?? 0;
 
@@ -89,7 +91,7 @@ export async function saveFeedBagStock(
                   auto_correction_note
              FROM daily_feed_bag_stock
             WHERE farm_code = $1 AND flock_group = $2 AND date = $3 AND deleted_at IS NULL`,
-          [ACTIVE_FARM, groupName, date]
+          [farm, groupName, date]
         );
         const existing = existingRows[0] as
           | {
@@ -166,7 +168,7 @@ export async function saveFeedBagStock(
                reviewed_by_owner    = false
            RETURNING id`,
           [
-            date, ACTIVE_FARM, groupName,
+            date, farm, groupName,
             opening, openingOriginal,
             produced, producedOriginal,
             total, totalOriginal,

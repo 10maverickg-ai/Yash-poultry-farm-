@@ -1,6 +1,7 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { loadCostInput } from "@/lib/costs/load";
 import { dmy } from "@/lib/format";
 import { BAG_KG, monthEconomics } from "@/lib/costs/engine";
@@ -64,20 +65,22 @@ const latestSetting = (settings: { type: string; value: number; effectiveFrom: s
 export const metadata = { title: "Purchases and costs" };
 
 export default async function PurchasesPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/purchases" />;
   const sp = await searchParams;
   const today = new Date().toISOString().slice(0, 10);
   const [input, settings, purchases, diesel] = await Promise.all([
-    loadCostInput(),
-    pool.query(`SELECT cost_type, value, unit, effective_from, month, note FROM cost_settings WHERE farm_code = $1 ORDER BY cost_type, effective_from DESC`, [ACTIVE_FARM]),
-    pool.query(`SELECT date, category, item, quantity, unit, amount_inr, supplier FROM purchases WHERE farm_code = $1 ORDER BY date DESC, id DESC LIMIT 30`, [ACTIVE_FARM]),
-    pool.query(`SELECT date, litres, amount_inr FROM diesel_purchases WHERE farm_code = $1 ORDER BY date DESC, id DESC LIMIT 15`, [ACTIVE_FARM]),
+    loadCostInput(farm),
+    pool.query(`SELECT cost_type, value, unit, effective_from, month, note FROM cost_settings WHERE farm_code = $1 ORDER BY cost_type, effective_from DESC`, [farm]),
+    pool.query(`SELECT date, category, item, quantity, unit, amount_inr, supplier FROM purchases WHERE farm_code = $1 ORDER BY date DESC, id DESC LIMIT 30`, [farm]),
+    pool.query(`SELECT date, litres, amount_inr FROM diesel_purchases WHERE farm_code = $1 ORDER BY date DESC, id DESC LIMIT 15`, [farm]),
   ]);
   const chickPrice = latestSetting(input.settings, "chick_cost_per_chick");
   // packing ₹ per tray in force at the end of a month (for the line's words)
   const packPerOf = (m: string) => input.settings.filter((x) => x.type === "packing_per_tray" && !x.month && x.effectiveFrom <= `${m}-31`).sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0]?.value ?? null;
   const months = [...new Set(input.prod.map((p) => p.date.slice(0, 7)))].sort().reverse();
   const checklists = new Map<string, ChecklistItem[]>();
-  for (const m of months) checklists.set(m, await monthChecklist(m));
+  for (const m of months) checklists.set(m, await monthChecklist(farm, m));
 
   return (
     <>

@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 
 export type FlockStage = "chick" | "grower" | "pre_lay" | "layer" | "moulting";
@@ -37,12 +37,12 @@ export interface LabelHistoryRow {
   effective_to: string | null;
 }
 
-export async function listFlocks(): Promise<Flock[]> {
+export async function listFlocks(farm: FarmCode): Promise<Flock[]> {
   const { rows } = await pool.query<Flock>(
     `SELECT * FROM flocks
       WHERE farm_code = $1
       ORDER BY status, placement_date DESC NULLS LAST`,
-    [ACTIVE_FARM]
+    [farm]
   );
   // The SQL ORDER BY groups by status and recency; ties within a group
   // (most often "same status, same placement_date" for a batch of flocks
@@ -60,10 +60,10 @@ export async function listFlocks(): Promise<Flock[]> {
   });
 }
 
-export async function getFlock(id: string): Promise<Flock | null> {
+export async function getFlock(farm: FarmCode, id: string): Promise<Flock | null> {
   const { rows } = await pool.query<Flock>(
     `SELECT * FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
   return rows[0] ?? null;
 }
@@ -88,10 +88,10 @@ export interface Shed {
   notes: string | null;
 }
 
-export async function listSheds(): Promise<Shed[]> {
+export async function listSheds(farm: FarmCode): Promise<Shed[]> {
   const { rows } = await pool.query<Shed>(
     `SELECT * FROM sheds WHERE farm_code = $1 ORDER BY shed_code`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return rows;
 }

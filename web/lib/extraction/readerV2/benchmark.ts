@@ -1,5 +1,6 @@
+import type { FarmCode } from "../../farm";
 import { pool } from "../../db";
-import { ACTIVE_FARM } from "../../farm";
+
 import { extractDailyProductionSafely, type ExtractedFlockRow } from "../dailyProduction";
 import { extractLedgerAndFeed, type LedgerFeedExtractionResult } from "../ledgerFeedExtraction";
 import { matchFlockLabel, type ActiveLabel } from "../flockMatch";
@@ -70,7 +71,7 @@ export interface BenchmarkDateSummary {
 }
 
 export async function listBenchmarkDates(
-  farmCode: string = ACTIVE_FARM
+  farmCode: FarmCode
 ): Promise<BenchmarkDateSummary[]> {
   // Every date with saved, verified daily_production rows is listed,
   // whether or not a real upload photo exists for it (owner request,
@@ -662,7 +663,7 @@ function flaggedCells(outcomes: CellOutcome[], flocks: { display_label_as_writte
 
 export async function runBenchmarkForDate(
   date: string,
-  farmCode: string = ACTIVE_FARM,
+  farmCode: FarmCode,
   // Owner request, 2026-10-21: "offer a button to compare against the read
   // date instead" of the date a photo was mistakenly filed under. When
   // set, the STORED PHOTO is pulled from this date, but every comparison

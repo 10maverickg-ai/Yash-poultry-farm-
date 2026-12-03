@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import {
@@ -103,6 +105,8 @@ export default async function ReaderBenchmarkDatePage({
   params: Promise<{ date: string }>;
   searchParams: Promise<{ key?: string; photoDate?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title="Reader benchmark" back="/admin/reader-benchmark" />;
   const { date } = await params;
   const sp = await searchParams;
 
@@ -119,7 +123,7 @@ export default async function ReaderBenchmarkDatePage({
 
   let result: BenchmarkResult;
   try {
-    result = await runBenchmarkForDate(date, undefined, sp.photoDate);
+    result = await runBenchmarkForDate(date, farm, sp.photoDate);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     return (

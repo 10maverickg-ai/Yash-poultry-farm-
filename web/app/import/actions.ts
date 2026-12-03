@@ -1,8 +1,9 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { IMPORT_SOURCE_TAG, readTable, validateRows, type ImportReport } from "@/lib/import/paperHistory";
 import { tableFromFile } from "@/lib/import/file";
 
@@ -18,6 +19,7 @@ export interface ImportState {
 // import step. Never calls the reader / Anthropic. Rows are stored like hand-entered days, tagged "paper history import".
 export async function paperHistoryAction(_prev: ImportState | null, formData: FormData): Promise<ImportState> {
   try {
+    const farm = await writeFarm();
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) return { mode: "error", message: "Choose a CSV or Excel file first." };
     if (file.size > 5_000_000) return { mode: "error", message: "The file is bigger than 5 MB. Split it into years." };
@@ -25,8 +27,8 @@ export async function paperHistoryAction(_prev: ImportState | null, formData: Fo
     const replace = formData.get("replace") === "on";
     const parsed = readTable(await tableFromFile(file));
     const [fl, ex] = await Promise.all([
-      pool.query(`SELECT flock_internal_id AS id, display_label AS label, segment FROM flocks WHERE farm_code = $1`, [ACTIVE_FARM]),
-      pool.query(`SELECT flock_internal_id AS id, to_char(date,'YYYY-MM-DD') AS d FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL`, [ACTIVE_FARM]),
+      pool.query(`SELECT flock_internal_id AS id, display_label AS label, segment FROM flocks WHERE farm_code = $1`, [farm]),
+      pool.query(`SELECT flock_internal_id AS id, to_char(date,'YYYY-MM-DD') AS d FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL`, [farm]),
     ]);
     const today = new Date().toISOString().slice(0, 10);
     const report = validateRows(parsed, fl.rows.map((f) => ({ id: f.id, label: f.label, big: f.segment !== "young" })), new Set(ex.rows.map((r) => `${r.id}|${r.d}`)), today);
@@ -45,7 +47,7 @@ export async function paperHistoryAction(_prev: ImportState | null, formData: Fo
              display_label_as_written = EXCLUDED.display_label_as_written, mortality = EXCLUDED.mortality, feed_bags = EXCLUDED.feed_bags,
              eggs_total = EXCLUDED.eggs_total, bird_population = EXCLUDED.bird_population, source_tag = EXCLUDED.source_tag, reviewed_by_owner = false
            RETURNING id`,
-          [x.date, ACTIVE_FARM, r.flockId, x.flockLabel, x.mortality, x.feedBags, x.eggs, x.birds, IMPORT_SOURCE_TAG],
+          [x.date, farm, r.flockId, x.flockLabel, x.mortality, x.feedBags, x.eggs, x.birds, IMPORT_SOURCE_TAG],
         );
         await client.query(
           `UPDATE daily_production SET flagged = cardinality(v.reasons) > 0, flag_reason = nullif(array_to_string(v.reasons, '; '), ''), hd_percent_note = v.hd_percent_note

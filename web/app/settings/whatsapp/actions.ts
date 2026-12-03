@@ -1,10 +1,11 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 // V21: Settings → WhatsApp alerts. Add / change / switch off a person, and "Send a test message".
 // A number is only ever written to alert_recipients; it is never returned to the screen in full, never logged, never in a URL.
 import { revalidatePath } from "next/cache";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { normalizePhone } from "@/lib/whatsapp/phone";
 import { readWhatsAppEnv } from "@/lib/whatsapp/send";
 import { sendTestMessage, tablesReady } from "@/lib/whatsapp/runner";
@@ -17,6 +18,7 @@ const LANGS = new Set(["en", "hi", "both"]);
 /** Add a person (no id) or change one (id). An empty number when changing keeps the number already saved. */
 export async function saveRecipient(_prev: FormState | null, form: FormData): Promise<FormState> {
   try {
+    const farm = await writeFarm();
     if (!(await tablesReady(pool))) return NO_TABLES;
     const id = Number(form.get("id") ?? 0) || null;
     const name = String(form.get("name") ?? "").trim().slice(0, 60);
@@ -34,11 +36,11 @@ export async function saveRecipient(_prev: FormState | null, form: FormData): Pr
     if (id) {
       const r = await pool.query(
         `UPDATE alert_recipients SET name = $3, language = $4, active = $5, phone_e164 = COALESCE($6, phone_e164) WHERE farm_code = $1 AND id = $2`,
-        [ACTIVE_FARM, id, name, language, active, e164]
+        [farm, id, name, language, active, e164]
       );
       if (!r.rowCount) return { ok: false, message: "That person is not in the list any more." };
     } else {
-      await pool.query(`INSERT INTO alert_recipients (farm_code, name, phone_e164, language, active) VALUES ($1, $2, $3, $4, $5)`, [ACTIVE_FARM, name, e164, language, active]);
+      await pool.query(`INSERT INTO alert_recipients (farm_code, name, phone_e164, language, active) VALUES ($1, $2, $3, $4, $5)`, [farm, name, e164, language, active]);
     }
     revalidatePath("/settings/whatsapp");
     return { ok: true, message: id ? `Saved the changes for ${name}.` : `Added ${name}.${active ? " They get the alerts from the next run." : " Switched off for now."}` };
@@ -51,9 +53,10 @@ export async function saveRecipient(_prev: FormState | null, form: FormData): Pr
 /** The on / off button next to a person. */
 export async function setRecipientActive(form: FormData): Promise<void> {
   try {
+    const farm = await writeFarm();
     const id = Number(form.get("id") ?? 0);
     const active = form.get("active") === "true";
-    if (id) await pool.query(`UPDATE alert_recipients SET active = $3 WHERE farm_code = $1 AND id = $2`, [ACTIVE_FARM, id, active]);
+    if (id) await pool.query(`UPDATE alert_recipients SET active = $3 WHERE farm_code = $1 AND id = $2`, [farm, id, active]);
   } catch {
     // the list shows the saved state; nothing else to do
   }
@@ -63,10 +66,11 @@ export async function setRecipientActive(form: FormData): Promise<void> {
 /** "Send a test message" to ONE person: works as soon as the token and phone number id are in Vercel, even with alerts off. */
 export async function sendTest(_prev: FormState | null, form: FormData): Promise<FormState> {
   try {
+    const farm = await writeFarm();
     if (!(await tablesReady(pool))) return { ok: false, message: "Not sent: the WhatsApp tables (migration 0054) are not in this database." };
     const id = Number(form.get("recipient") ?? 0);
     if (!id) return { ok: false, message: "Choose who gets the test message." };
-    const r = await sendTestMessage({ db: pool, env: readWhatsAppEnv(), farmCode: ACTIVE_FARM }, id);
+    const r = await sendTestMessage({ db: pool, env: readWhatsAppEnv(), farmCode: farm }, id);
     revalidatePath("/settings/whatsapp");
     return { ok: r.ok, message: r.words };
   } catch {

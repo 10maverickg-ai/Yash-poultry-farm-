@@ -1,6 +1,7 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 
 export const dynamic = "force-dynamic";
 
@@ -14,16 +15,18 @@ const SHEETS = [
 export const metadata = { title: "Download to Excel" };
 
 export default async function ExportPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/export" />;
   const sp = await searchParams;
   const { rows } = await pool.query(
     `SELECT DISTINCT to_char(date, 'YYYY-MM') AS m FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL ORDER BY m DESC`,
-    [ACTIVE_FARM]
+    [farm]
   );
   const months: string[] = rows.map((r) => r.m);
   const month = months.includes(sp.month ?? "") ? sp.month! : months[0] ?? new Date().toISOString().slice(0, 7);
   const weeks: string[] = [];
   const { weekStart } = await import("@/lib/analytics/period");
-  const dateRows = await pool.query(`SELECT DISTINCT date FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL ORDER BY date DESC`, [ACTIVE_FARM]);
+  const dateRows = await pool.query(`SELECT DISTINCT date FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL ORDER BY date DESC`, [farm]);
   for (const r of dateRows.rows) {
     const w = weekStart(String(r.date).slice(0, 10));
     if (!weeks.includes(w)) weeks.push(w);

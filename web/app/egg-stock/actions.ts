@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { ENTRY_CATEGORIES, EGG_STOCK_SECTIONS, type EggStockSection } from "@/lib/eggstock-types";
 import { reconcileManualEdit } from "@/lib/extraction/pipeline";
 import { syncSaleForEntry } from "@/lib/salesSync";
@@ -64,6 +65,7 @@ export async function saveEggStock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid date");
 
     const sectionInputs = new Map<
@@ -137,7 +139,7 @@ export async function saveEggStock(
                   auto_correction_note
              FROM daily_egg_stock_summary
             WHERE farm_code = $1 AND date = $2 AND section = $3 AND deleted_at IS NULL`,
-          [ACTIVE_FARM, date, section]
+          [farm, date, section]
         );
         const existingSummary = existingSummaryRows[0] as
           | {
@@ -204,7 +206,7 @@ export async function saveEggStock(
                reviewed_by_owner    = false
            RETURNING id`,
           [
-            date, ACTIVE_FARM, section,
+            date, farm, section,
             input.opening, openingOriginal,
             input.production, productionOriginal,
             input.totalLine, totalLineOriginal,
@@ -291,7 +293,7 @@ export async function saveEggStock(
             },
             date,
             section,
-            ACTIVE_FARM
+            farm
           );
         }
 

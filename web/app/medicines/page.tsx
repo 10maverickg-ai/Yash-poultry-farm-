@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listFlocks } from "@/lib/flocks";
 import { listBatches } from "@/lib/flocklife/load";
@@ -51,17 +53,19 @@ function ScheduleList({ title, items, tone, today, kids }: { title: string; item
 }
 
 export default async function MedicinesPage({ searchParams }: { searchParams: Promise<SP> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/medicines" />;
   const sp = await searchParams;
   const today = todayISO();
   const [lines, entryFlocks, catalogue, unmatched, suggestions, schedule, flocks, batches, lib] = await Promise.all([
-    listLines(),
-    listEntryFlocks(),
-    listCatalogue(),
-    listUnmatched(),
-    listSuggestions(),
-    listSchedule(),
-    listFlocks(),
-    listBatches(),
+    listLines(farm),
+    listEntryFlocks(farm),
+    listCatalogue(farm),
+    listUnmatched(farm),
+    listSuggestions(farm),
+    listSchedule(farm),
+    listFlocks(farm),
+    listBatches(farm),
     pool.query(
       `SELECT e.id, e.topic, e.breed, e.notes, d.company, d.title,
               (SELECT count(*)::int FROM knowledge_standards s WHERE s.entry_id = e.id AND s.metric LIKE 'vaccine:%') AS vaccines
@@ -72,7 +76,7 @@ export default async function MedicinesPage({ searchParams }: { searchParams: Pr
   const month = sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : (lines[0]?.date.slice(0, 7) ?? today.slice(0, 7));
   const months = monthsOf(lines, month);
   const idx = months.indexOf(month);
-  const status = await monthStatus(month);
+  const status = await monthStatus(farm, month);
   const sum = monthSummary(lines, month);
   const inMonth = lines.filter((l) => l.date.startsWith(month));
   const groups = groupSchedule(schedule, today);

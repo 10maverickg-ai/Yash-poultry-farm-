@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listProductionDates, loadDay, hdOf } from "@/lib/day/load";
 import { ExportLinks } from "@/components/ExportLinks";
@@ -43,12 +45,14 @@ function FlockWeekFeed({ w }: { w: ReturnType<typeof flockFeed>["week"] | undefi
 }
 
 export default async function DayPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/day" />;
   const sp = await searchParams;
-  const dates = await listProductionDates();
+  const dates = await listProductionDates(farm);
   if (dates.length === 0) return (<><h1>Daily production</h1><p className="card muted">No days saved yet. Upload a register photo first.</p></>);
   const date = iso.test(sp.date ?? "") ? sp.date! : dates[dates.length - 1];
   // V16: feed on the day AND over the last 7 days, from the same engine as Analytics (one read of the rows)
-  const [d, engineInput, pricing] = await Promise.all([loadDay(date), loadEngineInput(), loadFeedPricing()]);
+  const [d, engineInput, pricing] = await Promise.all([loadDay(farm, date), loadEngineInput(farm), loadFeedPricing(farm)]);
   // V19: each flock's feed cost that day = its bags × BAG_KG × its own price (the formula for its shed, else the farm default)
   const feedCost = (flockName: string, bags: number | null) => {
     const price = feedPriceFor(pricing.settings, pricing.formulations, flockName, date);

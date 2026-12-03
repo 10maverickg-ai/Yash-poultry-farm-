@@ -24,7 +24,9 @@ import {
 } from "@/lib/analytics/engine";
 import { markAlertReviewed, saveAlertFeedback } from "./actions";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
+import { getFarmChoice } from "@/lib/farmRequest";
+import { BothAnalytics } from "./BothAnalytics";
 import { loadCostInput } from "@/lib/costs/load";
 import { loadPeriodExtras } from "@/lib/analytics/periodLoad";
 import { PeriodView, RangeView, ViewSwitch } from "@/components/PeriodView";
@@ -90,18 +92,21 @@ const SPARK_COLOR: Record<CardStatus, string> = {
 
 export const metadata = { title: "Analytics" };
 
-export default async function AnalyticsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ date?: string; month?: string; view?: string; p?: string; from?: string | string[]; to?: string | string[]; f?: string | string[] }>;
-}) {
+type AnalyticsParams = { date?: string; month?: string; view?: string; p?: string; from?: string | string[]; to?: string | string[]; f?: string | string[] };
+
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<AnalyticsParams> }) {
   const sp = await searchParams;
+  const choice = await getFarmChoice();
+  return choice === "ALL" ? <BothAnalytics sp={sp} /> : <FarmAnalytics farm={choice} sp={sp} />;
+}
+
+async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams }) {
   // one wave of parallel reads (every extra round trip to the database costs a second on a slow connection)
   const [engineInput, costInput, extras, feedbackRows] = await Promise.all([
-    loadEngineInput(),
-    loadCostInput(),
-    loadPeriodExtras(),
-    pool.query(`SELECT alert_key, verdict FROM alert_feedback WHERE farm_code = $1`, [ACTIVE_FARM]),
+    loadEngineInput(farm),
+    loadCostInput(farm),
+    loadPeriodExtras(farm),
+    pool.query(`SELECT alert_key, verdict FROM alert_feedback WHERE farm_code = $1`, [farm]),
   ]);
   const { ctx } = buildFarmCtx(engineInput);
   const slips = slipItems(ctx);

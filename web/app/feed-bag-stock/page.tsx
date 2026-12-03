@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { getFeedBagStockDay } from "@/lib/feedBagStock";
 import { FeedBagStockForm } from "@/components/FeedBagStockForm";
 
@@ -14,9 +16,11 @@ export default async function FeedBagStockPage({
 }: {
   searchParams: Promise<{ date?: string; saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/feed-bag-stock" />;
   const sp = await searchParams;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : todayISO();
-  const day = await getFeedBagStockDay(date);
+  const day = await getFeedBagStockDay(farm, date);
 
   return (
     <>

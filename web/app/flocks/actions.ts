@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import {
   type ActionState,
   errorMessage,
@@ -29,6 +30,7 @@ export async function createFlock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const displayLabel = optStr(formData, "display_label");
     if (!displayLabel) throw new Error("Display label is required");
     const placementDate = optDate(formData, "placement_date");
@@ -38,7 +40,7 @@ export async function createFlock(
       const { rows } = await client.query(
         `SELECT 1 FROM flocks
           WHERE farm_code = $1 AND display_label = $2 AND status = 'active'`,
-        [ACTIVE_FARM, displayLabel]
+        [farm, displayLabel]
       );
       if (rows.length > 0)
         throw new Error(
@@ -52,7 +54,7 @@ export async function createFlock(
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
          RETURNING flock_internal_id`,
         [
-          ACTIVE_FARM,
+          farm,
           displayLabel,
           optStr(formData, "breed"),
           placementDate,
@@ -272,6 +274,7 @@ export async function renumberFlocks(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const effectiveFrom = optDate(formData, "effective_from");
     if (!effectiveFrom) throw new Error("Effective date is required");
 
@@ -293,7 +296,7 @@ export async function renumberFlocks(
       const { rows: active } = await client.query(
         `SELECT flock_internal_id, display_label FROM flocks
           WHERE farm_code = $1 AND status = 'active' FOR UPDATE`,
-        [ACTIVE_FARM]
+        [farm]
       );
       const currentById = new Map<string, string>(
         active.map((r) => [r.flock_internal_id, r.display_label])

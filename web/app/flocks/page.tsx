@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listFlocks } from "@/lib/flocks";
 import { weeksSince, isPlaceholderDate } from "@/lib/ageWeeks";
@@ -11,7 +13,9 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Flocks" };
 
 export default async function FlocksPage() {
-  const flocks = await listFlocks();
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/flocks" />;
+  const flocks = await listFlocks(farm);
   const active = flocks.filter((f) => f.status === "active").sort((a, b) => compareLabels(a.display_label, b.display_label));
   const depleted = flocks.filter((f) => f.status === "depleted");
 

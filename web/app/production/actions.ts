@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import {
   type ActionState,
   errorMessage,
@@ -30,6 +31,7 @@ export async function saveProduction(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid date");
 
     // Collect flock ids present on the sheet from the hidden label fields.
@@ -150,7 +152,7 @@ export async function saveProduction(
            RETURNING id`,
           [
             date,
-            ACTIVE_FARM,
+            farm,
             flockId,
             optStr(formData, `label_${flockId}`),
             optStr(formData, `shed_${flockId}`),

@@ -9,6 +9,7 @@
 //                 correction logic), otherwise read live and save them there.
 // --no-reread     disable the zoomed re-reads (shows what the pure repair
 //                 stages alone achieve).
+import { DEFAULT_FARM } from "../lib/farm";
 import fs from "node:fs";
 import path from "node:path";
 import { getAnthropicClient } from "../lib/extraction/anthropicClient";
@@ -77,7 +78,7 @@ async function main() {
     : liveCorrectionDeps;
 
   const source = jsonSavedData(path.join(__dirname, "../benchmark-data/saved-2026-08-03_2026-08-08.json"));
-  const result = await runBenchmarkForDate(date, "offline", undefined, {
+  const result = await runBenchmarkForDate(date, DEFAULT_FARM, undefined, { // the saved rows come from the JSON file below, not the database
     source,
     photoBuffer: fs.readFileSync(photo),
     skipOldReader: flags.includes("--skip-old"),

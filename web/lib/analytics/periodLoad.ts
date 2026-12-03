@@ -1,14 +1,14 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import type { PeriodExtras } from "./period";
 
 // Read-only. The pieces the period summaries need that the daily engines do not carry:
 // priced egg sales with grade/buyer, eggs taken out of stock that were not sold, bird sales.
-export async function loadPeriodExtras(): Promise<PeriodExtras> {
+export async function loadPeriodExtras(farm: FarmCode): Promise<PeriodExtras> {
   const [sales, ded, birds] = await Promise.all([
     pool.query(
       `SELECT date, eggs_quantity, amount, grade, transaction_type, buyer_or_recipient FROM sales WHERE farm_code = $1`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT s.date, s.section, e.category, sum(-e.amount_eggs)::int AS eggs
@@ -16,11 +16,11 @@ export async function loadPeriodExtras(): Promise<PeriodExtras> {
         WHERE s.farm_code = $1 AND s.deleted_at IS NULL AND e.amount_eggs IS NOT NULL
           AND e.category NOT IN ('sale','local_sale','production_addition')
         GROUP BY s.date, s.section, e.category`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT date, birds_change, price_per_bird, buyer FROM flock_movements WHERE farm_code = $1 AND movement_type = 'sale'`,
-      [ACTIVE_FARM]
+      [farm]
     ),
   ]);
   return {

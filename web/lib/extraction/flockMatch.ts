@@ -1,3 +1,4 @@
+import type { FarmCode } from "../farm";
 import type { Pool, PoolClient } from "pg";
 
 export interface ActiveLabel {
@@ -48,7 +49,7 @@ export function normalizeFlockLabel(label: string): string {
  * extraction's row count before any DB work starts. */
 export async function getActiveLabels(
   client: Pool | PoolClient,
-  farmCode: string,
+  farmCode: FarmCode,
   date: string
 ): Promise<ActiveLabel[]> {
   const { rows } = await client.query(

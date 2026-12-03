@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 
 export interface ChickBatch {
   id: number;
@@ -12,14 +12,14 @@ export interface ChickBatch {
   flag_reason: string | null;
 }
 
-export async function listChickBatches(limit = 60): Promise<ChickBatch[]> {
+export async function listChickBatches(farm: FarmCode, limit = 60): Promise<ChickBatch[]> {
   const { rows } = await pool.query(
     `SELECT id, date, shed_code, total_birds, source_hatchery, notes, flagged, flag_reason
        FROM chick_batch_log
       WHERE farm_code = $1
       ORDER BY date DESC, id DESC
       LIMIT $2`,
-    [ACTIVE_FARM, limit]
+    [farm, limit]
   );
   return rows;
 }

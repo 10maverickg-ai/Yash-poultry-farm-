@@ -1,3 +1,4 @@
+import type { FarmCode } from "../farm";
 import type { PoolClient } from "pg";
 
 // Thin persistence layer — every piece of extraction business logic (digit
@@ -74,7 +75,7 @@ export interface DailyProductionRowInput {
  */
 export async function insertDailyProductionRow(
   client: PoolClient,
-  farmCode: string,
+  farmCode: FarmCode,
   date: string,
   flockInternalId: string,
   data: DailyProductionRowInput

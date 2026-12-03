@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import type { FlaggedSource } from "@/lib/records";
 import { createSaleForEntryAs } from "@/lib/salesSync";
 import { insertDailyProductionRow } from "@/lib/extraction/writeDailyProduction";
@@ -31,11 +32,12 @@ const TABLES: Record<FlaggedSource, string> = {
 // clears the flag itself. Editing a record's data resets reviewed_by_owner,
 // so a changed record re-enters the queue if it still violates a rule.
 export async function markReviewed(source: FlaggedSource, id: number) {
+  const farm = await writeFarm();
   const table = TABLES[source];
   if (!table) throw new Error("Unknown record type");
   await pool.query(
     `UPDATE ${table} SET reviewed_by_owner = true WHERE id = $1 AND farm_code = $2`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
   revalidatePath("/flagged");
   redirect("/flagged");
@@ -46,11 +48,12 @@ export async function markReviewed(source: FlaggedSource, id: number) {
 // through the parent summary row. Same acknowledge-only semantics as
 // markReviewed above.
 export async function markEggEntryReviewed(id: number) {
+  const farm = await writeFarm();
   await pool.query(
     `UPDATE daily_egg_stock_entries SET reviewed_by_owner = true
       WHERE id = $1
         AND egg_stock_summary_id IN (SELECT id FROM daily_egg_stock_summary WHERE farm_code = $2)`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
   revalidatePath("/flagged");
   redirect("/flagged");
@@ -62,18 +65,20 @@ export async function markEggEntryReviewed(id: number) {
 // (daily_production_page_issues, migration 0015) so a page issue can be
 // acknowledged or dismissed independently of any flock's own flag.
 export async function markPageIssueReviewed(id: number) {
+  const farm = await writeFarm();
   await pool.query(
     `UPDATE daily_production_page_issues SET reviewed_by_owner = true WHERE id = $1 AND farm_code = $2`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
   revalidatePath("/flagged");
   redirect("/flagged");
 }
 
 export async function deletePageIssue(id: number) {
+  const farm = await writeFarm();
   await pool.query(
     `UPDATE daily_production_page_issues SET deleted_at = now() WHERE id = $1 AND farm_code = $2 AND deleted_at IS NULL`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
   revalidatePath("/flagged");
   redirect("/flagged");
@@ -84,18 +89,20 @@ export async function deletePageIssue(id: number) {
 // small table so a failed ledger/feed read can be acknowledged or dismissed
 // independently of any Daily Production flag.
 export async function markLedgerIssueReviewed(id: number) {
+  const farm = await writeFarm();
   await pool.query(
     `UPDATE ledger_extraction_issues SET reviewed_by_owner = true WHERE id = $1 AND farm_code = $2`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
   revalidatePath("/flagged");
   redirect("/flagged");
 }
 
 export async function deleteLedgerIssue(id: number) {
+  const farm = await writeFarm();
   await pool.query(
     `UPDATE ledger_extraction_issues SET deleted_at = now() WHERE id = $1 AND farm_code = $2 AND deleted_at IS NULL`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
   revalidatePath("/flagged");
   redirect("/flagged");
@@ -107,6 +114,7 @@ export async function deleteLedgerIssue(id: number) {
 // daily_production row from the raw numbers already saved — the owner never
 // has to re-read the photo or re-type anything, just pick the right flock.
 export async function resolveExtraction(unresolvedId: number, formData: FormData) {
+  const farm = await writeFarm();
   const flockInternalId = formData.get("flockInternalId");
   if (typeof flockInternalId !== "string" || !flockInternalId) {
     throw new Error("Choose a flock");
@@ -116,7 +124,7 @@ export async function resolveExtraction(unresolvedId: number, formData: FormData
     const { rows } = await client.query(
       `SELECT * FROM unresolved_extractions
         WHERE id = $1 AND farm_code = $2 AND resolved_at IS NULL AND deleted_at IS NULL`,
-      [unresolvedId, ACTIVE_FARM]
+      [unresolvedId, farm]
     );
     const row = rows[0];
     if (!row) throw new Error("This row was already resolved or no longer exists");
@@ -125,7 +133,7 @@ export async function resolveExtraction(unresolvedId: number, formData: FormData
       throw new Error(`Resolving ${row.register_type} rows isn't supported yet`);
     }
 
-    await insertDailyProductionRow(client, ACTIVE_FARM, row.date, flockInternalId, {
+    await insertDailyProductionRow(client, farm, row.date, flockInternalId, {
       displayLabelAsWritten: row.display_label_as_written,
       shedCode: row.shed_code,
       mortality: row.mortality,
@@ -164,6 +172,7 @@ export async function deleteFlaggedRecords(input: {
   productionIds?: number[];
   unresolvedIds?: number[];
 }) {
+  const farm = await writeFarm();
   const productionIds = input.productionIds ?? [];
   const unresolvedIds = input.unresolvedIds ?? [];
   if (productionIds.length === 0 && unresolvedIds.length === 0) return;
@@ -173,14 +182,14 @@ export async function deleteFlaggedRecords(input: {
       await client.query(
         `UPDATE daily_production SET deleted_at = now()
           WHERE farm_code = $1 AND id = ANY($2::bigint[]) AND deleted_at IS NULL`,
-        [ACTIVE_FARM, productionIds]
+        [farm, productionIds]
       );
     }
     if (unresolvedIds.length > 0) {
       await client.query(
         `UPDATE unresolved_extractions SET deleted_at = now()
           WHERE farm_code = $1 AND id = ANY($2::bigint[]) AND deleted_at IS NULL`,
-        [ACTIVE_FARM, unresolvedIds]
+        [farm, unresolvedIds]
       );
     }
   });
@@ -199,46 +208,52 @@ export async function deleteFlaggedRecords(input: {
 // this file at this same level of simplicity.
 
 export async function resolveMovementAsTransfer(id: number, formData: FormData) {
+  const farm = await writeFarm();
   const counterpartFlockId = formData.get("counterpartFlockId");
   if (typeof counterpartFlockId !== "string" || !counterpartFlockId) {
     throw new Error("Choose a flock");
   }
-  await resolveFlockMovementAsTransfer(id, counterpartFlockId);
+  await resolveFlockMovementAsTransfer(farm, id, counterpartFlockId);
   revalidatePath("/flagged");
   redirect("/flagged");
 }
 
 export async function resolveMovementAsAnilFarm(id: number) {
-  await resolveFlockMovementAsAnilFarm(id);
+  const farm = await writeFarm();
+  await resolveFlockMovementAsAnilFarm(farm, id);
   revalidatePath("/flagged");
   redirect("/flagged");
 }
 
 export async function resolveMovementAsSale(id: number, formData: FormData) {
+  const farm = await writeFarm();
   const priceRaw = formData.get("pricePerBird");
   const price = typeof priceRaw === "string" && priceRaw.trim() !== "" ? Number(priceRaw) : null;
   if (price !== null && (!Number.isFinite(price) || price <= 0)) {
     throw new Error("Enter a valid price per bird, or leave it blank");
   }
-  await resolveFlockMovementAsSale(id, price);
+  await resolveFlockMovementAsSale(farm, id, price);
   revalidatePath("/flagged");
   redirect("/flagged");
 }
 
 export async function resolveMovementAsPurchased(id: number) {
-  await resolveFlockMovementAsPurchased(id);
+  const farm = await writeFarm();
+  await resolveFlockMovementAsPurchased(farm, id);
   revalidatePath("/flagged");
   redirect("/flagged");
 }
 
 export async function resolveMovementAsCull(id: number) {
-  await resolveFlockMovementAsCull(id);
+  const farm = await writeFarm();
+  await resolveFlockMovementAsCull(farm, id);
   revalidatePath("/flagged");
   redirect("/flagged");
 }
 
 export async function resolveMovementAsCountAdjustment(id: number) {
-  await resolveFlockMovementAsCountAdjustment(id);
+  const farm = await writeFarm();
+  await resolveFlockMovementAsCountAdjustment(farm, id);
   revalidatePath("/flagged");
   redirect("/flagged");
 }
@@ -258,6 +273,7 @@ const EGG_ANSWERS = {
 export type EggAnswer = keyof typeof EGG_ANSWERS;
 
 export async function answerEggEntry(id: number, answer: string) {
+  const farm = await writeFarm();
   const a = EGG_ANSWERS[answer as EggAnswer];
   if (!a) throw new Error("Unknown answer");
   await withTransaction(async (client) => {
@@ -265,14 +281,14 @@ export async function answerEggEntry(id: number, answer: string) {
       `SELECT e.id, e.label_as_written, e.amount_eggs, e.linked_sale_id, s.date, s.section
          FROM daily_egg_stock_entries e JOIN daily_egg_stock_summary s ON s.id = e.egg_stock_summary_id
         WHERE e.id = $1 AND s.farm_code = $2 FOR UPDATE OF e`,
-      [id, ACTIVE_FARM]
+      [id, farm]
     );
     const e = rows[0];
     if (!e) throw new Error("That ledger line was not found");
     await client.query(`UPDATE daily_egg_stock_entries SET category = $2::egg_stock_entry_category, reviewed_by_owner = true WHERE id = $1`, [id, a.category]);
     const entry = { id, labelAsWritten: e.label_as_written ?? "", amountEggsSigned: e.amount_eggs, linkedSaleId: e.linked_sale_id ? Number(e.linked_sale_id) : null };
     if (a.kind) {
-      await createSaleForEntryAs(client, entry, e.date, e.section, a.kind);
+      await createSaleForEntryAs(client, entry, e.date, e.section, a.kind, farm);
     } else if (entry.linkedSaleId) {
       await client.query(`UPDATE daily_egg_stock_entries SET linked_sale_id = NULL WHERE id = $1`, [id]);
       await client.query(`DELETE FROM sales WHERE id = $1`, [entry.linkedSaleId]);

@@ -110,6 +110,8 @@ export interface StdRow {
 }
 
 export interface EngineInput {
+  /** V22: the farm these rows are for (set by the loader; test fixtures may leave it out) */
+  farm?: import("@/lib/farm").FarmCode;
   flocks: FlockRef[];
   prod: ProdRow[];
   movements: Movement[];

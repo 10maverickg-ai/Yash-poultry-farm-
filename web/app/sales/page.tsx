@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { Fragment } from "react";
 import { listSales } from "@/lib/eggstock";
@@ -57,8 +59,10 @@ export default async function SalesPage({
 }: {
   searchParams: Promise<{ saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/sales" />;
   const { saved } = await searchParams;
-  const [sales, unpriced, birdSales, anil, youngFrom] = await Promise.all([listSales(5000), listUnpricedLedgerSales(), listBirdSales(), listAnilMovements(), youngStartDate()]);
+  const [sales, unpriced, birdSales, anil, youngFrom] = await Promise.all([listSales(farm, 5000), listUnpricedLedgerSales(farm), listBirdSales(farm), listAnilMovements(farm), youngStartDate(farm)]);
   // big eggs = main flocks; small eggs = young flocks from the day they start, before that the main flocks' graded small eggs
   const groupOf = (s: SaleRow): "main" | "young" => (s.grade === "small" && youngFrom != null && s.date >= youngFrom ? "young" : "main");
   const localByMonth = new Map<string, { eggs: number; amount: number }>();

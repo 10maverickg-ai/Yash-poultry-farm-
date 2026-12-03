@@ -1,3 +1,4 @@
+import type { FarmCode } from "../farm";
 import type { PoolClient } from "pg";
 import type { RecheckableField } from "./dailyProduction";
 
@@ -24,7 +25,7 @@ const CANDIDATE_ROWS = 40;
  */
 export async function getReferenceExamples(
   client: PoolClient,
-  farmCode: string
+  farmCode: FarmCode
 ): Promise<ReferenceExample[]> {
   const { rows } = await client.query(
     `SELECT display_label_as_written, source_photo_url,

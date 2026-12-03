@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 
 // One day of the farm, read-only: flock rows (real flock name first, register
@@ -45,15 +45,15 @@ export interface DayData {
 export const hdOf = (eggs: number | null, birds: number | null) =>
   eggs != null && birds != null && birds > 0 ? (eggs / birds) * 100 : null;
 
-export async function listProductionDates(): Promise<string[]> {
+export async function listProductionDates(farm: FarmCode): Promise<string[]> {
   const { rows } = await pool.query(
     `SELECT DISTINCT date FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL ORDER BY date`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return rows.map((r) => r.date);
 }
 
-export async function loadDay(date: string): Promise<DayData> {
+export async function loadDay(farm: FarmCode, date: string): Promise<DayData> {
   const [prod, chick, mov, led, nav] = await Promise.all([
     pool.query(
       `SELECT dp.id, dp.flock_internal_id, f.display_label AS flock_name, f.placement_date,
@@ -64,30 +64,30 @@ export async function loadDay(date: string): Promise<DayData> {
          FROM daily_production dp
          JOIN flocks f USING (flock_internal_id)
         WHERE dp.farm_code = $1 AND dp.date = $2 AND dp.deleted_at IS NULL`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
     pool.query(
       `SELECT row_position, label_as_written, deaths, chick_batch_note
          FROM chick_daily_mortality WHERE farm_code = $1 AND date = $2 ORDER BY row_position`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
     pool.query(
       `SELECT m.id, f.display_label AS flock_name, m.birds_change, m.movement_type, m.buyer,
               m.price_per_bird, m.reason, m.needs_review
          FROM flock_movements m JOIN flocks f USING (flock_internal_id)
         WHERE m.farm_code = $1 AND m.date = $2 ORDER BY m.id`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
     pool.query(
       `SELECT section, total_eggs_produced, opening_balance_eggs, closing_balance_eggs, flagged
          FROM daily_egg_stock_summary
         WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL ORDER BY section`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
     pool.query(
       `SELECT (SELECT max(date) FROM daily_production WHERE farm_code=$1 AND deleted_at IS NULL AND date < $2) AS prev,
               (SELECT min(date) FROM daily_production WHERE farm_code=$1 AND deleted_at IS NULL AND date > $2) AS next`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
   ]);
   const rows: DayFlockRow[] = prod.rows

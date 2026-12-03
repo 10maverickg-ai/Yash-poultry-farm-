@@ -1,3 +1,4 @@
+import { DEFAULT_FARM, farmName } from "@/lib/farm";
 // V18 A2: the shared Analytics file. PURE (no database, no framework): the route loads the data and calls this,
 // and the tests call it on the fixture rows, so the file is checked against the same engine as the screen.
 // Every number comes from the period engine (summarizeRange) or the same row helpers the screen uses; the Compare
@@ -484,9 +485,10 @@ export function buildShare(ctx: Ctx, cost: CostInput, extras: PeriodExtras, c: S
   const farm = !chosen;
   const who = chosen ? `Flock${c.flockLabels.length > 1 ? "s" : ""} ${c.flockLabels.join(", ")}` : "All flocks";
   const x: Ctxs = { ctx, cost, extras, c, has, farm, seg: "all", only: chosen ? new Set(c.flockIds) : undefined, who };
-  const stem = shareFileStem(c.view, c.range.from, c.range.to);
+  const farmCode = ctx.input.farm ?? DEFAULT_FARM;
+  const stem = shareFileStem(c.view, c.range.from, c.range.to, farmCode);
   const included = BLOCKS.filter(has).filter((b) => c.view !== "compare" || !["alerts", "flocks", "days"].includes(b)).filter((b) => farm || c.view === "compare" || (b !== "sales" && b !== "costs"));
-  const meta = ["Yash Poultry Farm", `View: ${VIEW_LABEL[c.view]}`];
+  const meta = [farmName(farmCode), `View: ${VIEW_LABEL[c.view]}`];
   const moneyIn = (farm || c.view === "compare") && (has("sales") || has("costs"));
 
   if (c.view === "compare" && c.compare) {

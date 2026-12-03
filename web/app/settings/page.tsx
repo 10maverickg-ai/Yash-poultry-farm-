@@ -1,6 +1,7 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { loadWeatherStatus } from "@/lib/weather/store";
 import { plainWeatherError, agoText, weatherIsStale } from "@/lib/weather/plain";
 import { WeatherRefresh } from "@/components/WeatherRefresh";
@@ -14,6 +15,8 @@ export const metadata = { title: "Settings" };
 const stamp = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }) + " (India time)" : "never");
 
 export default async function SettingsPage() {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/settings" />;
   const [w, data] = await Promise.all([
     loadWeatherStatus(),
     pool
@@ -21,7 +24,7 @@ export default async function SettingsPage() {
         `SELECT (SELECT max(date) FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL) AS last_day,
                 (SELECT count(DISTINCT date) FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL)::int AS days,
                 (SELECT max(date) FROM daily_egg_rates) AS last_rate`,
-        [ACTIVE_FARM]
+        [farm]
       )
       .then((r) => r.rows[0] as { last_day: Date | string | null; days: number; last_rate: Date | string | null })
       .catch(() => null),

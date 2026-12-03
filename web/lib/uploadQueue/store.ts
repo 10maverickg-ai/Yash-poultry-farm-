@@ -1,5 +1,5 @@
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import type { ReaderResponse } from "@/lib/reader";
 
 export type QueueStatus = "waiting" | "reading" | "saved" | "needs_review" | "failed" | "duplicate" | "dismissed";
@@ -26,21 +26,21 @@ const STUCK_MINUTES = 10;
 
 const dateStr = (d: unknown) => (d ? String(d).slice(0, 10) : null);
 
-export async function savedDaySummary(date: string): Promise<{ rows: number; eggs: number; photoUrl: string | null } | null> {
+export async function savedDaySummary(farm: FarmCode, date: string): Promise<{ rows: number; eggs: number; photoUrl: string | null } | null> {
   const { rows } = await pool.query(
     `SELECT count(*)::int AS n, coalesce(sum(eggs_total),0)::int AS eggs, max(source_photo_url) AS photo
        FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`,
-    [ACTIVE_FARM, date]
+    [farm, date]
   );
   return rows[0].n > 0 ? { rows: rows[0].n, eggs: rows[0].eggs, photoUrl: rows[0].photo } : null;
 }
 
 /** Adds a photo to the queue. A date that already has a saved day (or is already in the queue) is parked as 'duplicate' for the owner to decide. */
-export async function enqueue(photoUrl: string, name: string | null, enteredDate: string): Promise<{ id: number; status: QueueStatus }> {
-  const saved = await savedDaySummary(enteredDate);
+export async function enqueue(farm: FarmCode, photoUrl: string, name: string | null, enteredDate: string): Promise<{ id: number; status: QueueStatus }> {
+  const saved = await savedDaySummary(farm, enteredDate);
   const { rows: dup } = await pool.query(
     `SELECT 1 FROM upload_queue WHERE farm_code = $1 AND entered_date = $2 AND status IN ('waiting','reading','saved','needs_review') LIMIT 1`,
-    [ACTIVE_FARM, enteredDate]
+    [farm, enteredDate]
   );
   const duplicate = !!saved || dup.length > 0;
   const message = saved
@@ -51,24 +51,24 @@ export async function enqueue(photoUrl: string, name: string | null, enteredDate
   const { rows } = await pool.query(
     `INSERT INTO upload_queue (farm_code, original_name, photo_url, entered_date, status, message)
      VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, status`,
-    [ACTIVE_FARM, name, photoUrl, enteredDate, duplicate ? "duplicate" : "waiting", message]
+    [farm, name, photoUrl, enteredDate, duplicate ? "duplicate" : "waiting", message]
   );
   return { id: Number(rows[0].id), status: rows[0].status };
 }
 
 /** Takes the oldest waiting photo (date order) and marks it 'reading'. Returns null when nothing is waiting. */
-export async function claimNext(): Promise<{ id: number; photoUrl: string; enteredDate: string; forceDate: string | null; replaceOk: boolean } | null> {
+export async function claimNext(farm: FarmCode): Promise<{ id: number; photoUrl: string; enteredDate: string; forceDate: string | null; replaceOk: boolean } | null> {
   return withTransaction(async (client) => {
     await client.query(
       `UPDATE upload_queue SET status = 'waiting', message = 'Reading was interrupted; trying again.'
         WHERE farm_code = $1 AND status = 'reading' AND started_at < now() - ($2 || ' minutes')::interval`,
-      [ACTIVE_FARM, String(STUCK_MINUTES)]
+      [farm, String(STUCK_MINUTES)]
     );
     const { rows } = await client.query(
       `SELECT id, photo_url, entered_date, force_date, replace_ok FROM upload_queue
         WHERE farm_code = $1 AND status = 'waiting'
         ORDER BY entered_date, id FOR UPDATE SKIP LOCKED LIMIT 1`,
-      [ACTIVE_FARM]
+      [farm]
     );
     const r = rows[0];
     if (!r) return null;
@@ -88,12 +88,12 @@ export async function finish(id: number, res: ReaderResponse): Promise<void> {
   );
 }
 
-export async function listQueue(): Promise<QueueItem[]> {
+export async function listQueue(farm: FarmCode): Promise<QueueItem[]> {
   const { rows } = await pool.query(
     `SELECT id, original_name, photo_url, entered_date, status, force_date, page_date, attempts, message, technical, detail, created_at
        FROM upload_queue WHERE farm_code = $1 AND status <> 'dismissed'
       ORDER BY entered_date, id LIMIT 300`,
-    [ACTIVE_FARM]
+    [farm]
   );
   const items: QueueItem[] = [];
   for (const r of rows) {
@@ -101,17 +101,17 @@ export async function listQueue(): Promise<QueueItem[]> {
       id: Number(r.id), name: r.original_name, photoUrl: r.photo_url, enteredDate: dateStr(r.entered_date)!, status: r.status,
       forceDate: dateStr(r.force_date), pageDate: dateStr(r.page_date), attempts: r.attempts, message: r.message, technical: r.technical,
       detail: r.detail, createdAt: String(r.created_at),
-      savedDay: r.status === "duplicate" ? await savedDaySummary(dateStr(r.entered_date)!) : null,
+      savedDay: r.status === "duplicate" ? await savedDaySummary(farm, dateStr(r.entered_date)!) : null,
     });
   }
   return items;
 }
 
-export async function setStatus(id: number, patch: { status: QueueStatus; replaceOk?: boolean; forceDate?: string | null; message?: string | null }): Promise<void> {
+export async function setStatus(farm: FarmCode, id: number, patch: { status: QueueStatus; replaceOk?: boolean; forceDate?: string | null; message?: string | null }): Promise<void> {
   await pool.query(
     `UPDATE upload_queue SET status = $2,
             replace_ok = COALESCE($3, replace_ok), force_date = COALESCE($4::date, force_date), message = $5
       WHERE id = $1 AND farm_code = $6`,
-    [id, patch.status, patch.replaceOk ?? null, patch.forceDate ?? null, patch.message ?? null, ACTIVE_FARM]
+    [id, patch.status, patch.replaceOk ?? null, patch.forceDate ?? null, patch.message ?? null, farm]
   );
 }

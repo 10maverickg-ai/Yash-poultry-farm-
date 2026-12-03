@@ -1,7 +1,8 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { getEggStockDay } from "@/lib/eggstock";
 import { EggStockForm } from "@/components/EggStockForm";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 
 export const dynamic = "force-dynamic";
 
@@ -16,15 +17,17 @@ export default async function EggStockPage({
 }: {
   searchParams: Promise<{ date?: string; saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/egg-stock" />;
   const sp = await searchParams;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : todayISO();
-  const day = await getEggStockDay(date);
+  const day = await getEggStockDay(farm, date);
   // The two ledgers belong to the two groups: big = main flocks, small = young flocks (docs/DECISIONS.md).
   const seg = await pool.query(
     `SELECT coalesce(f.segment, 'none') AS segment, coalesce(sum(d.eggs_total), 0)::int AS eggs
        FROM daily_production d JOIN flocks f USING (flock_internal_id)
       WHERE d.farm_code = $1 AND d.date = $2 AND d.deleted_at IS NULL GROUP BY 1`,
-    [ACTIVE_FARM, date]
+    [farm, date]
   );
   const eggsOf = (k: string) => Number(seg.rows.find((r) => r.segment === k)?.eggs ?? 0);
   const groups = [

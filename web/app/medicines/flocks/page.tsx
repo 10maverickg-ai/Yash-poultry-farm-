@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { loadFlockMedicines } from "@/lib/medicines/boosterStore";
 import { FlockMedicinesCard } from "@/components/FlockMedicinesCard";
@@ -7,9 +9,11 @@ export const metadata = { title: "What is each flock on" };
 export const dynamic = "force-dynamic";
 
 export default async function FlocksMedicinesPage({ searchParams }: { searchParams: Promise<{ flock?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/medicines/flocks" />;
   const sp = await searchParams;
   const today = todayIST();
-  const { rules, views } = await loadFlockMedicines(today, sp.flock && /^[0-9a-f-]{36}$/i.test(sp.flock) ? sp.flock : undefined);
+  const { rules, views } = await loadFlockMedicines(farm, today, sp.flock && /^[0-9a-f-]{36}$/i.test(sp.flock) ? sp.flock : undefined);
   const groups = [
     { key: "main", title: "Main group", rows: views.filter((v) => v.flock.segment === "main") },
     { key: "young", title: "Young group", rows: views.filter((v) => v.flock.segment === "young") },

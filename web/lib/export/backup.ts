@@ -36,9 +36,9 @@ export async function buildBackupZip(now = new Date()): Promise<{ data: Uint8Arr
   const stamp = now.toISOString().slice(0, 16).replace("T", "-").replace(":", "");
   zip.file(
     "README.txt",
-    `Yash Poultry Farm - backup taken ${now.toISOString()} (UTC)\r\n\r\nOne CSV per table (UTF-8, dates as YYYY-MM-DD). Deleted rows are included; their deleted_at column is filled.\r\n\r\n` +
+    `Yash Poultry Farm and Anil Poultry Farm (every row has its farm_code) - backup taken ${now.toISOString()} (UTC)\r\n\r\nOne CSV per table (UTF-8, dates as YYYY-MM-DD). Deleted rows are included; their deleted_at column is filled.\r\n\r\n` +
       Object.entries(counts).map(([t, n]) => `${t}: ${n === "missing" ? "(table not in this database)" : `${n} rows`}`).join("\r\n") + "\r\n"
   );
   const data = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
-  return { data, filename: `yash-farm-backup-${stamp}.zip`, counts };
+  return { data, filename: `farms-backup-${stamp}.zip`, counts };
 }

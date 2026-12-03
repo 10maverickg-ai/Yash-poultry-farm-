@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import { FARM_CODES, type FarmCode } from "@/lib/farm";
 import { rateNumbers } from "./parse";
 import { syncSaleForEntry } from "@/lib/salesSync";
 import type { EntryCategory, EggStockSection } from "@/lib/eggstock-types";
@@ -69,13 +69,14 @@ export async function saveRates(entries: RateToSave[]): Promise<{ saved: number;
         [e.date, n.effective, e.per100, e.subsidyPaise, e.original, e.dateInMessage, e.source ?? "pasted rate message"]
       );
     }
-    for (const e of entries) salesCreated += await createMissingSalesForDate(client, e.date);
+    // V22: one rate for both farms, so both farms' ledger sales of that day get their price
+    for (const e of entries) for (const farm of FARM_CODES) salesCreated += await createMissingSalesForDate(farm, client, e.date);
   });
   return { saved: entries.length, salesCreated };
 }
 
 /** Creates a sales row for every ledger sale/local_sale line of `date` that has none yet. */
-export async function createMissingSalesForDate(client: PoolClient, date: string): Promise<number> {
+export async function createMissingSalesForDate(farm: FarmCode, client: PoolClient, date: string): Promise<number> {
   const { rows } = await client.query(
     `SELECT e.id, e.category, e.label_as_written, e.amount_eggs, e.linked_sale_id, s.section
        FROM daily_egg_stock_entries e
@@ -84,14 +85,15 @@ export async function createMissingSalesForDate(client: PoolClient, date: string
         AND e.category IN ('sale','local_sale') AND e.linked_sale_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM sales x WHERE x.source_ledger_entry_id = e.id)
       ORDER BY e.id`,
-    [ACTIVE_FARM, date]
+    [farm, date]
   );
   for (const r of rows) {
     await syncSaleForEntry(
       client,
       { id: Number(r.id), category: r.category as EntryCategory, labelAsWritten: r.label_as_written, amountEggsSigned: r.amount_eggs, linkedSaleId: null },
       date,
-      r.section as EggStockSection
+      r.section as EggStockSection,
+      farm
     );
   }
   return rows.length;

@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listBatches, chickDeathsByRow } from "@/lib/flocklife/load";
 import { listFlocks } from "@/lib/flocks";
@@ -12,8 +14,10 @@ const STATUS: Record<string, string> = { in_chick_shed: "In the chick shed", mov
 export const metadata = { title: "Chick batches" };
 
 export default async function BatchesPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/flocks/batches" />;
   const sp = await searchParams;
-  const [batches, deaths, flocks] = await Promise.all([listBatches(), chickDeathsByRow(), listFlocks()]);
+  const [batches, deaths, flocks] = await Promise.all([listBatches(farm), chickDeathsByRow(farm), listFlocks(farm)]);
   const today = new Date().toISOString().slice(0, 10);
   const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
   const lastReg = deaths.byDay.length ? deaths.byDay[deaths.byDay.length - 1].date : null;

@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 
 // The monthly "inputs still missing" checklist. An input counts as dealt with when
 // a real figure exists for that month, or the owner has said "none this month"
@@ -15,24 +15,24 @@ export interface ChecklistItem {
   standing?: number; // current standing figure (labour per month, packing per tray)
 }
 
-export async function monthChecklist(month: string): Promise<ChecklistItem[]> {
+export async function monthChecklist(farm: FarmCode, month: string): Promise<ChecklistItem[]> {
   const first = `${month}-01`;
   const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
   const [cs, diesel, purch, status, labour, packing, medLines, defaults] = await Promise.all([
-    pool.query(`SELECT cost_type, value FROM cost_settings WHERE farm_code = $1 AND month = $2`, [ACTIVE_FARM, month]),
-    pool.query(`SELECT count(*)::int AS n FROM diesel_purchases WHERE farm_code = $1 AND to_char(date,'YYYY-MM') = $2`, [ACTIVE_FARM, month]),
-    pool.query(`SELECT category, count(*)::int AS n FROM purchases WHERE farm_code = $1 AND to_char(date,'YYYY-MM') = $2 GROUP BY category`, [ACTIVE_FARM, month]),
-    pool.query(`SELECT input_key, status FROM monthly_input_status WHERE farm_code = $1 AND month = $2`, [ACTIVE_FARM, month]),
-    pool.query(`SELECT value FROM cost_settings WHERE farm_code = $1 AND cost_type = 'labour_month' AND month IS NULL AND effective_from <= $2 ORDER BY effective_from DESC LIMIT 1`, [ACTIVE_FARM, first]),
-    pool.query(`SELECT value FROM cost_settings WHERE farm_code = $1 AND cost_type = 'packing_per_tray' AND month IS NULL AND effective_from <= $2 ORDER BY effective_from DESC LIMIT 1`, [ACTIVE_FARM, first]),
-    pool.query(`SELECT count(*)::int AS n FROM medicine_lines WHERE farm_code = $1 AND to_char(date,'YYYY-MM') = $2 AND amount_inr IS NOT NULL`, [ACTIVE_FARM, month]),
+    pool.query(`SELECT cost_type, value FROM cost_settings WHERE farm_code = $1 AND month = $2`, [farm, month]),
+    pool.query(`SELECT count(*)::int AS n FROM diesel_purchases WHERE farm_code = $1 AND to_char(date,'YYYY-MM') = $2`, [farm, month]),
+    pool.query(`SELECT category, count(*)::int AS n FROM purchases WHERE farm_code = $1 AND to_char(date,'YYYY-MM') = $2 GROUP BY category`, [farm, month]),
+    pool.query(`SELECT input_key, status FROM monthly_input_status WHERE farm_code = $1 AND month = $2`, [farm, month]),
+    pool.query(`SELECT value FROM cost_settings WHERE farm_code = $1 AND cost_type = 'labour_month' AND month IS NULL AND effective_from <= $2 ORDER BY effective_from DESC LIMIT 1`, [farm, first]),
+    pool.query(`SELECT value FROM cost_settings WHERE farm_code = $1 AND cost_type = 'packing_per_tray' AND month IS NULL AND effective_from <= $2 ORDER BY effective_from DESC LIMIT 1`, [farm, first]),
+    pool.query(`SELECT count(*)::int AS n FROM medicine_lines WHERE farm_code = $1 AND to_char(date,'YYYY-MM') = $2 AND amount_inr IS NOT NULL`, [farm, month]),
     // V19 D: the owner's averages in force by the end of the month (and medicines inside the feed price)
     pool.query(
       `SELECT DISTINCT ON (cost_type) cost_type, value, effective_from::text AS from FROM cost_settings
         WHERE farm_code = $1 AND month IS NULL AND effective_from <= $2
           AND cost_type IN ('electricity_month_default','diesel_month_default','miscellaneous_month_default','medicine_vaccine_in_feed')
         ORDER BY cost_type, effective_from DESC`,
-      [ACTIVE_FARM, last]
+      [farm, last]
     ),
   ]);
   const def = new Map<string, { value: number; from: string }>(defaults.rows.map((r) => [r.cost_type, { value: Number(r.value), from: r.from }]));

@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { listChickBatches } from "@/lib/chickBatchLog";
 import { listSheds } from "@/lib/flocks";
 import { ChickBatchLogForm } from "@/components/ChickBatchLogForm";
@@ -11,8 +13,10 @@ export default async function ChickBatchesPage({
 }: {
   searchParams: Promise<{ saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/chick-batches" />;
   const { saved } = await searchParams;
-  const [batches, sheds] = await Promise.all([listChickBatches(), listSheds()]);
+  const [batches, sheds] = await Promise.all([listChickBatches(farm), listSheds(farm)]);
 
   return (
     <>

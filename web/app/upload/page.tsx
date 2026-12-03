@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { QueueUploader } from "@/components/QueueUploader";
 import { QueueList } from "@/components/QueueList";
@@ -11,7 +13,9 @@ export const maxDuration = 300;
 export const metadata = { title: "Upload register photos" };
 
 export default async function UploadPage() {
-  const items = await listQueue();
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/upload" />;
+  const items = await listQueue(farm);
   const count = (s: string) => items.filter((i) => i.status === s).length;
   return (
     <>

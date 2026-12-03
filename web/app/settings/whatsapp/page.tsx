@@ -1,6 +1,7 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { KIND_TITLE } from "@/lib/analytics/today";
 import type { AlertKind } from "@/lib/analytics/engine";
 import { maskPhone, readWhatsAppEnv, missingForSending, hideNumbers } from "@/lib/whatsapp/send";
@@ -25,6 +26,8 @@ interface Person { id: number; name: string; phone_e164: string; language: strin
 interface Delivery { id: number; sent_at: Date; alert_key: string; status: string; error_text: string | null; kind: string | null; alert_date: Date | null; name: string | null; phone_e164: string | null; flock: string | null }
 
 export default async function WhatsAppSettingsPage() {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/settings/whatsapp" />;
   const env = readWhatsAppEnv();
   const ready = await tablesReady(pool);
   let people: Person[] = [];
@@ -33,7 +36,7 @@ export default async function WhatsAppSettingsPage() {
   if (ready) {
     try {
       const [p, d] = await Promise.all([
-        pool.query(`SELECT id, name, phone_e164, language, active FROM alert_recipients WHERE farm_code = $1 ORDER BY active DESC, id`, [ACTIVE_FARM]),
+        pool.query(`SELECT id, name, phone_e164, language, active FROM alert_recipients WHERE farm_code = $1 ORDER BY active DESC, id`, [farm]),
         pool.query(
           `SELECT d.id, d.sent_at, d.alert_key, d.status, d.error_text, d.kind, d.alert_date, r.name, r.phone_e164, f.display_label AS flock
              FROM alert_deliveries d
@@ -42,7 +45,7 @@ export default async function WhatsAppSettingsPage() {
             WHERE d.farm_code = $1
             ORDER BY d.sent_at DESC, d.id DESC
             LIMIT 50`,
-          [ACTIVE_FARM]
+          [farm]
         ),
       ]);
       people = p.rows as Person[];

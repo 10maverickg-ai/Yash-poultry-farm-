@@ -1,3 +1,4 @@
+import type { FarmCode } from "../farm";
 import type { PoolClient } from "pg";
 import type { ResolvedEggLedgerSection } from "./eggLedgerResolve";
 import type { ResolvedFeedBox } from "./feedBoxResolve";
@@ -34,7 +35,7 @@ function assertNoteConsistent(
 
 export async function writeEggLedgerSection(
   client: PoolClient,
-  farmCode: string,
+  farmCode: FarmCode,
   date: string,
   photoUrl: string | null,
   resolved: ResolvedEggLedgerSection,
@@ -177,7 +178,7 @@ export async function writeEggLedgerSection(
 
 export async function writeFeedBox(
   client: PoolClient,
-  farmCode: string,
+  farmCode: FarmCode,
   date: string,
   photoUrl: string | null,
   resolved: ResolvedFeedBox,

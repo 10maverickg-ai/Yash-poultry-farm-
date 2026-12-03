@@ -8,7 +8,7 @@ const isoToDate = (s: string) => new Date(`${s}T00:00:00Z`);
 /** Real .xlsx: numbers are numbers, dates are dates, a totals row uses SUM formulas, per-row formulas where the sheet defines them. */
 export async function buildXlsx(ds: Dataset): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Yash Poultry Farm";
+  wb.creator = "Farm app";
   addSheet(wb, ds, [ds.title]);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -16,7 +16,7 @@ export async function buildXlsx(ds: Dataset): Promise<Buffer> {
 /** V18: one workbook, one sheet per dataset, each starting with the same lines about the file (farm, view, dates, flocks, when made), then the sheet's own title. */
 export async function buildBook(sheets: Dataset[], meta: string[]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Yash Poultry Farm";
+  wb.creator = "Farm app";
   for (const ds of sheets) addSheet(wb, ds, [...meta, ds.title]);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

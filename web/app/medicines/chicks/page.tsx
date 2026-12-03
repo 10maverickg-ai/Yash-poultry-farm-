@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { chickBatchesForPlan, listPlanSteps, listTemplate } from "@/lib/medicines/chickStore";
 import { buildPlan, dayOfAge, stepStatus } from "@/lib/medicines/chickPlan";
@@ -15,9 +17,11 @@ const iso = /^\d{4}-\d{2}-\d{2}$/;
 const STATUS_WORD: Record<string, string> = { in_chick_shed: "in the chick shed", moved_to_layer: "moved to the layer cages", to_anil_farm: "went to Anil farm", mixed: "split between flocks" };
 
 export default async function ChickPlanPage({ searchParams }: { searchParams: Promise<{ preview?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/medicines/chicks" />;
   const sp = await searchParams;
   const today = todayIST();
-  const [template, batches, steps] = await Promise.all([listTemplate(), chickBatchesForPlan(), listPlanSteps()]);
+  const [template, batches, steps] = await Promise.all([listTemplate(farm), chickBatchesForPlan(farm), listPlanSteps(farm)]);
   const preview = sp.preview && iso.test(sp.preview) && !Number.isNaN(Date.parse(sp.preview)) ? sp.preview : null;
   return (
     <>

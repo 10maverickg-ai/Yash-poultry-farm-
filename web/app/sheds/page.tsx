@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { listSheds } from "@/lib/flocks";
 import { AddShedForm, EditShedForm } from "@/components/ShedForms";
 
@@ -10,8 +12,10 @@ export default async function ShedsPage({
 }: {
   searchParams: Promise<{ edit?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/sheds" />;
   const { edit } = await searchParams;
-  const sheds = await listSheds();
+  const sheds = await listSheds(farm);
   const editing = edit ? sheds.find((s) => s.shed_code === edit) : undefined;
 
   return (

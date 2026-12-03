@@ -1,5 +1,7 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { revalidatePath } from "next/cache";
 import { uploadRegisterPhoto, photoProblem } from "@/lib/storage";
 import { pickReader } from "@/lib/reader/pick";
@@ -18,6 +20,7 @@ export interface EnqueueResult {
 // stored stays in the queue even if the browser is closed.
 export async function enqueuePhoto(formData: FormData): Promise<EnqueueResult> {
   try {
+    const farm = await writeFarm();
     const file = formData.get("photo");
     const date = formData.get("date");
     if (!(file instanceof File) || file.size === 0) return { ok: false, error: "No photo received.", status: null };
@@ -25,7 +28,7 @@ export async function enqueuePhoto(formData: FormData): Promise<EnqueueResult> {
     const problem = photoProblem(file);
     if (problem) return { ok: false, error: problem, status: null };
     const url = await uploadRegisterPhoto(file, "production", date);
-    const r = await enqueue(url, file.name || null, date);
+    const r = await enqueue(farm, url, file.name || null, date);
     revalidatePath("/upload");
     return { ok: true, error: null, status: r.status };
   } catch (err) {
@@ -43,14 +46,15 @@ export interface ProcessResult {
 // Reads the next waiting photo with the current reader. Never throws and never
 // touches any other photo: whatever happens is written to THIS photo's row.
 export async function processNext(): Promise<ProcessResult> {
+  const farm = await writeFarm();
   let claimed: Awaited<ReturnType<typeof claimNext>> = null;
   try {
-    claimed = await claimNext();
+    claimed = await claimNext(farm);
     if (!claimed) return { done: true, id: null, status: null };
     // A day that already has saved rows must never be overwritten silently.
     const target = claimed.forceDate ?? claimed.enteredDate;
     if (!claimed.replaceOk) {
-      const saved = await savedDaySummary(target);
+      const saved = await savedDaySummary(farm, target);
       if (saved) {
         await parkAsDuplicate(claimed.id, `${target} already has ${saved.rows} saved flock rows (${saved.eggs.toLocaleString("en-IN")} eggs).`);
         revalidatePath("/upload");
@@ -82,23 +86,28 @@ export async function processNext(): Promise<ProcessResult> {
 const refresh = () => revalidatePath("/upload");
 
 export async function keepSavedDay(id: number) {
-  await setStatus(id, { status: "dismissed", message: "Kept the saved day; this photo was not used." });
+  const farm = await writeFarm();
+  await setStatus(farm, id, { status: "dismissed", message: "Kept the saved day; this photo was not used." });
   refresh();
 }
 export async function replaceSavedDay(id: number) {
-  await setStatus(id, { status: "waiting", replaceOk: true, message: "Will replace the saved day." });
+  const farm = await writeFarm();
+  await setStatus(farm, id, { status: "waiting", replaceOk: true, message: "Will replace the saved day." });
   refresh();
 }
 export async function retryPhoto(id: number) {
-  await setStatus(id, { status: "waiting", message: null });
+  const farm = await writeFarm();
+  await setStatus(farm, id, { status: "waiting", message: null });
   refresh();
 }
 export async function chooseDate(id: number, date: string) {
+  const farm = await writeFarm();
   if (!iso.test(date)) return;
-  await setStatus(id, { status: "waiting", forceDate: date, message: `Reading with the date ${date}.` });
+  await setStatus(farm, id, { status: "waiting", forceDate: date, message: `Reading with the date ${date}.` });
   refresh();
 }
 export async function dismissPhoto(id: number) {
-  await setStatus(id, { status: "dismissed", message: null });
+  const farm = await writeFarm();
+  await setStatus(farm, id, { status: "dismissed", message: null });
   refresh();
 }

@@ -7,6 +7,7 @@
 // "English / हिन्दी" (the Hindi right after the English, never on its own line).
 import type { Alert, AlertKind } from "@/lib/analytics/engine";
 import { KIND_TITLE } from "@/lib/analytics/today";
+import { FARMS, isFarmCode } from "@/lib/farm";
 
 export type RecipientLanguage = "en" | "hi" | "both";
 export type Lang = "en" | "hi";
@@ -208,6 +209,72 @@ export function buildSummary(alerts: Alert[], lang: RecipientLanguage, headerDay
   if (counted.length) list = `${list}${sep}${more(counted.length, lang)}`;
   const tl = templateLangFor(lang);
   return { header: cleanParam(dateWords(headerDay, tl)), count: String(alerts.length), list: cleanParam(list), listed, counted, lang: tl };
+}
+
+// ---- V22: one message, a part per farm -------------------------------------------------------------------------------
+
+/** "Anil farm" / "अनिल फ़ार्म" / "Anil farm / अनिल फ़ार्म" (a code that is not a farm, e.g. in the tests, is shown as it is). */
+export function farmWords(farm: string, lang: RecipientLanguage): string {
+  if (!isFarmCode(farm)) return farm;
+  const f = FARMS[farm];
+  return lang === "hi" ? f.hindi : lang === "both" ? `${f.short} / ${f.hindi}` : f.short;
+}
+
+export interface FarmAlert {
+  farm: string;
+  alert: Alert;
+}
+export interface FarmSummary extends Omit<Summary, "listed" | "counted"> {
+  listed: FarmAlert[];
+  counted: FarmAlert[];
+}
+
+/**
+ * V22: one message for one person, with a part for each farm that has new alerts, in the order given (Yash farm first):
+ * "Yash farm: 1) … • 2) … | Anil farm: 1) …". Every part starts with its farm's name, so every alert says which farm it is
+ * about. When the list would pass `limit` characters the OLDEST alerts (of either farm) are left out whole and
+ * "and N more in the app" is added at the end.
+ */
+export function buildFarmSummary(parts: { farm: string; alerts: Alert[] }[], lang: RecipientLanguage, headerDay: string, limit = LIST_LIMIT): FarmSummary {
+  const items = parts.flatMap((p, fi) => p.alerts.map((a, i) => ({ farm: p.farm, alert: a, fi, i })));
+  const sorted = [...items].sort((x, y) => (x.alert.date !== y.alert.date ? (x.alert.date < y.alert.date ? 1 : -1) : x.fi !== y.fi ? x.fi - y.fi : x.i - y.i));
+  const sep = " • ";
+  const render = (chosen: Set<(typeof items)[number]>, left: number) => {
+    const sections: string[] = [];
+    for (const [fi, p] of parts.entries()) {
+      const mine = sorted.filter((x) => x.fi === fi && chosen.has(x));
+      if (!mine.length) continue;
+      sections.push(`${farmWords(p.farm, lang)}: ${mine.map((x, k) => `${k + 1}) ${lineFor(x.alert, lang)}`).join(sep)}`);
+    }
+    const body = sections.join(" | ");
+    return left > 0 ? `${body}${sep}${more(left, lang)}` : body;
+  };
+  const chosen = new Set<(typeof items)[number]>();
+  for (let i = 0; i < sorted.length; i++) {
+    chosen.add(sorted[i]);
+    if (render(chosen, sorted.length - (i + 1)).length > limit && chosen.size > 1) {
+      chosen.delete(sorted[i]);
+      break;
+    }
+  }
+  const listed = sorted.filter((x) => chosen.has(x));
+  const counted = sorted.filter((x) => !chosen.has(x));
+  const tl = templateLangFor(lang);
+  return {
+    header: cleanParam(dateWords(headerDay, tl)),
+    count: String(items.length),
+    list: cleanParam(render(chosen, counted.length)),
+    listed: listed.map((x) => ({ farm: x.farm, alert: x.alert })),
+    counted: counted.map((x) => ({ farm: x.farm, alert: x.alert })),
+    lang: tl,
+  };
+}
+
+/** The reminder's {{1}}: "Anil farm on 29 Nov 2026", "Yash farm and Anil farm on 29 Nov 2026" / "अनिल फ़ार्म, 29 नवंबर 2026". */
+export function reminderWords(farms: string[], date: string, lang: Lang): string {
+  const names = farms.map((f) => farmWords(f, lang));
+  const joined = names.length > 1 ? `${names.slice(0, -1).join(", ")} ${lang === "hi" ? "और" : "and"} ${names[names.length - 1]}` : names[0] ?? "";
+  return cleanParam(lang === "hi" ? `${joined}, ${dateWords(date, lang)}` : `${joined} on ${dateWords(date, lang)}`);
 }
 
 /** The exact template text (also pasted into docs/WHATSAPP_SETUP.md); used by the tests to check sizes and the rules. */

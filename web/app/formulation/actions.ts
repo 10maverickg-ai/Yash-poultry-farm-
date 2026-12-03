@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import {
   type ActionState,
   errorMessage,
@@ -24,6 +25,7 @@ export async function saveFormulation(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const group = optStr(formData, "formulation_group");
     const effectiveDate = optDate(formData, "effective_date");
     if (!group || !effectiveDate)
@@ -53,7 +55,7 @@ export async function saveFormulation(
                (effective_date, farm_code, formulation_group, material_name,
                 quantity_kg, batch_total_kg, reason_for_change)
            VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [effectiveDate, ACTIVE_FARM, group, line.material, line.qty, batchTotal, reason]
+          [effectiveDate, farm, group, line.material, line.qty, batchTotal, reason]
         );
       }
     });

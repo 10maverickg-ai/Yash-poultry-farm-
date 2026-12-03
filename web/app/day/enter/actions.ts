@@ -1,7 +1,8 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { withTransaction, pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { insertDailyProductionRow } from "@/lib/extraction/writeDailyProduction";
 import { writeEggLedgerSection, writeFeedBox } from "@/lib/extraction/writeLedgerFeed";
 import type { ResolvedEggLedgerSection } from "@/lib/extraction/eggLedgerResolve";
@@ -48,6 +49,7 @@ function resolvedLedger(section: "big" | "small", l: LedgerDay, produced: number
  */
 export async function saveManualDay(_prev: DayState | null, formData: FormData): Promise<DayState> {
   try {
+    const farm = await writeFarm();
     const day = parseDay(String(formData.get("payload") ?? ""));
     if (!day) return { ok: false, message: "The page could not be read. Reload it and try again; nothing was saved." };
     const checks = checkDay(day);
@@ -55,7 +57,7 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
     if (hard.length) return { ok: false, message: hard.map((c) => c.text).join(" ") };
     const withData = day.flocks.filter((f) => f.mortality != null || f.feed != null || f.eggs != null || f.birds != null);
     if (withData.length === 0) return { ok: false, message: "No flock has any figures yet. Type the eggs and deaths first." };
-    const { rows: ex } = await pool.query(`SELECT count(*)::int AS n FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [ACTIVE_FARM, day.date]);
+    const { rows: ex } = await pool.query(`SELECT count(*)::int AS n FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [farm, day.date]);
     if (ex[0].n > 0 && formData.get("replace") !== "yes") return { ok: false, message: `${day.date} is already saved. Tick “Replace the saved day” if this typed page is the right one.` };
     const x = derive(day);
     const mainIds = day.flocks.filter((f) => f.group === "main").map((f) => f.flockId);
@@ -64,7 +66,7 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
 
     await withTransaction(async (client) => {
       for (const f of withData) {
-        const r = await insertDailyProductionRow(client, ACTIVE_FARM, day.date, f.flockId, {
+        const r = await insertDailyProductionRow(client, farm, day.date, f.flockId, {
           displayLabelAsWritten: f.label,
           shedCode: null,
           mortality: f.mortality,
@@ -96,22 +98,22 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
           closingBalanceBagsOriginal: null,
           autoCorrectionNote: null,
         };
-        const w = await writeFeedBox(client, ACTIVE_FARM, day.date, null, resolved, mainIds);
+        const w = await writeFeedBox(client, farm, day.date, null, resolved, mainIds);
         await client.query(`UPDATE daily_feed_bag_stock SET source_tag = $2 WHERE id = $1`, [w.id, SOURCE]);
         if (w.flagged) flags.push(`Feed box: ${w.flagReason}`);
       }
       for (const [sec, led, v, ids] of [["big", day.big, x.big, mainIds], ["small", day.small, x.small, youngIds]] as const) {
         if (led.opening == null && led.lines.length === 0 && v.produced === 0) continue;
-        const w = await writeEggLedgerSection(client, ACTIVE_FARM, day.date, null, resolvedLedger(sec, led, v.produced, v.totalLine, v.closing), ids);
+        const w = await writeEggLedgerSection(client, farm, day.date, null, resolvedLedger(sec, led, v.produced, v.totalLine, v.closing), ids);
         await client.query(`UPDATE daily_egg_stock_summary SET source_tag = $2 WHERE id = $1`, [w.id, SOURCE]);
         if (w.flagged) flags.push(`${sec === "big" ? "Big" : "Small"} egg ledger: ${w.flagReason}`);
       }
       // chick rows: the day's rows are replaced by what was typed
-      await client.query(`DELETE FROM chick_daily_mortality WHERE farm_code = $1 AND date = $2`, [ACTIVE_FARM, day.date]);
+      await client.query(`DELETE FROM chick_daily_mortality WHERE farm_code = $1 AND date = $2`, [farm, day.date]);
       let pos = 0;
       for (const c of day.chick) {
         pos++;
-        await client.query(`INSERT INTO chick_daily_mortality (farm_code, date, row_position, label_as_written, deaths, source) VALUES ($1,$2,$3,$4,$5,$6)`, [ACTIVE_FARM, day.date, pos, c.label, c.deaths, SOURCE]);
+        await client.query(`INSERT INTO chick_daily_mortality (farm_code, date, row_position, label_as_written, deaths, source) VALUES ($1,$2,$3,$4,$5,$6)`, [farm, day.date, pos, c.label, c.deaths, SOURCE]);
       }
     });
 

@@ -1,10 +1,11 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { createPlanForBatch } from "@/lib/medicines/chickStore";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 const STAGES = ["chick", "grower", "pre_lay", "layer", "moulting", "sold", "depleted"];
@@ -18,6 +19,7 @@ function back(path: string, msg: string, ok = false): never {
 // Lifecycle: appends a dated stage event and closes the previous open one.
 // Stages that exist in the flocks.current_stage enum also update that column.
 export async function addStageEvent(flockId: string, formData: FormData) {
+  const farm = await writeFarm();
   const path = `/flocks/${flockId}`;
   const stage = String(formData.get("stage") ?? "");
   const from = String(formData.get("from_date") ?? "");
@@ -27,7 +29,7 @@ export async function addStageEvent(flockId: string, formData: FormData) {
     await client.query(`UPDATE flock_stage_history SET to_date = $2 WHERE flock_internal_id = $1 AND to_date IS NULL AND from_date <= $2`, [flockId, from]);
     await client.query(`INSERT INTO flock_stage_history (flock_internal_id, stage, from_date, note) VALUES ($1,$2,$3,$4)`, [flockId, stage, from, String(formData.get("note") ?? "") || null]);
     if (ENUM_STAGES.includes(stage)) {
-      await client.query(`UPDATE flocks SET current_stage = $2::flock_stage WHERE flock_internal_id = $1 AND farm_code = $3`, [flockId, stage, ACTIVE_FARM]);
+      await client.query(`UPDATE flocks SET current_stage = $2::flock_stage WHERE flock_internal_id = $1 AND farm_code = $3`, [flockId, stage, farm]);
     }
   });
   back(path, "Stage saved.", true);
@@ -59,6 +61,7 @@ export async function confirmMoult(id: number, formData: FormData) {
 }
 
 export async function addBatch(formData: FormData) {
+  const farm = await writeFarm();
   const path = "/flocks/batches";
   const arrival = String(formData.get("arrival_date") ?? "");
   const count = Number(formData.get("starting_count"));
@@ -66,14 +69,15 @@ export async function addBatch(formData: FormData) {
   if (!Number.isInteger(count) || count <= 0) back(path, "Enter how many chicks arrived.");
   const { rows } = await pool.query(
     `INSERT INTO chick_batches (farm_code, arrival_date, source, starting_count, shed_side, status, note) VALUES ($1,$2,$3,$4,$5,'in_chick_shed',$6) RETURNING id`,
-    [ACTIVE_FARM, arrival, String(formData.get("source") ?? "") || null, count, String(formData.get("shed_side") ?? "") || null, String(formData.get("note") ?? "") || null]
+    [farm, arrival, String(formData.get("source") ?? "") || null, count, String(formData.get("shed_side") ?? "") || null, String(formData.get("note") ?? "") || null]
   );
   // a batch registered from now on gets its vaccination plan (day 1 = arrival); if that fails the batch is still saved
-  const made = await withTransaction((c) => createPlanForBatch(c, Number(rows[0].id))).catch(() => 0);
+  const made = await withTransaction((c) => createPlanForBatch(farm, c, Number(rows[0].id))).catch(() => 0);
   back(path, made > 0 ? "Batch saved. Its vaccination plan was made (see Medicines, Chick vaccination plan)." : "Batch saved.", true);
 }
 
 export async function updateBatch(id: number, formData: FormData) {
+  const farm = await writeFarm();
   const path = "/flocks/batches";
   const status = String(formData.get("status") ?? "");
   const moved = String(formData.get("moved_to_layer_date") ?? "");
@@ -83,7 +87,7 @@ export async function updateBatch(id: number, formData: FormData) {
   await withTransaction(async (client) => {
     await client.query(
       `UPDATE chick_batches SET status = $2, moved_to_layer_date = $3, resulting_flock_id = $4 WHERE id = $1 AND farm_code = $5`,
-      [id, status, moved || null, flock || null, ACTIVE_FARM]
+      [id, status, moved || null, flock || null, farm]
     );
     if (flock) await client.query(`UPDATE flocks SET chick_batch_id = $2 WHERE flock_internal_id = $1`, [flock, id]);
   });

@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { EntryCategory, EggStockSection } from "./eggstock-types";
-import { ACTIVE_FARM } from "./farm";
+import type { FarmCode } from "./farm";
 import { rateFor } from "./rates/lookup";
 import { classifySale, salePrice, type SaleKind } from "./rates/parse";
 import { recipientFor } from "./sales/recipients";
@@ -58,7 +58,7 @@ export async function syncSaleForEntry(
   entry: LedgerEntryForSalesSync,
   date: string,
   section: EggStockSection,
-  farmCode: string = ACTIVE_FARM
+  farmCode: FarmCode
 ): Promise<void> {
   const isSale = entry.category === "sale" || entry.category === "local_sale";
   if (isSale) {
@@ -105,7 +105,7 @@ export async function createSaleForEntryAs(
   date: string,
   section: EggStockSection,
   kind: SaleKind,
-  farmCode: string = ACTIVE_FARM
+  farmCode: FarmCode
 ): Promise<{ saleId: number; price: number | null; rateDate: string | null }> {
   if (entry.linkedSaleId) {
     await client.query(`UPDATE daily_egg_stock_entries SET linked_sale_id = NULL WHERE id = $1`, [entry.id]);

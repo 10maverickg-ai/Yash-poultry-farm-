@@ -1,6 +1,6 @@
 import { recipientLabel } from "@/lib/sales/recipients";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 import { loadCostInput } from "@/lib/costs/load";
 import { BAG_KG, monthEconomics, periodEconomics } from "@/lib/costs/engine";
@@ -21,7 +21,7 @@ const bounds = (month: string) => {
 };
 export const validMonth = (m: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
 
-export async function productionDataset(month: string): Promise<Dataset> {
+export async function productionDataset(farm: FarmCode, month: string): Promise<Dataset> {
   const { from, to } = bounds(month);
   const { rows } = await pool.query(
     `SELECT dp.date, dp.flock_internal_id AS fid, f.display_label AS flock, f.segment, dp.display_label_as_written AS reg, dp.bird_population AS birds,
@@ -29,11 +29,11 @@ export async function productionDataset(month: string): Promise<Dataset> {
        FROM daily_production dp JOIN flocks f USING (flock_internal_id)
       WHERE dp.farm_code = $1 AND dp.deleted_at IS NULL AND dp.date BETWEEN $2 AND $3
       ORDER BY dp.date`,
-    [ACTIVE_FARM, from, to]
+    [farm, from, to]
   );
   rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : compareLabels(a.flock, b.flock)));
   // V17: hens housed per flock-day (the breeder's definition; birds moved in or out counted, deaths, culls and sales not)
-  const ctx = buildCtx(await loadEngineInput());
+  const ctx = buildCtx(await loadEngineInput(farm));
   const housed = new Map<string, ReturnType<typeof hensHoused>>();
   const housedFor = (fid: string, d: string) => {
     if (!housed.has(fid)) housed.set(fid, hensHoused(ctx, fid));
@@ -82,7 +82,7 @@ export async function productionDataset(month: string): Promise<Dataset> {
   };
 }
 
-export async function ledgerDataset(month: string): Promise<Dataset> {
+export async function ledgerDataset(farm: FarmCode, month: string): Promise<Dataset> {
   const { from, to } = bounds(month);
   const { rows } = await pool.query(
     `SELECT s.date, s.section, s.opening_balance_eggs AS opening, s.total_eggs_produced AS produced, s.closing_balance_eggs AS closing,
@@ -93,7 +93,7 @@ export async function ledgerDataset(month: string): Promise<Dataset> {
        FROM daily_egg_stock_summary s LEFT JOIN daily_egg_stock_entries e ON e.egg_stock_summary_id = s.id
       WHERE s.farm_code = $1 AND s.deleted_at IS NULL AND s.date BETWEEN $2 AND $3
       GROUP BY s.id ORDER BY s.date, s.section`,
-    [ACTIVE_FARM, from, to]
+    [farm, from, to]
   );
   return {
     name: "Egg ledger",
@@ -119,12 +119,12 @@ export async function ledgerDataset(month: string): Promise<Dataset> {
   };
 }
 
-export async function salesDataset(month: string): Promise<Dataset> {
+export async function salesDataset(farm: FarmCode, month: string): Promise<Dataset> {
   const { from, to } = bounds(month);
   const { rows } = await pool.query(
     `SELECT date, buyer_or_recipient AS buyer, grade, CASE transaction_type::text WHEN 'sale_farmfresh' THEN 'Farmfresh' WHEN 'other' THEN 'Local' WHEN 'local' THEN 'Local' ELSE transaction_type::text END AS type, eggs_quantity AS eggs, price_per_unit AS price, amount, recipient
        FROM sales WHERE farm_code = $1 AND date BETWEEN $2 AND $3 ORDER BY date, id`,
-    [ACTIVE_FARM, from, to]
+    [farm, from, to]
   );
   return {
     name: "Sales",
@@ -145,8 +145,8 @@ export async function salesDataset(month: string): Promise<Dataset> {
   };
 }
 
-export async function costsDataset(month: string): Promise<Dataset> {
-  const input = await loadCostInput();
+export async function costsDataset(farm: FarmCode, month: string): Promise<Dataset> {
+  const input = await loadCostInput(farm);
   const dates = [...new Set(input.prod.filter((p) => p.date.startsWith(month)).map((p) => p.date))].sort();
   const m = monthEconomics(input, month);
   const miss = (what: string) => m.missing.some((x) => x.startsWith(what));

@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { notFound } from "next/navigation";
 import { getSale } from "@/lib/eggstock";
 import { SaleEditForm } from "@/components/SaleEditForm";
@@ -9,10 +11,12 @@ export default async function SaleDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title="Sale" back="/sales" />;
   const { id } = await params;
   const saleId = Number(id);
   if (!Number.isInteger(saleId)) notFound();
-  const sale = await getSale(saleId);
+  const sale = await getSale(farm, saleId);
   if (!sale) notFound();
 
   return (

@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { loadManualContext } from "@/lib/day/manualLoad";
 import { listProductionDates } from "@/lib/day/load";
@@ -14,14 +16,16 @@ const iso = /^\d{4}-\d{2}-\d{2}$/;
 const addDay = (d: string) => new Date(Date.parse(d + "T00:00:00Z") + 86_400_000).toISOString().slice(0, 10);
 
 export default async function EnterDayPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/day/enter" />;
   const sp = await searchParams;
-  const dates = await listProductionDates();
+  const dates = await listProductionDates(farm);
   const latest = dates.length ? dates[dates.length - 1] : null;
   const today = todayIST();
   // the day after the last saved day, but never a day that has not happened yet
   const next = latest ? addDay(latest) : today;
   const date = iso.test(sp.date ?? "") ? sp.date! : next > today ? today : next;
-  const ctx = await loadManualContext(date);
+  const ctx = await loadManualContext(farm, date);
   const rateNote = ctx.rate
     ? `Egg rate for ${dmy(ctx.rate.rateDate)}: ₹${ctx.rate.effective.toFixed(2)} per egg${ctx.rate.carried ? " (carried from an earlier day: rate not updated)" : ""}.`
     : "No egg rate saved for this day yet: sales are saved without a price and appear under “Days with sales but no rate”.";

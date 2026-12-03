@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { listMoulting } from "@/lib/flocklife/load";
 import { listFlocks } from "@/lib/flocks";
 import { dayOfMoult, expectedBags, moultFeedForDay } from "@/lib/flocklife/moulting";
@@ -10,8 +12,10 @@ const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString("en-IN");
 export const metadata = { title: "Moulting" };
 
 export default async function MoultingPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/flocks/moulting" />;
   const sp = await searchParams;
-  const [periods, flocks] = await Promise.all([listMoulting(), listFlocks()]);
+  const [periods, flocks] = await Promise.all([listMoulting(farm), listFlocks(farm)]);
   const today = new Date().toISOString().slice(0, 10);
   return (
     <>

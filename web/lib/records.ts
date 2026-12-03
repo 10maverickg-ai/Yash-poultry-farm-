@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 
 // Read-only records views (increment 5): recent rows per register so the
@@ -31,7 +31,7 @@ export interface ProductionRecord {
   reviewed_by_owner: boolean;
 }
 
-export async function listProductionRecords(limit = 60): Promise<ProductionRecord[]> {
+export async function listProductionRecords(farm: FarmCode, limit = 60): Promise<ProductionRecord[]> {
   const { rows } = await pool.query(
     `SELECT id, date, display_label_as_written, shed_code, mortality, feed_bags,
             eggs_total, bird_population, hd_percent, flagged, reviewed_by_owner,
@@ -40,7 +40,7 @@ export async function listProductionRecords(limit = 60): Promise<ProductionRecor
       WHERE farm_code = $1 AND deleted_at IS NULL
       ORDER BY date DESC, display_label_as_written
       LIMIT $2`,
-    [ACTIVE_FARM, limit]
+    [farm, limit]
   );
   // SQL's ORDER BY already picked the right LIMIT rows; re-sort just the
   // label tiebreak within each date to natural order (SQL string order put
@@ -67,7 +67,7 @@ export interface EggStockRecord {
   reviewed_by_owner: boolean;
 }
 
-export async function listEggStockRecords(limit = 60): Promise<EggStockRecord[]> {
+export async function listEggStockRecords(farm: FarmCode, limit = 60): Promise<EggStockRecord[]> {
   const { rows } = await pool.query(
     `SELECT s.id, s.date, s.total_eggs_produced, s.grade_13_eggs, s.grade_14_eggs,
             s.grade_15_eggs, s.grade_15plus_eggs, s.closing_balance_eggs,
@@ -78,7 +78,7 @@ export async function listEggStockRecords(limit = 60): Promise<EggStockRecord[]>
       WHERE s.farm_code = $1
       ORDER BY s.date DESC
       LIMIT $2`,
-    [ACTIVE_FARM, limit]
+    [farm, limit]
   );
   return rows;
 }
@@ -96,7 +96,7 @@ export interface FeedStockRecord {
   reviewed_by_owner: boolean;
 }
 
-export async function listFeedStockRecords(limit = 90): Promise<FeedStockRecord[]> {
+export async function listFeedStockRecords(farm: FarmCode, limit = 90): Promise<FeedStockRecord[]> {
   const { rows } = await pool.query(
     `SELECT id, date, material_name, opening_balance_kg, purchase_kg, consumed_kg,
             closing_balance_kg, flagged, flag_reason, reviewed_by_owner
@@ -104,7 +104,7 @@ export async function listFeedStockRecords(limit = 90): Promise<FeedStockRecord[
       WHERE farm_code = $1
       ORDER BY date DESC, material_name
       LIMIT $2`,
-    [ACTIVE_FARM, limit]
+    [farm, limit]
   );
   return rows;
 }
@@ -129,7 +129,7 @@ export interface FlaggedItem {
   sections_found: number | null;
 }
 
-export async function listFlagged(filter: DateFilter = {}): Promise<FlaggedItem[]> {
+export async function listFlagged(farm: FarmCode, filter: DateFilter = {}): Promise<FlaggedItem[]> {
   // feed_stock (Table 6, mill-level raw material) extraction isn't wired up
   // yet (Phase 3 scope is Daily Production + the egg ledger/feed bag box —
   // owner request, 2026-10-19), so it has no deleted_at column — the date
@@ -142,7 +142,7 @@ export async function listFlagged(filter: DateFilter = {}): Promise<FlaggedItem[
         WHERE farm_code = $1 AND flagged AND NOT reviewed_by_owner AND deleted_at IS NULL
           AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)
         ORDER BY date DESC LIMIT 100`,
-      [ACTIVE_FARM, filter.from ?? null, filter.to ?? null]
+      [farm, filter.from ?? null, filter.to ?? null]
     ),
     pool.query(
       `SELECT id, date, section, flag_reason, source_photo_url
@@ -150,7 +150,7 @@ export async function listFlagged(filter: DateFilter = {}): Promise<FlaggedItem[
         WHERE farm_code = $1 AND flagged AND NOT reviewed_by_owner AND deleted_at IS NULL
           AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)
         ORDER BY date DESC LIMIT 100`,
-      [ACTIVE_FARM, filter.from ?? null, filter.to ?? null]
+      [farm, filter.from ?? null, filter.to ?? null]
     ),
     pool.query(
       `SELECT id, date, material_name, flag_reason, source_photo_url
@@ -158,7 +158,7 @@ export async function listFlagged(filter: DateFilter = {}): Promise<FlaggedItem[
         WHERE farm_code = $1 AND flagged AND NOT reviewed_by_owner
           AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)
         ORDER BY date DESC LIMIT 100`,
-      [ACTIVE_FARM, filter.from ?? null, filter.to ?? null]
+      [farm, filter.from ?? null, filter.to ?? null]
     ),
     pool.query(
       `SELECT id, date, flock_group, flag_reason, source_photo_url
@@ -166,7 +166,7 @@ export async function listFlagged(filter: DateFilter = {}): Promise<FlaggedItem[
         WHERE farm_code = $1 AND flagged AND NOT reviewed_by_owner AND deleted_at IS NULL
           AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)
         ORDER BY date DESC LIMIT 100`,
-      [ACTIVE_FARM, filter.from ?? null, filter.to ?? null]
+      [farm, filter.from ?? null, filter.to ?? null]
     ),
   ]);
 
@@ -235,6 +235,7 @@ export interface UnresolvedExtraction {
 // — raw numbers preserved, never discarded, waiting for the owner to pick
 // the right flock on /flagged.
 export async function listUnresolvedExtractions(
+  farm: FarmCode,
   filter: DateFilter = {}
 ): Promise<UnresolvedExtraction[]> {
   const { rows } = await pool.query(
@@ -246,7 +247,7 @@ export async function listUnresolvedExtractions(
         AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)
       ORDER BY date DESC, display_label_as_written
       LIMIT 100`,
-    [ACTIVE_FARM, filter.from ?? null, filter.to ?? null]
+    [farm, filter.from ?? null, filter.to ?? null]
   );
   return rows;
 }
@@ -263,7 +264,7 @@ export interface PageIssue {
 // listFlagged above. Shown once as a banner at the top of /flagged rather
 // than duplicated onto every flock row from that page (owner report,
 // 2026-09-28).
-export async function listOpenPageIssues(filter: DateFilter = {}): Promise<PageIssue[]> {
+export async function listOpenPageIssues(farm: FarmCode, filter: DateFilter = {}): Promise<PageIssue[]> {
   const { rows } = await pool.query(
     `SELECT id, date, source_photo_url, issue_text
        FROM daily_production_page_issues
@@ -271,7 +272,7 @@ export async function listOpenPageIssues(filter: DateFilter = {}): Promise<PageI
         AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)
       ORDER BY date DESC
       LIMIT 50`,
-    [ACTIVE_FARM, filter.from ?? null, filter.to ?? null]
+    [farm, filter.from ?? null, filter.to ?? null]
   );
   return rows;
 }
@@ -282,7 +283,7 @@ export async function listOpenPageIssues(filter: DateFilter = {}): Promise<PageI
 // how the owner sees "this upload's ledger/feed wasn't read, re-run it"
 // without it being confused for an actual data problem — same banner
 // pattern as listOpenPageIssues above, different table (migration 0020).
-export async function listOpenLedgerExtractionIssues(filter: DateFilter = {}): Promise<PageIssue[]> {
+export async function listOpenLedgerExtractionIssues(farm: FarmCode, filter: DateFilter = {}): Promise<PageIssue[]> {
   const { rows } = await pool.query(
     `SELECT id, date, source_photo_url, issue_text
        FROM ledger_extraction_issues
@@ -290,7 +291,7 @@ export async function listOpenLedgerExtractionIssues(filter: DateFilter = {}): P
         AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)
       ORDER BY date DESC
       LIMIT 50`,
-    [ACTIVE_FARM, filter.from ?? null, filter.to ?? null]
+    [farm, filter.from ?? null, filter.to ?? null]
   );
   return rows;
 }

@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import {
   listFlagged,
@@ -29,6 +31,8 @@ export default async function FlaggedPage({
 }: {
   searchParams: Promise<{ from?: string; to?: string; view?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/flagged" />;
   const sp = await searchParams;
   const dateFilter: DateFilter = {
     from: /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? "") ? sp.from : undefined,
@@ -48,7 +52,7 @@ export default async function FlaggedPage({
   );
 
   if (view === "day") {
-    const { days, otherOpen } = await loadFlagReview(dateFilter);
+    const { days, otherOpen } = await loadFlagReview(farm, dateFilter);
     return (
       <>
         <h1>Flagged records</h1>
@@ -81,12 +85,12 @@ export default async function FlaggedPage({
   }
 
   const [items, unresolved, flocks, pageIssues, ledgerIssues, openMovements] = await Promise.all([
-    listFlagged(dateFilter),
-    listUnresolvedExtractions(dateFilter),
-    listFlocks(),
-    listOpenPageIssues(dateFilter),
-    listOpenLedgerExtractionIssues(dateFilter),
-    listOpenFlockMovements(),
+    listFlagged(farm, dateFilter),
+    listUnresolvedExtractions(farm, dateFilter),
+    listFlocks(farm),
+    listOpenPageIssues(farm, dateFilter),
+    listOpenLedgerExtractionIssues(farm, dateFilter),
+    listOpenFlockMovements(farm),
   ]);
   const activeFlocks = flocks.filter((f) => f.status === "active");
   const productionItems = items.filter((i) => i.source === "production");

@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { listFormulationVersions, listMaterialNames } from "@/lib/feed";
 import { FormulationForm } from "@/components/FormulationForm";
 import Link from "next/link";
@@ -11,9 +13,11 @@ export default async function FormulationPage({
 }: {
   searchParams: Promise<{ saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/formulation" />;
   const { saved } = await searchParams;
   const [versions, materials] = await Promise.all([
-    listFormulationVersions(),
+    listFormulationVersions(farm),
     listMaterialNames(),
   ]);
 

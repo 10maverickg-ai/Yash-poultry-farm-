@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { listFlocks } from "@/lib/flocks";
 import { RenumberForm } from "@/components/RenumberForm";
 
@@ -6,7 +8,9 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Renumber flocks" };
 
 export default async function RenumberPage() {
-  const active = (await listFlocks()).filter((f) => f.status === "active");
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/flocks/renumber" />;
+  const active = (await listFlocks(farm)).filter((f) => f.status === "active");
 
   return (
     <>

@@ -1,34 +1,34 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import type { CostInput } from "./engine";
 import { loadFormulations } from "./formulaLoad";
 import { todayIST } from "@/lib/weather/openMeteo";
 
 const num = (x: unknown) => (x == null ? null : Number(x));
 
-export async function loadCostInput(): Promise<CostInput> {
+export async function loadCostInput(farm: FarmCode): Promise<CostInput> {
   const [settings, purchases, medLines, diesel, prod, sales, birds, batches, statuses, formulations, flocks] = await Promise.all([
-    pool.query(`SELECT cost_type, value, effective_from, month FROM cost_settings WHERE farm_code = $1`, [ACTIVE_FARM]),
-    pool.query(`SELECT date, category, amount_inr FROM purchases WHERE farm_code = $1`, [ACTIVE_FARM]),
+    pool.query(`SELECT cost_type, value, effective_from, month FROM cost_settings WHERE farm_code = $1`, [farm]),
+    pool.query(`SELECT date, category, amount_inr FROM purchases WHERE farm_code = $1`, [farm]),
     // V12: medicine and vaccine register lines WITH a cost count as medicine / vaccine cost; a line with no cost is "not entered", never zero
-    pool.query(`SELECT date, kind AS category, amount_inr FROM medicine_lines WHERE farm_code = $1 AND amount_inr IS NOT NULL`, [ACTIVE_FARM]),
-    pool.query(`SELECT date, amount_inr FROM diesel_purchases WHERE farm_code = $1`, [ACTIVE_FARM]),
+    pool.query(`SELECT date, kind AS category, amount_inr FROM medicine_lines WHERE farm_code = $1 AND amount_inr IS NOT NULL`, [farm]),
+    pool.query(`SELECT date, amount_inr FROM diesel_purchases WHERE farm_code = $1`, [farm]),
     pool.query(
       `SELECT date, flock_internal_id, eggs_total, feed_bags, bird_population
          FROM daily_production WHERE farm_code = $1 AND deleted_at IS NULL`,
-      [ACTIVE_FARM]
+      [farm]
     ),
-    pool.query(`SELECT date, eggs_quantity, amount FROM sales WHERE farm_code = $1`, [ACTIVE_FARM]),
+    pool.query(`SELECT date, eggs_quantity, amount FROM sales WHERE farm_code = $1`, [farm]),
     pool.query(
       `SELECT date, birds_change, price_per_bird FROM flock_movements
         WHERE farm_code = $1 AND movement_type = 'sale'`,
-      [ACTIVE_FARM]
+      [farm]
     ),
-    pool.query(`SELECT arrival_date, starting_count, coalesce(to_anil_farm_count, 0) AS to_anil FROM chick_batches WHERE farm_code = $1`, [ACTIVE_FARM]),
-    pool.query(`SELECT month, input_key, status FROM monthly_input_status WHERE farm_code = $1`, [ACTIVE_FARM]),
+    pool.query(`SELECT arrival_date, starting_count, coalesce(to_anil_farm_count, 0) AS to_anil FROM chick_batches WHERE farm_code = $1`, [farm]),
+    pool.query(`SELECT month, input_key, status FROM monthly_input_status WHERE farm_code = $1`, [farm]),
     // V19: the feed formulas (each shed's price from its formula's date); a database without the tables keeps the farm default
-    loadFormulations().catch((e) => { console.warn("feed formulas not loaded:", (e as Error).message); return []; }),
-    pool.query(`SELECT flock_internal_id, display_label FROM flocks WHERE farm_code = $1`, [ACTIVE_FARM]),
+    loadFormulations(farm).catch((e) => { console.warn("feed formulas not loaded:", (e as Error).message); return []; }),
+    pool.query(`SELECT flock_internal_id, display_label FROM flocks WHERE farm_code = $1`, [farm]),
   ]);
   return {
     settings: settings.rows.map((r) => ({

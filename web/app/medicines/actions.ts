@@ -1,7 +1,8 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { isPlaceholderDate } from "@/lib/ageWeeks";
 import { randomUUID } from "node:crypto";
 import { validateLine, IMPORT_TAG } from "@/lib/medicines/lines";
@@ -55,7 +56,8 @@ const fieldsOf = (f: FormData) => ({ date: STR(f, "date"), kind: STR(f, "kind"),
 // screen, and the next entry keeps the date, flocks, shop and the register-page photo.
 export async function saveEntry(_prev: EntryState | null, formData: FormData): Promise<EntryState> {
   try {
-    const [items, flocks] = await Promise.all([listCatalogue(), listEntryFlocks()]);
+    const farm = await writeFarm();
+    const [items, flocks] = await Promise.all([listCatalogue(farm), listEntryFlocks(farm)]);
     const v = validateEntry(
       { date: STR(formData, "date"), catalogue_id: STR(formData, "catalogue_id"), new_name: STR(formData, "new_name"), new_kind: STR(formData, "new_kind"), new_purpose: STR(formData, "new_purpose"), flock_ids: formData.getAll("flock_id").map(String), quantity: STR(formData, "quantity"), unit: STR(formData, "unit"), cost: STR(formData, "cost"), supplier: STR(formData, "supplier"), note: STR(formData, "note") },
       items,
@@ -63,7 +65,7 @@ export async function saveEntry(_prev: EntryState | null, formData: FormData): P
     );
     if (!v.ok) return { ok: false, message: v.errors.join(" ") };
     const e = v.entry;
-    const birds = await birdsOn(e.date, e.flockIds);
+    const birds = await birdsOn(farm, e.date, e.flockIds);
     const plan = planEntry(e, flocks.map((f) => ({ id: f.id, label: f.label, birds: birds.get(f.id) ?? f.birds })));
     const photo = await photoFrom(formData, e.date);
     const photoUrl = photo.url ?? (STR(formData, "keep_photo") || null);
@@ -74,14 +76,14 @@ export async function saveEntry(_prev: EntryState | null, formData: FormData): P
       let item = e.choice.item ? { id: e.choice.item.id, name: e.choice.item.name, kind: e.choice.item.kind } : null;
       if (!item && e.choice.create) {
         const cr = e.choice.create;
-        const id = await createItem(c, { name: cr.name, kind: cr.kind, purpose: cr.purpose, route: null, dose: null, brand: null, unit: null, note: null }, true);
+        const id = await createItem(farm, c, { name: cr.name, kind: cr.kind, purpose: cr.purpose, route: null, dose: null, brand: null, unit: null, note: null }, true);
         item = { id, name: cr.name, kind: cr.kind };
         created = true;
       }
       if (!item) throw new Error("no item");
       name = item.name;
       for (const part of plan.parts) {
-        await insertLine(
+        await insertLine( farm,
           c,
           { scope: "flock", flockId: part.flockId, shedCode: null, date: e.date, kind: item.kind as "medicine" | "vaccine", item: item.name, quantity: part.quantity, unit: e.unit, cost: part.cost, supplier: e.supplier, note: e.note, catalogueId: item.id, entryGroup: group, costTotal: plan.costTotal, quantityTotal: plan.quantityTotal, splitBasis: plan.basis },
           photoUrl,
@@ -105,12 +107,13 @@ export async function saveEntry(_prev: EntryState | null, formData: FormData): P
 
 export async function saveLineEdit(id: number, _prev: LineState | null, formData: FormData): Promise<LineState> {
   try {
+    const farm = await writeFarm();
     const f = fieldsOf(formData);
     // the name comes from the list: a picked item decides the name and the type; an old line not matched to the list keeps its typed name
     const cid = Number(STR(formData, "catalogue_id"));
     let catalogueId: number | null = null;
     if (Number.isInteger(cid) && cid > 0) {
-      const item = (await listCatalogue()).find((i) => i.id === cid);
+      const item = (await listCatalogue(farm)).find((i) => i.id === cid);
       if (!item || item.kind === "management") return { ok: false, message: "Pick a medicine or vaccine from the list." };
       f.item = item.name;
       f.kind = item.kind;
@@ -119,7 +122,7 @@ export async function saveLineEdit(id: number, _prev: LineState | null, formData
     const v = validateLine(f);
     if (!v.ok) return { ok: false, message: v.errors.join(" ") };
     const photo = await photoFrom(formData, v.line.date);
-    const ok = await updateLine(id, { ...v.line, catalogueId }, photo.url);
+    const ok = await updateLine(farm, id, { ...v.line, catalogueId }, photo.url);
     return ok ? { ok: true, savedId: id, message: `Changed: ${v.line.item}.${photo.problem ? ` ${photo.problem}` : ""}` } : { ok: false, message: "That line no longer exists." };
   } catch {
     return { ok: false, message: "The change could not be saved just now. Try again in a moment." };
@@ -128,9 +131,10 @@ export async function saveLineEdit(id: number, _prev: LineState | null, formData
 
 // Delete needs the owner to tick the confirmation box (nothing is deleted from a single tap).
 export async function removeLine(id: number, _prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   if (STR(formData, "confirm") !== "yes") return { ok: false, message: "Tick “Yes, delete this line” first." };
   try {
-    await deleteLine(id);
+    await deleteLine(farm, id);
     return { ok: true, deleted: true, message: "The line was deleted." };
   } catch {
     return { ok: false, message: "The line could not be deleted just now. Try again in a moment." };
@@ -139,9 +143,10 @@ export async function removeLine(id: number, _prev: LineState | null, formData: 
 
 // Delete every line that was saved together (one entry for several flocks); also needs the tick.
 export async function removeEntry(group: string, _prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   if (STR(formData, "confirm") !== "yes") return { ok: false, message: "Tick “Yes, delete the whole entry” first." };
   try {
-    const n = await deleteEntryGroup(group);
+    const n = await deleteEntryGroup(farm, group);
     return { ok: true, deleted: true, message: `The entry was deleted (${n} line${n === 1 ? "" : "s"}).` };
   } catch {
     return { ok: false, message: "The entry could not be deleted just now. Try again in a moment." };
@@ -150,10 +155,11 @@ export async function removeEntry(group: string, _prev: LineState | null, formDa
 
 // One tap: every old line typed with this name gets the picked list item.
 export async function matchUnmatched(itemText: string, _prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   const id = Number(STR(formData, "catalogue_id"));
   if (!Number.isInteger(id) || id <= 0) return { ok: false, message: "Pick the list item these lines mean." };
   try {
-    const n = await matchLinesByName(itemText, id);
+    const n = await matchLinesByName(farm, itemText, id);
     return n > 0 ? { ok: true, message: `Matched ${n} line${n === 1 ? "" : "s"}.` } : { ok: false, message: "Nothing to match: those lines were already matched, or that item cannot be used." };
   } catch {
     return { ok: false, message: "That could not be saved just now. Try again in a moment." };
@@ -162,10 +168,11 @@ export async function matchUnmatched(itemText: string, _prev: LineState | null, 
 
 // "None this month" for medicines and vaccines (monthly_input_status), and taking it back. The answer is shown on the same screen.
 export async function markMonthNone(month: string, _prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, message: "Unknown month." };
   const undo = STR(formData, "undo") === "1";
   try {
-    await setMonthNone(month, !undo);
+    await setMonthNone(farm, month, !undo);
     return { ok: true, message: undo ? "Taken back: the month is open again." : "Saved: no medicines or vaccines this month." };
   } catch {
     return { ok: false, message: "Could not save just now. Try again in a moment." };
@@ -180,12 +187,13 @@ export interface MedImportState { mode: "preview" | "imported" | "error"; messag
 // skipped, never doubled.
 export async function importMedicines(_prev: MedImportState | null, formData: FormData): Promise<MedImportState> {
   try {
+    const farm = await writeFarm();
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) return { mode: "error", message: "Choose a CSV or Excel file first." };
     const table = await tableFromFile(file);
     const mapping: Record<string, string> = {};
     for (const [k, v] of formData.entries()) if (k.startsWith("map|") && typeof v === "string" && v) mapping[k.slice(4)] = v;
-    const [items, flocks, existing] = await Promise.all([listCatalogue(), listEntryFlocks(), existingKeys()]);
+    const [items, flocks, existing] = await Promise.all([listCatalogue(farm), listEntryFlocks(farm), existingKeys(farm)]);
     const dates = importDates(table);
     const birds = await birdsForDates(dates, flocks.map((f) => f.id));
     const ctx = {
@@ -212,14 +220,14 @@ export async function importMedicines(_prev: MedImportState | null, formData: Fo
         if (r.item.create) {
           const k = `${r.item.kind}|${r.item.name.toLowerCase()}`;
           if (!made.has(k)) {
-            made.set(k, await createItem(c, { name: r.item.name, kind: r.item.kind, purpose: null, route: null, dose: null, brand: null, unit: null, note: "Added by an import: to confirm." }, true));
+            made.set(k, await createItem(farm, c, { name: r.item.name, kind: r.item.kind, purpose: null, route: null, dose: null, brand: null, unit: null, note: "Added by an import: to confirm." }, true));
             created++;
           }
           id = made.get(k)!;
         }
         const group = r.plan.parts.length > 1 ? randomUUID() : null;
         for (const part of r.plan.parts) {
-          await insertLine(c, { scope: "flock", flockId: part.flockId, shedCode: null, date: r.date, kind: r.item.kind, item: r.item.name, quantity: part.quantity, unit: r.unit, cost: part.cost, supplier: r.supplier, note: r.note, catalogueId: id, entryGroup: group, costTotal: r.plan.costTotal, quantityTotal: r.plan.quantityTotal, splitBasis: r.plan.basis }, null, IMPORT_TAG);
+          await insertLine(farm, c, { scope: "flock", flockId: part.flockId, shedCode: null, date: r.date, kind: r.item.kind, item: r.item.name, quantity: part.quantity, unit: r.unit, cost: part.cost, supplier: r.supplier, note: r.note, catalogueId: id, entryGroup: group, costTotal: r.plan.costTotal, quantityTotal: r.plan.quantityTotal, splitBasis: r.plan.basis }, null, IMPORT_TAG);
           written++;
         }
       }
@@ -239,6 +247,7 @@ function parseTarget(t: string): { flock: string | null; batch: number | null } 
 }
 
 export async function addVaccination(_prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   const target = parseTarget(String(formData.get("target") ?? ""));
   const vaccine = String(formData.get("vaccine") ?? "").trim();
   const due = String(formData.get("due_date") ?? "");
@@ -247,15 +256,16 @@ export async function addVaccination(_prev: LineState | null, formData: FormData
   if (!iso.test(due)) return { ok: false, message: "Choose the due date." };
   await pool.query(
     `INSERT INTO vaccination_schedule (farm_code, flock_internal_id, chick_batch_id, vaccine, due_date, route, note) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [ACTIVE_FARM, target.flock, target.batch, vaccine, due, String(formData.get("route") ?? "") || null, String(formData.get("note") ?? "") || null]
+    [farm, target.flock, target.batch, vaccine, due, String(formData.get("route") ?? "") || null, String(formData.get("note") ?? "") || null]
   );
   return { ok: true, message: "Vaccination added to the schedule." };
 }
 
 export async function markVaccinationGiven(id: number, _prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   const given = String(formData.get("given_date") ?? "");
   if (!iso.test(given)) return { ok: false, message: "Choose the date it was given." };
-  await pool.query(`UPDATE vaccination_schedule SET given_date = $2 WHERE id = $1 AND farm_code = $3`, [id, given, ACTIVE_FARM]);
+  await pool.query(`UPDATE vaccination_schedule SET given_date = $2 WHERE id = $1 AND farm_code = $3`, [id, given, farm]);
   return { ok: true, message: "Marked as given." };
 }
 
@@ -263,16 +273,17 @@ export async function markVaccinationGiven(id: number, _prev: LineState | null, 
 // standards are "vaccine:<name>" at an age in weeks. Due date = start + weeks.
 // Nothing is added twice (same target + vaccine + due date).
 export async function fillScheduleFromLibrary(_prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   const target = parseTarget(String(formData.get("target") ?? ""));
   const entryId = Number(formData.get("entry"));
   if (!target) return { ok: false, message: "Choose the flock or batch." };
   if (!Number.isInteger(entryId)) return { ok: false, message: "Choose a library entry." };
   const start: string | null = await (async () => {
     if (target!.batch) {
-      const { rows } = await pool.query(`SELECT arrival_date FROM chick_batches WHERE id = $1 AND farm_code = $2`, [target!.batch, ACTIVE_FARM]);
+      const { rows } = await pool.query(`SELECT arrival_date FROM chick_batches WHERE id = $1 AND farm_code = $2`, [target!.batch, farm]);
       return rows[0] ? String(rows[0].arrival_date).slice(0, 10) : null;
     }
-    const { rows } = await pool.query(`SELECT placement_date, placement_date_confirmed FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2`, [target!.flock, ACTIVE_FARM]);
+    const { rows } = await pool.query(`SELECT placement_date, placement_date_confirmed FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2`, [target!.flock, farm]);
     const r = rows[0];
     if (!r?.placement_date) return null;
     const d = String(r.placement_date).slice(0, 10);
@@ -298,7 +309,7 @@ export async function fillScheduleFromLibrary(_prev: LineState | null, formData:
          SELECT $1,$2,$3,$4,$5,$6,$7,$8
           WHERE NOT EXISTS (SELECT 1 FROM vaccination_schedule v WHERE v.farm_code = $1 AND v.vaccine = $4 AND v.due_date = $5
                               AND v.flock_internal_id IS NOT DISTINCT FROM $2 AND v.chick_batch_id IS NOT DISTINCT FROM $3)`,
-        [ACTIVE_FARM, target!.flock, target!.batch, name, due, r.unit ?? null, entryId, note]
+        [farm, target!.flock, target!.batch, name, due, r.unit ?? null, entryId, note]
       );
       added += res.rowCount ?? 0;
     }
@@ -308,9 +319,10 @@ export async function fillScheduleFromLibrary(_prev: LineState | null, formData:
 
 // The owner or the vet can move a due date (library dates are only a starting point).
 export async function changeVaccinationDue(id: number, _prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   const due = String(formData.get("due_date") ?? "");
   if (!iso.test(due)) return { ok: false, message: "Choose the new due date." };
-  await pool.query(`UPDATE vaccination_schedule SET due_date = $2 WHERE id = $1 AND farm_code = $3`, [id, due, ACTIVE_FARM]);
+  await pool.query(`UPDATE vaccination_schedule SET due_date = $2 WHERE id = $1 AND farm_code = $3`, [id, due, farm]);
   return { ok: true, message: "Due date changed." };
 }
 
@@ -318,20 +330,21 @@ export async function changeVaccinationDue(id: number, _prev: LineState | null, 
 // "Enter last date": one tap on a flock's booster when no date is recorded (or to add a newer one). It writes a normal register line for
 // that flock with the rule's own list item and no cost, so it counts exactly like any other entry. A date is always typed, never assumed.
 export async function enterLastBooster(flockId: string, ruleCode: string, _prev: LineState | null, formData: FormData): Promise<LineState> {
+  const farm = await writeFarm();
   const date = STR(formData, "date");
   const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   if (!iso.test(date)) return { ok: false, message: "Choose the date it was given." };
   if (date > today) return { ok: false, message: "That date is in the future. Choose the date it was given." };
   if (date < "2015-01-01") return { ok: false, message: "That date looks wrong. Check the year." };
   try {
-    const [rules, flocks, items] = await Promise.all([listRules(), listLayingFlocks(), listCatalogue()]);
+    const [rules, flocks, items] = await Promise.all([listRules(farm), listLayingFlocks(farm), listCatalogue(farm)]);
     const rule = rules.find((r) => r.code === ruleCode);
     const flock = flocks.find((f) => f.id === flockId);
     const item = items.find((i) => i.id === rule?.mainItemId);
     if (!rule || !flock || !item) return { ok: false, message: "That flock or booster is not in the app." };
-    const dup = await pool.query(`SELECT 1 FROM medicine_lines WHERE farm_code = $1 AND flock_internal_id = $2 AND catalogue_id = $3 AND date = $4`, [ACTIVE_FARM, flockId, item.id, date]);
+    const dup = await pool.query(`SELECT 1 FROM medicine_lines WHERE farm_code = $1 AND flock_internal_id = $2 AND catalogue_id = $3 AND date = $4`, [farm, flockId, item.id, date]);
     if (dup.rows.length) return { ok: false, message: `${flock.label} already has ${rule.label} on that date.` };
-    await tx((c) => insertLine(c, { scope: "flock", flockId, shedCode: null, date, kind: "vaccine", item: item.name, quantity: null, unit: null, cost: null, supplier: null, note: "Last date entered from the booster screen", catalogueId: item.id }, null, "booster last date"));
+    await tx((c) => insertLine(farm, c, { scope: "flock", flockId, shedCode: null, date, kind: "vaccine", item: item.name, quantity: null, unit: null, cost: null, supplier: null, note: "Last date entered from the booster screen", catalogueId: item.id }, null, "booster last date"));
     return { ok: true, message: `Saved: ${rule.label} for ${flock.label} on ${date}.` };
   } catch {
     return { ok: false, message: "That could not be saved just now. Try again in a moment." };

@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 
 export interface StageEvent { id: number; stage: string; from: string; to: string | null; note: string | null }
 export interface MovementRow { id: number; date: string; change: number; type: string; buyer: string | null; price: number | null; reason: string | null; counterpart: string | null }
@@ -31,13 +31,13 @@ export async function sameLabelFlocks(flockId: string, label: string): Promise<{
   return rows.map((r) => ({ id: r.id, name: r.name, from: String(r.effective_from).slice(0, 10), to: r.effective_to ? String(r.effective_to).slice(0, 10) : null }));
 }
 
-export async function listMoulting(): Promise<MoultRow[]> {
+export async function listMoulting(farm: FarmCode): Promise<MoultRow[]> {
   const { rows } = await pool.query(
     `SELECT m.id, m.flock_internal_id, f.display_label, m.start_date, m.end_date, m.confirmed_by_owner, m.note,
             (SELECT bird_population FROM daily_production d WHERE d.flock_internal_id = m.flock_internal_id AND d.deleted_at IS NULL AND d.date <= COALESCE(m.end_date, CURRENT_DATE) ORDER BY d.date DESC LIMIT 1) AS birds
        FROM moulting_periods m JOIN flocks f USING (flock_internal_id)
       WHERE f.farm_code = $1 ORDER BY m.start_date DESC`,
-    [ACTIVE_FARM]
+    [farm]
   );
   const out: MoultRow[] = [];
   for (const r of rows) {
@@ -60,13 +60,13 @@ export interface BatchRow {
   id: number; arrival: string; source: string | null; start: number; side: string | null; status: string;
   movedToLayer: string | null; anil: number; note: string | null; flockId: string | null; flockName: string | null;
 }
-export async function listBatches(): Promise<BatchRow[]> {
+export async function listBatches(farm: FarmCode): Promise<BatchRow[]> {
   const { rows } = await pool.query(
     `SELECT b.id, b.arrival_date, b.source, b.starting_count, b.shed_side, b.status, b.moved_to_layer_date, b.to_anil_farm_count, b.note,
             b.resulting_flock_id, f.display_label
        FROM chick_batches b LEFT JOIN flocks f ON f.flock_internal_id = b.resulting_flock_id
       WHERE b.farm_code = $1 ORDER BY b.arrival_date DESC`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return rows.map((r) => ({
     id: Number(r.id), arrival: String(r.arrival_date).slice(0, 10), source: r.source, start: r.starting_count, side: r.shed_side, status: r.status,
@@ -76,14 +76,14 @@ export async function listBatches(): Promise<BatchRow[]> {
 }
 
 export interface ChickDeathRow { position: number; label: string; from: string; to: string; days: number; deaths: number }
-export async function chickDeathsByRow(): Promise<{ rows: ChickDeathRow[]; byDay: { date: string; position: number; label: string; deaths: number }[] }> {
+export async function chickDeathsByRow(farm: FarmCode): Promise<{ rows: ChickDeathRow[]; byDay: { date: string; position: number; label: string; deaths: number }[] }> {
   const [agg, byDay] = await Promise.all([
     pool.query(
       `SELECT row_position, label_as_written, min(date) AS mn, max(date) AS mx, count(*)::int AS days, sum(deaths)::int AS deaths
          FROM chick_daily_mortality WHERE farm_code = $1 GROUP BY 1,2 ORDER BY 1, min(date)`,
-      [ACTIVE_FARM]
+      [farm]
     ),
-    pool.query(`SELECT date, row_position, label_as_written, deaths FROM chick_daily_mortality WHERE farm_code = $1 ORDER BY date, row_position`, [ACTIVE_FARM]),
+    pool.query(`SELECT date, row_position, label_as_written, deaths FROM chick_daily_mortality WHERE farm_code = $1 ORDER BY date, row_position`, [farm]),
   ]);
   return {
     rows: agg.rows.map((r) => ({ position: r.row_position, label: r.label_as_written, from: r.mn, to: r.mx, days: r.days, deaths: r.deaths })),

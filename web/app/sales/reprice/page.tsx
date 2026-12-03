@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { loadRepricePlan, datesNeedingReprice } from "@/lib/rates/repriceStore";
 import { recipientLabel } from "@/lib/sales/recipients";
@@ -10,9 +12,11 @@ export const dynamic = "force-dynamic";
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 
 export default async function RepricePage({ searchParams }: { searchParams: Promise<{ date?: string; error?: string; done?: string; before?: string; after?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/sales/reprice" />;
   const sp = await searchParams;
   const date = sp.date && iso.test(sp.date) ? sp.date : null;
-  const [day, needing] = await Promise.all([date ? loadRepricePlan(date) : Promise.resolve(null), datesNeedingReprice()]);
+  const [day, needing] = await Promise.all([date ? loadRepricePlan(farm, date) : Promise.resolve(null), datesNeedingReprice(farm)]);
   return (
     <>
       <h1>Re-price a day</h1>

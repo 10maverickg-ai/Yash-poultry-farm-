@@ -19,7 +19,9 @@ import { DataStamp } from "@/components/DataStamp";
 import { loadCostInput } from "@/lib/costs/load";
 import { dayEconomics } from "@/lib/costs/engine";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
+import { getFarmChoice } from "@/lib/farmRequest";
+import { BothToday } from "./BothToday";
 import { dmy, inr, n0, n1 } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -56,18 +58,23 @@ function Part({ tone, title, icon, intro, items, show }: { tone: "right" | "wron
 export const metadata = { title: "Today" };
 
 export default async function TodayPage() {
+  const choice = await getFarmChoice();
+  return choice === "ALL" ? <BothToday /> : <FarmToday farm={choice} />;
+}
+
+async function FarmToday({ farm }: { farm: FarmCode }) {
   const realToday = new Date().toISOString().slice(0, 10);
   const realYesterday = addDays(realToday, -1);
   // one wave of parallel reads
   const [input, costInput, extras, photoQ, queueQ, rateQ, boosters, plans] = await Promise.all([
-    loadEngineInput(),
-    loadCostInput(),
-    loadPeriodExtras(),
-    pool.query(`SELECT count(*)::int AS n FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [ACTIVE_FARM, realYesterday]),
-    pool.query(`SELECT count(*)::int AS n FROM upload_queue WHERE farm_code = $1 AND entered_date = $2 AND status IN ('waiting','reading','saved','needs_review')`, [ACTIVE_FARM, realYesterday]),
+    loadEngineInput(farm),
+    loadCostInput(farm),
+    loadPeriodExtras(farm),
+    pool.query(`SELECT count(*)::int AS n FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [farm, realYesterday]),
+    pool.query(`SELECT count(*)::int AS n FROM upload_queue WHERE farm_code = $1 AND entered_date = $2 AND status IN ('waiting','reading','saved','needs_review')`, [farm, realYesterday]),
     pool.query(`SELECT count(*)::int AS n FROM daily_egg_rates WHERE date = $1`, [realYesterday]),
-    loadBoosters(todayIST()).catch(() => null), // a missing table or a slow read never stops Today
-    planAlertsInput().catch(() => null),
+    loadBoosters(farm, todayIST()).catch(() => null), // a missing table or a slow read never stops Today
+    planAlertsInput(farm).catch(() => null),
   ]);
   const { ctx } = buildFarmCtx(input);
   after(() => refreshWeatherQuietly()); // after the page is sent: the page never waits for the weather service

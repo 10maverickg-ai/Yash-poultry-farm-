@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { getProductionSheet, type ProductionSlot } from "@/lib/production";
 import { ProductionEntryForm } from "@/components/ProductionEntryForm";
 
@@ -37,9 +39,11 @@ export default async function ProductionPage({
 }: {
   searchParams: Promise<{ date?: string; saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/production" />;
   const sp = await searchParams;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : todayISO();
-  const slots = await getProductionSheet(date);
+  const slots = await getProductionSheet(farm, date);
 
   return (
     <>

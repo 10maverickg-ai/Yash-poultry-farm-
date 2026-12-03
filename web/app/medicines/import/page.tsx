@@ -1,10 +1,13 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { MedicineImportForm } from "./MedicineImportForm";
 
 export const metadata = { title: "Import medicine lines" };
 export const dynamic = "force-dynamic";
 
-export default function MedicineImportPage() {
+export default async function MedicineImportPage() {
+  if (!(await getFarm())) return <ChooseFarm title={metadata.title} back="/medicines/import" />;
   return (
     <>
       <h1>Import medicine and vaccine lines</h1>

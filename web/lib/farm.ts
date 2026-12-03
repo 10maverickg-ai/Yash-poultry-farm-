@@ -1,5 +1,77 @@
-// Phase 2 targets Yash only (per the build brief); Anil onboarding is a later
-// phase. The schema carries farm_code everywhere, so widening this to a farm
-// picker is a UI change, not a data change.
-export const ACTIVE_FARM = "YPF";
-export const ACTIVE_FARM_NAME = "Yash Poultry Farm";
+// V22: the two farms in one app. This is the ONLY file that spells a farm code; every other file takes the farm as a value
+// (scripts/farm-code-check.mts fails the build checks if one does not). Nothing here changes while the app runs: which farm a
+// screen shows is read per request from the "farm" cookie (lib/farmRequest.ts), never kept in a shared variable.
+
+export const FARM_CODES = ["YPF", "APF"] as const;
+export type FarmCode = (typeof FARM_CODES)[number];
+/** What the switch at the top can be on: one farm, or "ALL" (both farms side by side, read-only). */
+export type FarmChoice = FarmCode | "ALL";
+export const BOTH: FarmChoice = "ALL";
+
+export const DEFAULT_FARM: FarmCode = "YPF";
+/** The other farm owned by the same family, next door (birds and chicks move between the two). */
+export const YASH: FarmCode = "YPF";
+export const ANIL: FarmCode = "APF";
+
+export interface FarmInfo {
+  code: FarmCode;
+  /** full name, as on the farms table */
+  name: string;
+  /** what the switch and the messages say */
+  short: string;
+  /** the header colour, so the farm on screen is visible at a glance */
+  colour: string;
+  /** the short name in Hindi (WhatsApp alerts) */
+  hindi: string;
+}
+
+export const FARMS: Record<FarmCode, FarmInfo> = {
+  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म" },
+  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म" },
+};
+export const BOTH_INFO = { short: "Both", name: "Both farms", colour: "#4a5563" };
+
+/** The two farms are next door: one weather record (kept under Yash farm, as before V22) serves both. */
+export const WEATHER_FARM: FarmCode = "YPF";
+
+/** The farm cookie's name and the words shown when a screen needs one farm. */
+export const FARM_COOKIE = "farm";
+export const CHOOSE_FARM_FIRST = "Choose Yash farm or Anil farm first";
+
+export function isFarmCode(v: unknown): v is FarmCode {
+  return v === "YPF" || v === "APF";
+}
+
+/** The cookie's value → a choice. Anything unknown (or no cookie) is Yash farm, as the app was before V22. */
+export function parseFarmChoice(v: string | null | undefined): FarmChoice {
+  if (v === "ALL") return "ALL";
+  return isFarmCode(v) ? v : DEFAULT_FARM;
+}
+
+export function farmShort(code: FarmCode): string {
+  return FARMS[code].short;
+}
+export function farmName(code: FarmCode): string {
+  return FARMS[code].name;
+}
+export function choiceShort(choice: FarmChoice): string {
+  return choice === "ALL" ? BOTH_INFO.name : FARMS[choice].short;
+}
+export function choiceColour(choice: FarmChoice): string {
+  return choice === "ALL" ? BOTH_INFO.colour : FARMS[choice].colour;
+}
+/** "yash" / "anil": the start of a downloaded file's name. */
+export function farmSlug(code: FarmCode): string {
+  return FARMS[code].short.split(" ")[0].toLowerCase();
+}
+export function otherFarm(code: FarmCode): FarmCode {
+  return code === "YPF" ? "APF" : "YPF";
+}
+/** The farms a choice covers, in the order they are shown (Yash first). */
+export function farmsOf(choice: FarmChoice): FarmCode[] {
+  return choice === "ALL" ? [...FARM_CODES] : [choice];
+}
+/** "Anil farm: saved." — every write names the farm it went to. */
+export function forFarm(code: FarmCode, message: string): string {
+  return `${FARMS[code].short}: ${message}`;
+}
