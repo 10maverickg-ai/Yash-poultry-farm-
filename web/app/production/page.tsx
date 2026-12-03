@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { getProductionSheet, type ProductionSlot } from "@/lib/production";
@@ -60,9 +61,9 @@ export default async function ProductionPage({
       </form>
 
       {sp.saved && (
-        <div className="saved-banner">
+        <SavedBanner farm={farm}>
           Saved. Any flagged records show their reason on the flock card below.
-        </div>
+        </SavedBanner>
       )}
 
       {slots.length === 0 ? (

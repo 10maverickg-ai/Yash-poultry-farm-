@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { notFound } from "next/navigation";
@@ -75,7 +76,7 @@ export default async function FlockDetailPage({
       <p className="flock-compare"><Link href={`/analytics/compare?a=${encodeURIComponent(flock.display_label)}`} className="btn btn-secondary">Compare this flock with another</Link> <Link href={`/analytics?view=custom&f=${encodeURIComponent(flock.display_label)}`} className="btn btn-secondary">This flock over any dates</Link></p>
       {feedPrice && <FeedPriceLine price={feedPrice} next={feedNext} link />}
       {shareTo && <ShareMenu query={shareQuery({ view: "flock", from: addDays(shareTo, -6), to: shareTo, flocks: [flock.display_label] })} what={`${flock.display_label}, the 7 days to ${dmyHH(shareTo)}: its own eggs, feed, deaths and alerts (sales and costs are kept for the whole farm).`} />}
-      {sp.saved && <div className="saved-banner">{sp.saved}</div>}
+      {sp.saved && <SavedBanner farm={farm}>{sp.saved}</SavedBanner>}
       {sp.error && <div className="error-banner">{sp.error}</div>}
       {placeholder && (
         <div className="flag-banner">

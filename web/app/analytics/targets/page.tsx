@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
@@ -93,7 +94,7 @@ export default async function TargetsPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <h1>How is our realistic target learned?</h1>
-      {sp.saved && <div className="saved-banner">{sp.saved}</div>}
+      {sp.saved && <SavedBanner farm={farm}>{sp.saved}</SavedBanner>}
       {sp.error && <div className="error-banner">{sp.error}</div>}
       <p className="muted"><Link href="/analytics">← Analytics</Link> · computed from the records up to {dmy(lastDayOfData(ctx))}</p>
 

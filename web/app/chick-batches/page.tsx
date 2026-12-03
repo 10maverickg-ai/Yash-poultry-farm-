@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { listChickBatches } from "@/lib/chickBatchLog";
@@ -26,7 +27,7 @@ export default async function ChickBatchesPage({
         number yet. Once a batch is numbered, create it properly in the Flock
         Register — nothing here converts automatically.
       </p>
-      {saved && <div className="saved-banner">Batch logged.</div>}
+      {saved && <SavedBanner farm={farm}>Batch logged.</SavedBanner>}
 
       {batches.length > 0 && (
         <div className="table-wrap">

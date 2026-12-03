@@ -1,6 +1,7 @@
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
+import { farmShort, otherFarm } from "@/lib/farm";
 import { pool } from "@/lib/db";
 import { KIND_TITLE } from "@/lib/analytics/today";
 import type { AlertKind } from "@/lib/analytics/engine";
@@ -71,7 +72,12 @@ export default async function WhatsAppSettingsPage() {
 
   return (
     <>
-      <h1>WhatsApp alerts</h1>
+      <h1>WhatsApp alerts · {farmShort(farm)}</h1>
+      <p className="card" style={{ margin: "0 0 0.75rem" }}>
+        Each farm has its own list of people. This list is for <b>{farmShort(farm)}</b>: the people on it get {farmShort(farm)}&apos;s alerts.
+        Someone who should hear about both farms is added on both lists (switch to {farmShort(otherFarm(farm))} at the top and add them there
+        too). They still get <b>one</b> message per run, with a part for each farm (&ldquo;{farmShort(farm)}: …&rdquo;).
+      </p>
       <p className="muted">
         The app sends its alerts (the same ones the <Link href="/analytics#alerts">Analytics board</Link> shows) on WhatsApp twice a day, at about 8:30 in the morning and 8:30 in the evening (India time): one message per person, with every new alert in it. If nothing is new, no message is sent. In the evening, if no register figures came in for the day, a short reminder goes once.
       </p>
@@ -101,7 +107,7 @@ export default async function WhatsAppSettingsPage() {
         </p>
       ) : (
         <>
-          <h2>Who gets the alerts</h2>
+          <h2>Who gets the {farmShort(farm)} alerts</h2>
           <section className="card stack">
             <p className="muted an-tiny" style={{ margin: 0 }}>
               Do not add the business (sending) number here: it sends the messages and cannot also receive them. The owner&apos;s own number is optional and can be switched off at any time. These numbers are personal: they are kept in a locked table of the app&apos;s database (the public key cannot read it), and only the last 4 digits are ever shown.
@@ -136,7 +142,7 @@ export default async function WhatsAppSettingsPage() {
             <TestSendForm action={sendTest} people={people.map((p) => ({ id: p.id, label: `${p.name} · ${maskPhone(p.phone_e164)}${p.active ? "" : " (switched off)"}` }))} ready={missing.length === 0} />
           </section>
 
-          <h2>What was sent (last 50)</h2>
+          <h2>What was sent about {farmShort(farm)} (last 50)</h2>
           <section className="card stack">
             {deliveries.length === 0 ? (
               <p className="muted" style={{ margin: 0 }}>Nothing yet. The first run writes its lines here (as &ldquo;dry run&rdquo; while sending is off).</p>

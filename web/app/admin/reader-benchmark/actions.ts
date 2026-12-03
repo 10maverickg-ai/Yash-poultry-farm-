@@ -1,6 +1,7 @@
 "use server";
 
-import { writeFarm } from "@/lib/farmRequest";
+import { getFarm } from "@/lib/farmRequest";
+import { CHOOSE_FARM_FIRST } from "@/lib/farm";
 
 import { revalidatePath } from "next/cache";
 import { pool } from "@/lib/db";
@@ -23,7 +24,8 @@ export async function uploadBenchmarkPhotoAction(
   _prev: UploadBenchmarkPhotoOutcome | null,
   formData: FormData
 ): Promise<UploadBenchmarkPhotoOutcome> {
-  const farm = await writeFarm();
+  const farm = await getFarm();
+  if (!farm) return { error: `${CHOOSE_FARM_FIRST}.`, success: false };
   const key = formData.get("key");
   const configured = process.env.READER_BENCHMARK_KEY;
   if (!configured || typeof key !== "string" || key !== configured) {

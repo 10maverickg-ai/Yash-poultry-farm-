@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { getEggStockDay } from "@/lib/eggstock";
@@ -53,10 +54,10 @@ export default async function EggStockPage({
       </form>
 
       {sp.saved && (
-        <div className="saved-banner">
+        <SavedBanner farm={farm}>
           Saved. Sale lines have matching rows on the Sales page; any balance
           mismatch shows as a flag above the form.
-        </div>
+        </SavedBanner>
       )}
 
       <section className="card" aria-label="Ledger by group">

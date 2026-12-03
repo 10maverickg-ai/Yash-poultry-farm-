@@ -1,6 +1,7 @@
 "use server";
 
-import { writeFarm } from "@/lib/farmRequest";
+import { getFarm } from "@/lib/farmRequest";
+import { forFarm, CHOOSE_FARM_FIRST } from "@/lib/farm";
 
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
@@ -18,8 +19,9 @@ export interface ImportState {
 // Preview / dry run (default) or import. Never overwrites a day that already exists unless "replace" is ticked on the
 // import step. Never calls the reader / Anthropic. Rows are stored like hand-entered days, tagged "paper history import".
 export async function paperHistoryAction(_prev: ImportState | null, formData: FormData): Promise<ImportState> {
+  const farm = await getFarm();
+  if (!farm) return { mode: "error", message: `${CHOOSE_FARM_FIRST}. Nothing was saved.` };
   try {
-    const farm = await writeFarm();
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) return { mode: "error", message: "Choose a CSV or Excel file first." };
     if (file.size > 5_000_000) return { mode: "error", message: "The file is bigger than 5 MB. Split it into years." };
@@ -59,7 +61,7 @@ export async function paperHistoryAction(_prev: ImportState | null, formData: Fo
     });
     revalidatePath("/analytics");
     revalidatePath("/analytics/targets");
-    return { mode: "imported", message: `Imported ${written} day${written === 1 ? "" : "s"}; skipped ${skipped}. They are tagged “${IMPORT_SOURCE_TAG}”, and the realistic target now learns from them.`, report, written, skipped };
+    return { mode: "imported", message: forFarm(farm, `Imported ${written} day${written === 1 ? "" : "s"}; skipped ${skipped}. They are tagged “${IMPORT_SOURCE_TAG}”, and the realistic target now learns from them.`), report, written, skipped };
   } catch (e) {
     return { mode: "error", message: e instanceof Error ? e.message : "Could not read the file." };
   }

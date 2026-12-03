@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
@@ -90,7 +91,7 @@ export default async function MedicinesPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <h1>Medicines &amp; vaccines</h1>
-      {sp.saved && <div className="saved-banner">{sp.saved}</div>}
+      {sp.saved && <SavedBanner farm={farm}>{sp.saved}</SavedBanner>}
       {sp.error && <div className="error-banner">{sp.error}</div>}
       <p className="muted">
         Pick the medicine or vaccine from the list, tick the flocks that got it, and save. One line is kept for each flock. The cost is optional; a line with a cost counts in the monthly cost on the <Link href="/purchases">Costs screen</Link>.

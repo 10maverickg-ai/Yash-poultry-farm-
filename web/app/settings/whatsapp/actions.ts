@@ -1,6 +1,7 @@
 "use server";
 
-import { writeFarm } from "@/lib/farmRequest";
+import { getFarm, writeFarm } from "@/lib/farmRequest";
+import { forFarm, CHOOSE_FARM_FIRST } from "@/lib/farm";
 
 // V21: Settings → WhatsApp alerts. Add / change / switch off a person, and "Send a test message".
 // A number is only ever written to alert_recipients; it is never returned to the screen in full, never logged, never in a URL.
@@ -17,8 +18,9 @@ const LANGS = new Set(["en", "hi", "both"]);
 
 /** Add a person (no id) or change one (id). An empty number when changing keeps the number already saved. */
 export async function saveRecipient(_prev: FormState | null, form: FormData): Promise<FormState> {
+  const farm = await getFarm();
+  if (!farm) return { ok: false, message: `${CHOOSE_FARM_FIRST}. Nothing was saved.` };
   try {
-    const farm = await writeFarm();
     if (!(await tablesReady(pool))) return NO_TABLES;
     const id = Number(form.get("id") ?? 0) || null;
     const name = String(form.get("name") ?? "").trim().slice(0, 60);
@@ -43,7 +45,7 @@ export async function saveRecipient(_prev: FormState | null, form: FormData): Pr
       await pool.query(`INSERT INTO alert_recipients (farm_code, name, phone_e164, language, active) VALUES ($1, $2, $3, $4, $5)`, [farm, name, e164, language, active]);
     }
     revalidatePath("/settings/whatsapp");
-    return { ok: true, message: id ? `Saved the changes for ${name}.` : `Added ${name}.${active ? " They get the alerts from the next run." : " Switched off for now."}` };
+    return { ok: true, message: forFarm(farm, id ? `Saved the changes for ${name}.` : `Added ${name}.${active ? " They get the alerts from the next run." : " Switched off for now."}`) };
   } catch (err) {
     if ((err as { code?: string })?.code === "23505") return { ok: false, message: "This number is already in the list." };
     return { ok: false, message: "Not saved just now: try again in a minute." };
@@ -65,8 +67,9 @@ export async function setRecipientActive(form: FormData): Promise<void> {
 
 /** "Send a test message" to ONE person: works as soon as the token and phone number id are in Vercel, even with alerts off. */
 export async function sendTest(_prev: FormState | null, form: FormData): Promise<FormState> {
+  const farm = await getFarm();
+  if (!farm) return { ok: false, message: `${CHOOSE_FARM_FIRST}. Nothing was sent.` };
   try {
-    const farm = await writeFarm();
     if (!(await tablesReady(pool))) return { ok: false, message: "Not sent: the WhatsApp tables (migration 0054) are not in this database." };
     const id = Number(form.get("recipient") ?? 0);
     if (!id) return { ok: false, message: "Choose who gets the test message." };

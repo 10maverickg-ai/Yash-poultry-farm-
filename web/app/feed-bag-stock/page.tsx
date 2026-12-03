@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { getFeedBagStockDay } from "@/lib/feedBagStock";
@@ -42,10 +43,10 @@ export default async function FeedBagStockPage({
       </form>
 
       {sp.saved && (
-        <div className="saved-banner">
+        <SavedBanner farm={farm}>
           Saved. Arithmetic and cross-check mismatches are flagged on the
           group card.
-        </div>
+        </SavedBanner>
       )}
 
       <FeedBagStockForm key={date} date={date} day={day} />

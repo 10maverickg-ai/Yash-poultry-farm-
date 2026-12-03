@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
@@ -97,7 +98,7 @@ export default async function SalesPage({
         there is no separate sales register. Open a row to set type, grade, or the optional price (never
         on paper).
       </p>
-      {saved && <div className="saved-banner">Sale details saved.</div>}
+      {saved && <SavedBanner farm={farm}>Sale details saved.</SavedBanner>}
 
       {months.length > 0 && (
         <div className="card">

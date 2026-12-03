@@ -1,6 +1,7 @@
 "use server";
 
-import { writeFarm } from "@/lib/farmRequest";
+import { getFarm } from "@/lib/farmRequest";
+import { CHOOSE_FARM_FIRST } from "@/lib/farm";
 
 import { savedDaySummary } from "@/lib/uploadQueue/store";
 import { friendlyReaderError } from "@/lib/reader/friendlyError";
@@ -153,7 +154,8 @@ export async function uploadAndExtractDailyProduction(
   _prev: UploadOutcome | null,
   formData: FormData
 ): Promise<UploadOutcome> {
-  const farm = await writeFarm();
+  const farm = await getFarm();
+  if (!farm) return { ...EMPTY, error: `${CHOOSE_FARM_FIRST}. Nothing was read or saved.` };
   const file = formData.get("photo");
   const dateHint = formData.get("date");
   if (!(file instanceof File) || file.size === 0) {

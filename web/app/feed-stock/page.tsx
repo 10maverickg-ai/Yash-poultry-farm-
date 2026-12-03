@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { getFeedStockSheet } from "@/lib/feed";
@@ -42,9 +43,9 @@ export default async function FeedStockPage({
       </form>
 
       {sp.saved && (
-        <div className="saved-banner">
+        <SavedBanner farm={farm}>
           Saved. Balance mismatches are flagged on the material row.
-        </div>
+        </SavedBanner>
       )}
 
       <FeedStockForm key={date} date={date} slots={slots} />

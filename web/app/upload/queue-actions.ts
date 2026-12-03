@@ -1,6 +1,7 @@
 "use server";
 
-import { writeFarm } from "@/lib/farmRequest";
+import { getFarm, writeFarm } from "@/lib/farmRequest";
+import { CHOOSE_FARM_FIRST } from "@/lib/farm";
 
 import { revalidatePath } from "next/cache";
 import { uploadRegisterPhoto, photoProblem } from "@/lib/storage";
@@ -19,8 +20,9 @@ export interface EnqueueResult {
 // one, so a failure on one never loses the others, and everything already
 // stored stays in the queue even if the browser is closed.
 export async function enqueuePhoto(formData: FormData): Promise<EnqueueResult> {
+  const farm = await getFarm();
+  if (!farm) return { ok: false, error: `${CHOOSE_FARM_FIRST}. The photo was not stored.`, status: null };
   try {
-    const farm = await writeFarm();
     const file = formData.get("photo");
     const date = formData.get("date");
     if (!(file instanceof File) || file.size === 0) return { ok: false, error: "No photo received.", status: null };
@@ -46,7 +48,8 @@ export interface ProcessResult {
 // Reads the next waiting photo with the current reader. Never throws and never
 // touches any other photo: whatever happens is written to THIS photo's row.
 export async function processNext(): Promise<ProcessResult> {
-  const farm = await writeFarm();
+  const farm = await getFarm();
+  if (!farm) return { done: true, id: null, status: null };
   let claimed: Awaited<ReturnType<typeof claimNext>> = null;
   try {
     claimed = await claimNext(farm);

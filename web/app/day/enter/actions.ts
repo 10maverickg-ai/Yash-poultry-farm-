@@ -1,6 +1,7 @@
 "use server";
 
-import { writeFarm } from "@/lib/farmRequest";
+import { getFarm } from "@/lib/farmRequest";
+import { forFarm, CHOOSE_FARM_FIRST } from "@/lib/farm";
 
 import { withTransaction, pool } from "@/lib/db";
 import { insertDailyProductionRow } from "@/lib/extraction/writeDailyProduction";
@@ -48,8 +49,9 @@ function resolvedLedger(section: "big" | "small", l: LedgerDay, produced: number
  * "manual entry". Anything that does not tie is saved anyway and FLAGGED (the app never rejects a day); nothing is guessed.
  */
 export async function saveManualDay(_prev: DayState | null, formData: FormData): Promise<DayState> {
+  const farm = await getFarm();
+  if (!farm) return { ok: false, message: `${CHOOSE_FARM_FIRST}. Nothing was saved.` };
   try {
-    const farm = await writeFarm();
     const day = parseDay(String(formData.get("payload") ?? ""));
     if (!day) return { ok: false, message: "The page could not be read. Reload it and try again; nothing was saved." };
     const checks = checkDay(day);
@@ -122,7 +124,7 @@ export async function saveManualDay(_prev: DayState | null, formData: FormData):
       ok: true,
       date: day.date,
       problems: [...bad, ...flags.filter((f) => !bad.some((b) => f.includes(b.slice(0, 20))))],
-      message: `${day.date} is saved: ${withData.length} flock rows, the feed box, the egg ledgers and the chick rows${bad.length ? `. ${bad.length} thing${bad.length === 1 ? "" : "s"} did not tie and ${bad.length === 1 ? "is" : "are"} flagged for review.` : ". Everything ties."}`,
+      message: forFarm(farm, `${day.date} is saved: ${withData.length} flock rows, the feed box, the egg ledgers and the chick rows${bad.length ? `. ${bad.length} thing${bad.length === 1 ? "" : "s"} did not tie and ${bad.length === 1 ? "is" : "are"} flagged for review.` : ". Everything ties."}`),
     };
   } catch (e) {
     return { ok: false, message: `The day could not be saved just now (${e instanceof Error ? e.message.slice(0, 120) : "unknown error"}). Nothing on this screen was lost; try again in a moment.` };

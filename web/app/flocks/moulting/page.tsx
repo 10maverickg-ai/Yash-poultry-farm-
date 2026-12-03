@@ -1,3 +1,4 @@
+import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { listMoulting } from "@/lib/flocklife/load";
@@ -20,7 +21,7 @@ export default async function MoultingPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <h1>Moulting</h1>
-      {sp.saved && <div className="saved-banner">{sp.saved}</div>}
+      {sp.saved && <SavedBanner farm={farm}>{sp.saved}</SavedBanner>}
       {sp.error && <div className="error-banner">{sp.error}</div>}
       <p className="muted">
         Enter the day the moult started. While a flock is moulting there are no zero-feed or production-drop alerts for it. Expected feed per bird per day:
