@@ -1,5 +1,6 @@
 import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
+import { FarmTag } from "@/components/FarmTag";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { notFound } from "next/navigation";
 import { isPlaceholderDate } from "@/lib/ageWeeks";
@@ -44,7 +45,7 @@ export default async function FlockDetailPage({
   const { id } = await params;
   const flock = await getFlock(farm, id);
   if (!flock) notFound();
-  const [history, sheds, stageEvents, movements, sameLabel] = await Promise.all([getLabelHistory(id), listSheds(farm), getStageHistory(id), getFlockMovements(id), sameLabelFlocks(id, flock.display_label)]);
+  const [history, sheds, stageEvents, movements, sameLabel] = await Promise.all([getLabelHistory(id), listSheds(farm), getStageHistory(id), getFlockMovements(id), sameLabelFlocks(farm, id, flock.display_label)]);
   let card: ReturnType<typeof flockCards>[number] | null = null;
   let hh: ReturnType<typeof flockHenHoused> = null;
   let shareTo: string | null = null; // V18: the flock's last day with data (its share file covers the 7 days up to it)
@@ -69,7 +70,7 @@ export default async function FlockDetailPage({
   return (
     <>
       <h1>
-        Flock {flock.display_label}{" "}
+        Flock {flock.display_label}{flock.current_shed ? ` · shed ${flock.current_shed}` : ""} <FarmTag farm={farm} />{" "}
         <span className={`badge badge-${flock.status}`}>{flock.status}</span>
       </h1>
 

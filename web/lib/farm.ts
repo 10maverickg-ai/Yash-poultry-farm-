@@ -23,11 +23,17 @@ export interface FarmInfo {
   colour: string;
   /** the short name in Hindi (WhatsApp alerts) */
   hindi: string;
+  /**
+   * V22 B: the biggest egg sale that is a LOCAL sale (rate + ₹0.01 an egg); a bigger one is Farmfresh (rate − ₹0.03).
+   * Yash farm: 150 eggs (unchanged). Anil farm: 500 trays (owner: up to about 400 trays, 450 included, is local; more than
+   * 500 trays is Farmfresh; 400 to 500 is local).
+   */
+  localSaleMaxEggs: number;
 }
 
 export const FARMS: Record<FarmCode, FarmInfo> = {
-  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म" },
-  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म" },
+  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150 },
+  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 500 * 30 },
 };
 export const BOTH_INFO = { short: "Both", name: "Both farms", colour: "#4a5563" };
 

@@ -74,7 +74,7 @@ export async function syncSaleForEntry(
         [entry.linkedSaleId, date, qty, section]
       );
     } else {
-      const kind = classifySale({ category: entry.category, label: entry.labelAsWritten, eggs: qty });
+      const kind = classifySale({ category: entry.category, label: entry.labelAsWritten, eggs: qty, farm: farmCode });
       // Price from that day's BAFTA rate; a day without its own rate reuses the
       // previous day's for up to 3 days ("rate not updated" on the Sales page);
       // beyond that the row is created unpriced rather than guessed.

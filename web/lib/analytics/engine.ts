@@ -602,7 +602,7 @@ export function breedName(breed: string | null | undefined): string {
   const key = breedKey(breed);
   if (key === "BV300") return "BV300";
   if (key === "BOVANS_WHITE") return "Bovans White";
-  return (breed ?? "").trim() || "unknown breed";
+  return (breed ?? "").trim() || "breed not set";
 }
 
 /** Why a flock has (or has no) age-based target: lets the screens say one clear thing instead of a generic chip. */
@@ -616,6 +616,9 @@ export function stdFor(ctx: Ctx, flock: FlockRef | undefined, asOf: string): { s
   const key = breedKey(flock.breed);
   const name = breedName(flock.breed);
   const table = key === "BV300" ? ctx.stdByAge : key ? ctx.stdByBreed.get(key) : undefined;
+  // V22 C3: no breed written for the flock = no book to compare with (never assumed to be BV300)
+  if (!key)
+    return { std: null, age, why: "breed not set: set the breed on the Flocks screen. Until then this flock is not compared with any breeder's table (its own 7-day-average alerts still apply)", reason: "no_breed_ref" };
   if (!table || table.size === 0)
     return { std: null, age, why: `no target table loaded for ${name}; this flock is not compared with another breed's table (its own 7-day-average alerts still apply)`, reason: "no_breed_ref" };
   const s = table.get(age);

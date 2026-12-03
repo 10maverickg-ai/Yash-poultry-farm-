@@ -21,12 +21,12 @@ export async function getFlockMovements(flockId: string): Promise<MovementRow[]>
 }
 
 /** Other flocks that have carried the same display label (labels are reused; flocks are told apart by their id). */
-export async function sameLabelFlocks(flockId: string, label: string): Promise<{ id: string; name: string; from: string; to: string | null }[]> {
+export async function sameLabelFlocks(farm: FarmCode, flockId: string, label: string): Promise<{ id: string; name: string; from: string; to: string | null }[]> {
   const { rows } = await pool.query(
     `SELECT h.flock_internal_id AS id, f.display_label AS name, h.effective_from, h.effective_to
        FROM flock_label_history h JOIN flocks f USING (flock_internal_id)
-      WHERE h.display_label = $1 AND h.flock_internal_id <> $2 ORDER BY h.effective_from`,
-    [label, flockId]
+      WHERE h.display_label = $1 AND h.flock_internal_id <> $2 AND f.farm_code = $3 ORDER BY h.effective_from`,
+    [label, flockId, farm]
   );
   return rows.map((r) => ({ id: r.id, name: r.name, from: String(r.effective_from).slice(0, 10), to: r.effective_to ? String(r.effective_to).slice(0, 10) : null }));
 }

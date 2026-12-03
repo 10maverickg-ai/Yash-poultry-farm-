@@ -8,6 +8,7 @@
 // the owner confirms this the first time a non-zero subsidy appears). Big
 // eggs sell at effective - 0.03, small at effective - 0.25.
 
+import { FARMS, type FarmCode } from "../farm";
 export interface ParsedRate {
   date: string | null; // YYYY-MM-DD read from the message; null if none found
   per100: number;
@@ -135,12 +136,14 @@ export type SaleKind = "farmfresh" | "local";
 
 /**
  * Farmfresh or local? A ledger line categorised local_sale, a label that says
- * "local", or any lot up to SMALL_LOT_MAX_EGGS is local (a person's name is
+ * "local", or any lot up to the farm's local-sale size is local (a person's name is
  * categorised local_sale by the ledger step). Everything else sold is Farmfresh.
+ * V22: the size is per farm (lib/farm.ts localSaleMaxEggs): Yash farm 150 eggs as before (also when no farm is given),
+ * Anil farm 500 trays.
  */
-export function classifySale(input: { category: string | null; label: string; eggs: number }): SaleKind {
+export function classifySale(input: { category: string | null; label: string; eggs: number; farm?: FarmCode }): SaleKind {
   if (input.category === "local_sale") return "local";
-  if (Math.abs(input.eggs) <= SMALL_LOT_MAX_EGGS) return "local";
+  if (Math.abs(input.eggs) <= (input.farm ? FARMS[input.farm].localSaleMaxEggs : SMALL_LOT_MAX_EGGS)) return "local";
   if (/\blocal\b/i.test(input.label)) return "local";
   return "farmfresh";
 }
