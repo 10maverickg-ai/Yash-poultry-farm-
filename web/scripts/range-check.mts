@@ -25,6 +25,9 @@ const cost: CostInput = {
     { type: "labour_month", value: 250000, effectiveFrom: "2026-08-01", month: null },
     { type: "packing_per_tray", value: 4, effectiveFrom: "2026-08-01", month: null },
     { type: "electricity_month", value: 100000, effectiveFrom: "2026-08-01", month: "2026-08" },
+    // V22: a cost the farm has never entered leaves profit blank, so this made-up farm has entered diesel and miscellaneous too
+    { type: "diesel_month_default", value: 10000, effectiveFrom: "2026-08-01", month: null },
+    { type: "miscellaneous_month_default", value: 30000, effectiveFrom: "2026-08-01", month: null },
   ],
   purchases: [], diesel: [],
   prod: dpAll.map((r) => ({ date: r.date, flockId: r.flock_internal_id, eggs: r.eggs_total ?? 0, feedBags: r.feed_bags ?? 0, birds: r.bird_population ?? 0 })),

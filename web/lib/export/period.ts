@@ -10,7 +10,7 @@ import { readRange, type Param } from "@/lib/analytics/rangeParams";
 import { compareRows, compareSide, readCompare } from "@/lib/analytics/compare";
 import { SEGMENT_NAME, type SegFilter } from "@/lib/analytics/engine";
 import { BAG_KG, dayEconomics, periodEconomics, type CostInput } from "@/lib/costs/engine";
-import { farmAverages } from "@/lib/costs/costWords";
+import { farmAverages, neverEnteredNote } from "@/lib/costs/costWords";
 import type { Dataset } from "./types";
 import { compareSheet, HD_NOTE } from "./compareSheet";
 
@@ -100,6 +100,9 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
     ...(farm ? [moneyNote(cost)] : []),
   ];
   if (s.money.missing.length) notes.push(`MISSING, not zero: ${s.money.missing.join(", ")}. Cost is understated and profit overstated until these are entered.`);
+  // V22 A6: a cost never entered for this farm leaves the profit blank on every row and in the total (no formula either)
+  const never = farm ? s.money.neverEntered : [];
+  if (never.length) notes.push(neverEnteredNote(never));
   const columns: Dataset["columns"] = [
     { key: "date", header: "Date", type: "date", width: 13 },
     { key: "eggs", header: "Eggs", type: "int", width: 11, total: true },
@@ -112,12 +115,12 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
     columns.push(
       { key: "revenue", header: "Egg revenue ₹", type: "num", width: 14, total: true },
       { key: "cost", header: "Cost so far ₹ (estimate)", type: "num", width: 16, ...(seg === "all" ? { total: true } : {}) },
-      { key: "profit", header: "Profit ₹ (estimate)", type: "num", width: 15, ...(seg !== "all" ? {} : { totalFormula: (f: number, l: number, L: Record<string, string>) => `SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l})` }) }
+      { key: "profit", header: "Profit ₹ (estimate)", type: "num", width: 15, ...(seg !== "all" || never.length ? {} : { totalFormula: (f: number, l: number, L: Record<string, string>) => `SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l})` }) }
     );
   }
   const formulas: Record<string, (r: number) => string> = {
     hd: (r: number) => `IF(C${r}>0,B${r}/C${r}*100,"")`,
-    ...(seg === "all" && farm ? { profit: (r: number) => `IF(G${r}>0,G${r}-H${r},"")` } : {}),
+    ...(seg === "all" && farm && !never.length ? { profit: (r: number) => `IF(G${r}>0,G${r}-H${r},"")` } : {}),
   };
   const dayRevenue = (d: string) => extras.sales.filter((x) => x.date === d && (seg === "all" || ledgerSegment(ctx, x.grade === "small" ? "small" : "big", d) === seg)).reduce((t, x) => t + (x.amount ?? 0), 0);
   const rows = s.series.map((d) => {
@@ -127,7 +130,7 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
     const split = seg === "all";
     const e = split ? dayEconomics(cost, d.date) : null;
     const revenue = split ? e!.revenue : dayRevenue(d.date);
-    return { ...base, revenue, cost: e ? e.cost.total : null, profit: e && e.revenue ? e.revenue - e.cost.total : null };
+    return { ...base, revenue, cost: e ? e.cost.total : null, profit: e && e.revenue && !never.length ? e.revenue - e.cost.total : null };
   });
   const eggsFed = s.series.map((d) => {
     const fed = rowsOn(ctx, d.date, seg, only).filter((r) => r.feed != null);
@@ -157,6 +160,8 @@ export async function periodDataset(farm: FarmCode, kind: PeriodKind, p: string,
     moneyNote(cost),
   ];
   if (s.money.missing.length) notes.push(`MISSING, not zero: ${s.money.missing.join(", ")}. Cost is understated and profit overstated until these are entered.`);
+  const never = s.money.neverEntered; // V22 A6
+  if (never.length) notes.push(neverEnteredNote(never));
   const common = [
     { key: "eggs", header: "Eggs", type: "int" as const, width: 11, total: true },
     { key: "birddays", header: "Bird-days", type: "int" as const, width: 11, total: true },
@@ -165,7 +170,7 @@ export async function periodDataset(farm: FarmCode, kind: PeriodKind, p: string,
     { key: "feed", header: "Feed (bags)", type: "int" as const, width: 11, total: true },
     { key: "revenue", header: "Egg revenue ₹", type: "num" as const, width: 14, total: true },
     { key: "cost", header: "Cost so far ₹ (estimate)", type: "num" as const, width: 16, ...(seg === "all" ? { total: true } : {}) },
-    { key: "profit", header: "Profit ₹ (estimate)", type: "num" as const, width: 15, ...(seg !== "all" ? {} : { totalFormula: (f: number, l: number, L: Record<string, string>) => `SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l})` }) },
+    { key: "profit", header: "Profit ₹ (estimate)", type: "num" as const, width: 15, ...(seg !== "all" || never.length ? {} : { totalFormula: (f: number, l: number, L: Record<string, string>) => `SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l})` }) },
   ];
   const rows = monthsWithin(range).map((m) => summarizePeriod(ctx, cost, extras, m, seg)).filter((m) => m.daysWithData > 0).map((m) => ({
     month: m.range.from,
@@ -197,7 +202,7 @@ export async function periodDataset(farm: FarmCode, kind: PeriodKind, p: string,
     notes,
     formulas: {
       hd: (r) => `IF(D${r}>0,C${r}/D${r}*100,"")`,
-      ...(seg === "all" ? { profit: (r: number) => `IF(H${r}>0,H${r}-I${r},"")` } : {}),
+      ...(seg === "all" && !never.length ? { profit: (r: number) => `IF(H${r}>0,H${r}-I${r},"")` } : {}),
     },
   }, monthEggsFed, rows.map((r) => fcrOf(ctx, ctx.input.prod.filter((x) => x.date.startsWith(String(r.month).slice(0, 7)) && (seg === "all" || segmentOn(ctx, x.flockId, x.date) === seg)))));
 }

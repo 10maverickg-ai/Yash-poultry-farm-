@@ -3,9 +3,10 @@
 import { loadCostInput } from "../lib/costs/load";
 import { monthEconomics } from "../lib/costs/engine";
 import { pool } from "../lib/db";
+import { YASH } from "../lib/farm";
 
 const inr = (x: number) => Math.round(x).toLocaleString("en-IN");
-const input = await loadCostInput();
+const input = await loadCostInput(YASH);
 const months = [...new Set(input.prod.map((p) => p.date.slice(0, 7)))].sort();
 const dim = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
 console.log("feed price in force:", input.settings.filter((s) => s.type === "feed_per_kg").map((s) => `₹${s.value}/kg from ${s.effectiveFrom}`).join("; "));

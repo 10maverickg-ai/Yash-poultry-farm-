@@ -1,19 +1,20 @@
 // V18 B3: an actual egg weight stored in egg_weight_samples reaches the FCR. Uses the database in DATABASE_URL and leaves nothing behind.
 //   npx tsx scripts/eggweight-db-check.mts
 import { pool } from "../lib/db";
+import { YASH } from "../lib/farm";
 import { loadEngineInput } from "../lib/analytics/load";
 import { buildCtx } from "../lib/analytics/engine";
 import { eggWeightFor, fcrLabel, flockFcr } from "../lib/analytics/fcr";
 
 let bad = 0;
 const ok = (name: string, cond: boolean, detail = "") => { if (!cond) bad++; console.log(`${cond ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`); };
-const flock = (await pool.query(`SELECT flock_internal_id AS id, display_label FROM flocks WHERE display_label = 'BAB-5'`)).rows[0];
+const flock = (await pool.query(`SELECT flock_internal_id AS id, display_label FROM flocks WHERE farm_code = $1 AND display_label = 'BAB-5'`, [YASH])).rows[0];
 const last = (await pool.query(`SELECT max(date)::text AS d FROM daily_production WHERE deleted_at IS NULL AND flock_internal_id = $1`, [flock.id])).rows[0].d as string;
-const before = buildCtx(await loadEngineInput());
+const before = buildCtx(await loadEngineInput(YASH));
 ok("no weighing stored: the standard egg weight is used", eggWeightFor(before, flock.id, last).source === "standard" && fcrLabel(flockFcr(before, flock.id, last).week) === "FCR (estimated from standard egg weight)");
 const ins = await pool.query(`INSERT INTO egg_weight_samples (flock_internal_id, date, avg_egg_weight_g, eggs_weighed, note) VALUES ($1, $2, 61.5, 30, 'eggweight-db-check') RETURNING id`, [flock.id, last]);
 try {
-  const after = buildCtx(await loadEngineInput());
+  const after = buildCtx(await loadEngineInput(YASH));
   const w = eggWeightFor(after, flock.id, last);
   ok("a stored weighing is loaded and preferred for that flock and day", w.source === "actual" && w.grams === 61.5, JSON.stringify(w));
   ok("the FCR label says which weight was used", /actual egg weight/.test(fcrLabel(flockFcr(after, flock.id, last).day)));

@@ -68,3 +68,7 @@ export function overheadNote(settings: Parameters<typeof farmAverages>[0], day: 
   const a = farmAverages(settings, day);
   return `Averages, used where there is no real figure and marked "average": electricity ${a.electricity} for a month without a bill, diesel ${a.diesel} for a month without a diesel entry, miscellaneous ${a.miscellaneous} (vaccines, repairs, transport, vet, anything else). Monthly costs are spread over the days of the month; a month still running counts its days so far.${a.medicinesInFeedFrom ? ` Medicines and vaccines are inside the feed price from ${a.medicinesInFeedFrom}.` : ""} Interest and top dressing: not entered. There is no rent line.`;
 }
+
+/** V22 A6: why a download leaves the profit blank, in the owner's words (a cost never entered for this farm). */
+export const neverEnteredNote = (never: string[]) =>
+  `PROFIT LEFT BLANK: ${never.join(", ")} ${never.length === 1 ? "has" : "have"} never been entered for this farm, so any profit would be a made-up number. Enter ${never.length === 1 ? "it" : "them"} on Buy → Purchases & costs.`;

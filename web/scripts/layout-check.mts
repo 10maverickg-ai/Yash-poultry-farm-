@@ -14,19 +14,19 @@
 //   - the page errors.
 // It also opens the Share / Download menu and a Feed formulas card (the ingredient table) and checks again.
 //
-// V22: every page is opened for each farm choice (the "farm" cookie: Yash farm, Anil farm, Both; FARMS=YPF,APF,ALL) at
+// V22: every page is opened for each farm choice (the "farm" cookie: Yash farm, Anil farm, Both; FARMS= takes the codes from lib/farm.ts and ALL, comma-separated) at
 // 360 and 390 px (iPhone) and 820 px (iPad, WIDTHS=360,390,820). It also fails when the farm switch is missing, does not have
 // three buttons, a button is under 44 px or its name is cut, the switch sticks out, the button that is on is not the farm
 // chosen, or the farm strip (the farm's name) is not at the top of the screen after scrolling.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright is loaded at run time, untyped here */
 import { createRequire } from "node:module";
-import { BOTH_INFO, FARM_COOKIE, FARMS, parseFarmChoice, type FarmChoice } from "../lib/farm.ts";
+import { BOTH, BOTH_INFO, FARM_CODES, FARM_COOKIE, FARMS, parseFarmChoice, type FarmChoice } from "../lib/farm.ts";
 
 const require = createRequire(import.meta.url);
 const BASE = process.argv[2] ?? process.env.BASE ?? "http://localhost:3111";
 const ENGINE = process.env.ENGINE ?? "chromium";
 const WIDTHS = (process.env.WIDTHS ?? "360,390,820").split(",").map(Number);
-const CHOICES: FarmChoice[] = (process.env.FARMS ?? "YPF,APF,ALL").split(",").map((c) => parseFarmChoice(c.trim()));
+const CHOICES: FarmChoice[] = (process.env.FARMS ?? [...FARM_CODES, BOTH].join(",")).split(",").map((c) => parseFarmChoice(c.trim()));
 const switchWords = (c: FarmChoice) => (c === "ALL" ? BOTH_INFO.short : FARMS[c].short);
 const TEXT = (process.env.TEXT ?? "100").split(",").map(Number);
 // PAGES=/analytics/targets,/sales checks only those pages again (the extra menu checks are skipped then)
@@ -162,7 +162,8 @@ for (const w of WIDTHS) {
     const sum = p.locator("details.sh-menu > summary").first();
     // (Both shows the two farms' totals side by side, without the Share / Download menu)
     if (await sum.count()) { await sum.click(); await p.waitForTimeout(150); await check(p, `${F} ${w}px text ${text}% /analytics with Share / Download open`, w, choice); }
-    else if (choice !== "ALL") ok(`${ENGINE} ${F} ${w}px /analytics has a Share / Download menu`, false);
+    // (a farm with no days yet has nothing to share: the page says so and has no menu)
+    else if (choice !== BOTH && !/No days have been entered/.test(await p.innerText("main"))) ok(`${ENGINE} ${F} ${w}px /analytics has a Share / Download menu`, false);
     // Feed formulas: one card opened (ingredient table), then a second card tapped open too
     await open("/feed-formulas");
     const cards = p.locator("details.ff-card > summary");

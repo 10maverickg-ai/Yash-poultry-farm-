@@ -27,6 +27,10 @@ const cost: CostInput = {
     { type: "feed_per_kg", value: 30, effectiveFrom: "2026-08-01", month: null },
     { type: "labour_month", value: 250000, effectiveFrom: "2026-08-01", month: null },
     { type: "packing_per_tray", value: 4, effectiveFrom: "2026-08-01", month: null },
+    // V22: a cost the farm has never entered leaves profit blank, so this made-up farm has entered every cost
+    { type: "electricity_month_default", value: 40000, effectiveFrom: "2026-08-01", month: null },
+    { type: "diesel_month_default", value: 10000, effectiveFrom: "2026-08-01", month: null },
+    { type: "miscellaneous_month_default", value: 30000, effectiveFrom: "2026-08-01", month: null },
   ],
   purchases: [], diesel: [],
   prod: j("dp").map((r: any) => ({ date: r.date, flockId: r.flock_internal_id, eggs: r.eggs_total ?? 0, feedBags: r.feed_bags ?? 0, birds: r.bird_population ?? 0 })),
@@ -81,6 +85,16 @@ if (has("2026-11-06") && has("2026-11-19")) {
 // ---- 13–19 Nov, whole farm, everything ticked ----
 const W = share({ view: "week", from: "2026-11-13", to: "2026-11-19" });
 const sw = summarizeRange(ctx, cost, extras, makeRange("2026-11-13", "2026-11-19"));
+// V22 A6: the same farm without its diesel row: diesel was never entered, so the file leaves the profit blank everywhere
+// (the Summary, every day, the totals row) with no formula that would bring a number back in Excel, and says why
+{
+  const noDiesel: CostInput = { ...cost, settings: cost.settings.filter((x) => x.type !== "diesel_month_default") };
+  const f = buildShare(ctx, noDiesel, extras, readShareChoice(ctx, { view: "week", from: "2026-11-13", to: "2026-11-19" }, TODAY), NOW);
+  const S = sheet(f, "Summary"), D = sheet(f, "Days");
+  ok("never entered (diesel): Summary profit and profit per tray blank", cell(S, "Profit (estimate: egg revenue − cost)", "whole") == null && cell(S, "Profit per tray sold (estimate)", "whole") == null);
+  ok("never entered (diesel): every day's profit blank, no profit formula on the rows or the totals", col(D, "profit").every((v) => v == null) && !D.formulas?.profit && !D.columns.find((c) => c.key === "profit")?.totalFormula);
+  ok("never entered (diesel): the Summary and Days notes say why and where to enter it", [S, D].every((x) => x.notes.some((n) => n.startsWith("PROFIT LEFT BLANK: diesel has never been entered"))));
+}
 {
   ok("13–19 Nov whole farm, everything ticked: Summary, Flocks, Days, Sales, Costs, Alerts (= what the panel promises)", W.sheets.map((s) => s.name).join() === "Summary,Flocks,Days,Sales,Costs,Alerts" && sheetsFor([...BLOCKS], { farmLevel: true, compare: false }).join() === W.sheets.map((s) => s.name).join());
   const S = sheet(W, "Summary");

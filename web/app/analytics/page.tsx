@@ -139,7 +139,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
     return (
       <>
         <h1>Analytics <FarmTag farm={farm} /></h1>
-        <p className="card muted">No Daily Production rows yet.</p>
+        <p className="card muted">No days have been entered for this farm yet. <Link href="/upload">Upload the first register photo</Link>, or <Link href="/day/enter">enter a day by hand</Link>.</p>
       </>
     );
   }

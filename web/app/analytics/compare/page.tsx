@@ -31,7 +31,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
         Two columns, each with its own flock (or all flocks) and its own dates. <Link href="/analytics">← Back to Analytics</Link>
       </p>
       {ctx.dates.length === 0 ? (
-        <p className="card muted">No Daily Production rows yet.</p>
+        <p className="card muted">No days have been entered for this farm yet. <Link href="/upload">Upload the first register photo</Link>, or <Link href="/day/enter">enter a day by hand</Link>.</p>
       ) : (
         <>
           <DataStamp latest={lastDayOfData(ctx)} today={new Date().toISOString().slice(0, 10)} />

@@ -11,7 +11,7 @@ import { compareRows, compareSide, readCompare, type CompareRow, type CompareSta
 import { chip } from "@/lib/analytics/chips";
 import { KIND_TITLE } from "@/lib/analytics/today";
 import { BAG_KG, periodEconomics, type CostInput, type DayEconomics } from "@/lib/costs/engine";
-import { onlySource, overheadNote, partialMonthWords, sourceWords } from "@/lib/costs/costWords";
+import { neverEnteredNote, onlySource, overheadNote, partialMonthWords, sourceWords } from "@/lib/costs/costWords";
 import { dmy } from "@/lib/format";
 import { compareSheet, HD_NOTE } from "./compareSheet";
 import { feedPriceChanges } from "@/lib/costs/feedPrice";
@@ -178,9 +178,9 @@ function summaryRows(x: Ctxs): SumRow[] {
     line("topDressing", "Top dressing", "topDressing");
     line("interest", "Interest", "interest");
     add("costs", "Total cost so far (estimate)", "₹", "num", (s, col) => (farmOnly(col) ? { v: null, why: farmOnly(col) } : { v: s.money.cost.total, why: null }));
-    add("costs", "Profit (estimate: egg revenue − cost)", "₹", "num", (s, col) => (farmOnly(col) ? { v: null, why: farmOnly(col) } : { v: s.money.profit, why: "no priced egg sales in these dates" }));
+    add("costs", "Profit (estimate: egg revenue − cost)", "₹", "num", (s, col) => (farmOnly(col) ? { v: null, why: farmOnly(col) } : { v: s.money.profit, why: s.money.neverEntered.length ? `never entered for this farm: ${s.money.neverEntered.join(", ")}` : "no priced egg sales in these dates" }));
     add("costs", "Cost per egg laid (estimate)", "₹", "num", (s, col) => (farmOnly(col) ? { v: null, why: farmOnly(col) } : { v: s.money.costPerEgg, why: "no eggs" }));
-    add("costs", "Profit per tray sold (estimate)", "₹", "num", (s, col) => (farmOnly(col) ? { v: null, why: farmOnly(col) } : { v: s.money.profitPerTray, why: "no priced egg sales" }));
+    add("costs", "Profit per tray sold (estimate)", "₹", "num", (s, col) => (farmOnly(col) ? { v: null, why: farmOnly(col) } : { v: s.money.profitPerTray, why: s.money.neverEntered.length ? `never entered for this farm: ${s.money.neverEntered.join(", ")}` : "no priced egg sales" }));
     add("costs", "Cost inputs missing (counted as missing, not zero)", "", "text", (s, col) => (farmOnly(col) ? { v: null, why: farmOnly(col) } : { v: s.money.missing.length ? s.money.missing.join(", ") : "none" }));
   }
   // alerts
@@ -239,6 +239,7 @@ function summaryNotes(x: Ctxs, ss: PeriodSummary[]): string[] {
   }
   if (x.farm && (x.has("sales") || x.has("costs"))) notes.push(MONEY_NOTE);
   if (x.farm && x.has("costs")) notes.push(...priceChangeNotes(x), ...partialMonthWords(s.money.sources, x.cost.today ?? null), overheadOf(x));
+  if (x.farm && x.has("costs") && s.money.neverEntered.length) notes.push(neverEnteredNote(s.money.neverEntered));
   return [...new Set(notes)];
 }
 
@@ -373,7 +374,9 @@ function daysSheet(x: Ctxs, s: PeriodSummary): Dataset {
   if (x.farm && x.has("costs")) {
     const cost = (i: number) => econ.get(day[i].d)?.cost.total ?? null;
     defs.push({ key: "cost", header: "Cost ₹ so far (estimate)", type: "num", width: 14, total: true, value: cost });
-    if (x.has("sales")) {
+    // V22 A6: a cost never entered for this farm leaves the profit blank on every day (never a number without that cost)
+    if (x.has("sales") && s.money.neverEntered.length) defs.push({ key: "profit", header: "Profit ₹ (estimate)", type: "num", width: 14, value: () => null });
+    else if (x.has("sales")) {
       defs.push({ key: "profit", header: "Profit ₹ (estimate)", type: "num", width: 14, value: (i) => { const c = cost(i); const r = (defs.find((d) => d.key === "revenue")!.value(i) as number) ?? 0; return c != null && r > 0 ? r - c : null; }, formula: (r, L) => `IF(AND(ISNUMBER(${L.cost}${r}),${L.revenue}${r}>0),${L.revenue}${r}-${L.cost}${r},"")`, totalFormula: (f, l, L) => `IF(SUM(${L.revenue}${f}:${L.revenue}${l})>0,SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l}),"")` });
     }
   }
@@ -398,6 +401,7 @@ function daysSheet(x: Ctxs, s: PeriodSummary): Dataset {
   if (x.has("feed")) notes.push(FEED_NOTE, FCR_NOTE);
   if (x.farm && (x.has("sales") || x.has("costs"))) notes.push(MONEY_NOTE);
   if (x.farm && x.has("costs")) notes.push(...priceChangeNotes(x));
+  if (x.farm && x.has("costs") && x.has("sales") && s.money.neverEntered.length) notes.push(neverEnteredNote(s.money.neverEntered));
   return table("Days", `Day by day — ${x.c.range.label} — ${x.who}`, defs, day.length, notes);
 }
 

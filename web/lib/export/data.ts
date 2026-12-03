@@ -3,8 +3,8 @@ import { pool } from "@/lib/db";
 import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 import { loadCostInput } from "@/lib/costs/load";
-import { BAG_KG, monthEconomics, periodEconomics } from "@/lib/costs/engine";
-import { farmAverages, partialMonthWords } from "@/lib/costs/costWords";
+import { BAG_KG, costsNeverEntered, monthEconomics, periodEconomics } from "@/lib/costs/engine";
+import { farmAverages, neverEnteredNote, partialMonthWords } from "@/lib/costs/costWords";
 import { loadEngineInput } from "@/lib/analytics/load";
 import { buildCtx } from "@/lib/analytics/engine";
 import { hensHoused, housedDayWords, housedOn } from "@/lib/analytics/henHoused";
@@ -150,6 +150,7 @@ export async function costsDataset(farm: FarmCode, month: string): Promise<Datas
   const dates = [...new Set(input.prod.filter((p) => p.date.startsWith(month)).map((p) => p.date))].sort();
   const m = monthEconomics(input, month);
   const miss = (what: string) => m.missing.some((x) => x.startsWith(what));
+  const never = costsNeverEntered(input); // V22 A6: a cost never entered for this farm leaves every profit blank
   // V19 D3: every day whose costs are counted: days with rows, plus the other days so far (their share of the monthly costs)
   const dim = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
   const rows = periodEconomics(input, `${month}-01`, `${month}-${String(dim).padStart(2, "0")}`, dates).map((e) => {
@@ -161,7 +162,7 @@ export async function costsDataset(farm: FarmCode, month: string): Promise<Datas
       medicine: e.sources.medicine.source === "in_feed" && e.cost.medicine === 0 ? null : miss("medicines") && e.sources.medicine.source === "missing" ? null : r(e.cost.medicine),
       other: miss("other costs") ? null : r(e.cost.other), chicks: r(e.cost.chicks),
       extras: e.sources.topDressing.source === "entered" || e.sources.interest.source === "entered" ? r(e.cost.topDressing + e.cost.interest) : null,
-      total: r(e.cost.total), profit: r(e.profit),
+      total: r(e.cost.total), profit: never.length ? null : r(e.profit),
       note: [e.overheadOnly ? "no register rows: monthly costs only" : "", e.sources.electricity.source === "average" ? "electricity average" : "", e.sources.diesel.source === "average" ? "diesel average" : "", e.sources.miscellaneous.source === "average" ? "miscellaneous average" : "", e.sources.medicine.source === "in_feed" ? "medicines included in feed price" : ""].filter(Boolean).join("; ") || null,
     };
   });
@@ -174,6 +175,7 @@ export async function costsDataset(farm: FarmCode, month: string): Promise<Datas
   if (m.missing.length) notes.push(`NOT ENTERED (blank above where it is a whole column; the cost total is 'so far', understated, and the profit overstated): ${m.missing.join(", ")}.`);
   if (m.costDays < m.daysInMonth) notes.push(`TO DATE, not the full month: ${m.days} days have register rows. ${partialMonthWords(m.sources, input.today ?? null).join(" ")}`);
   if (m.unpricedEggsSold > 0) notes.push(`${m.unpricedEggsSold} eggs were sold without a BAFTA rate, so revenue is incomplete.`);
+  if (never.length) notes.push(neverEnteredNote(never));
   return {
     name: "Costs and profit",
     title: `Costs and profit ${month} (estimate)`,
@@ -193,13 +195,13 @@ export async function costsDataset(farm: FarmCode, month: string): Promise<Datas
       { key: "chicks", header: "Chick purchase ₹ (avg 52)", type: "num", width: 16, total: true },
       { key: "extras", header: "Top dressing and interest ₹ (empty = not entered)", type: "num", width: 16, total: true },
       { key: "total", header: "Total cost ₹", type: "num", width: 13, total: true },
-      { key: "profit", header: "Estimated profit ₹", type: "num", width: 16, total: true },
+      { key: "profit", header: "Estimated profit ₹", type: "num", width: 16, total: !never.length },
       { key: "note", header: "Note (averages, no register rows)", type: "text", width: 50 },
     ],
     rows,
     notes,
     // columns: D revenue, E feed … M chicks, N top dressing and interest, O total, P profit
-    formulas: { total: (row) => `SUM(E${row}:N${row})`, profit: (row) => `D${row}-O${row}` },
+    formulas: { total: (row) => `SUM(E${row}:N${row})`, ...(never.length ? {} : { profit: (row: number) => `D${row}-O${row}` }) },
   };
 }
 
