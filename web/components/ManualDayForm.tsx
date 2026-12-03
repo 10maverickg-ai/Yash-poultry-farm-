@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
-import { checkDay, derive, autoBirds, fmt, LEFT_ANSWERS, ADDED_ANSWERS, lineSign, type AnswerKey, type Check, type ManualDay } from "@/lib/day/manualDay";
+import { checkDay, derive, autoBirds, fmt, LEFT_ANSWERS, ADDED_ANSWERS, lineSign, otherFarmWords, type AnswerKey, type Check, type ManualDay } from "@/lib/day/manualDay";
 import type { DayState } from "@/app/day/enter/actions";
 
 // "Enter a day by hand" (V12 N4). Everything typed here is kept as text while typing, turned into numbers for the checks, and sent as
@@ -15,7 +15,7 @@ interface LedgerState { prevClosing: number | null; opening: S; closing: S; line
 const t = (v: number | null | undefined): S => (v == null ? "" : String(v));
 const num = (s: S): number | null => (s.trim() === "" || !Number.isFinite(Number(s)) ? null : Number(s));
 
-export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movements }: { initial: ManualDay; action: (prev: DayState | null, fd: FormData) => Promise<DayState>; saved: boolean; savedBy: string | null; rateNote: string; movements: string[] }) {
+export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movements, otherFarm }: { otherFarm: string; initial: ManualDay; action: (prev: DayState | null, fd: FormData) => Promise<DayState>; saved: boolean; savedBy: string | null; rateNote: string; movements: string[] }) {
   const [state, formAction, pending] = useActionState<DayState | null, FormData>(action, null);
   const [flocks, setFlocks] = useState<FlockState[]>(initial.flocks.map((f) => ({ flockId: f.flockId, label: f.label, group: f.group, prevBirds: f.prevBirds, moved: f.moved ?? 0, mortality: t(f.mortality), feed: t(f.feed), eggs: t(f.eggs), birds: t(f.birds), birdsTouched: f.birds != null })));
   const [pages, setPages] = useState({ rightDeaths: "", rightFeed: "", rightEggs: "", leftDeaths: "", leftEggs: "" });
@@ -107,7 +107,7 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
             </div>
             <div className="md-chips" role="radiogroup" aria-label="What was it?">
               {answers.map((a) => (
-                <button key={a.key} type="button" role="radio" aria-checked={ln.answer === a.key} className={`md-chip${ln.answer === a.key ? " md-on" : ""}`} onClick={() => upd({ answer: a.key })}>{a.label}</button>
+                <button key={a.key} type="button" role="radio" aria-checked={ln.answer === a.key} className={`md-chip${ln.answer === a.key ? " md-on" : ""}`} onClick={() => upd({ answer: a.key })}>{otherFarmWords(a.label, otherFarm)}</button>
               ))}
             </div>
             <div className="row2">

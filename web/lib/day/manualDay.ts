@@ -12,17 +12,19 @@ export const LEFT_ANSWERS = [
   { key: "local_sale", label: "Local sale", category: "local_sale" },
   { key: "breakage", label: "Breakage", category: "breakage" },
   { key: "labour_take", label: "Labour took them", category: "labour_take" },
-  { key: "anil_out", label: "Given to Anil farm", category: "cross_farm_adjustment" },
+  { key: "anil_out", label: "Given to the other farm", category: "cross_farm_adjustment" },
   { key: "gift", label: "Gift", category: "gift" },
   { key: "other_out", label: "Something else", category: "other" },
 ] as const;
 export const ADDED_ANSWERS = [
   { key: "late", label: "Late eggs of our own flocks", category: "production_addition" },
-  { key: "anil_in", label: "Eggs from Anil farm", category: "cross_farm_adjustment" },
+  { key: "anil_in", label: "Eggs from the other farm", category: "cross_farm_adjustment" },
   { key: "other_in", label: "Something else", category: "other" },
 ] as const;
 export type AnswerKey = (typeof LEFT_ANSWERS)[number]["key"] | (typeof ADDED_ANSWERS)[number]["key"];
 export const answerCategory = (k: string): string | null => [...LEFT_ANSWERS, ...ADDED_ANSWERS].find((a) => a.key === k)?.category ?? null;
+/** V22: "Given to the other farm" → "Given to Anil farm" on Yash farm, "Given to Yash farm" on Anil farm. */
+export const otherFarmWords = (label: string, other: string): string => label.replace("the other farm", other);
 export const answerLabel = (k: string): string => [...LEFT_ANSWERS, ...ADDED_ANSWERS].find((a) => a.key === k)?.label ?? "";
 
 export interface LedgerLine { answer: AnswerKey; eggs: number; label: string } // eggs is a positive count; the answer says whether they left or were added

@@ -1,6 +1,6 @@
 import {
   resolveMovementAsTransfer,
-  resolveMovementAsAnilFarm,
+  resolveMovementAsOtherFarm,
   resolveMovementAsSale,
   resolveMovementAsPurchased,
   resolveMovementAsCull,
@@ -15,10 +15,13 @@ export function MovementAnswers({
   id,
   birdsChange,
   others,
+  otherFarm,
 }: {
   id: number;
   birdsChange: number;
   others: { id: string; label: string }[];
+  /** V22: the other farm's name ("Anil farm" on Yash farm, "Yash farm" on Anil farm): a move there is a transfer, never a loss */
+  otherFarm: string;
 }) {
   const isOutflow = birdsChange < 0;
   return (
@@ -39,9 +42,9 @@ export function MovementAnswers({
         </button>
       </form>
 
-      <form action={resolveMovementAsAnilFarm.bind(null, id)}>
+      <form action={resolveMovementAsOtherFarm.bind(null, id)}>
         <button type="submit" className="btn">
-          Anil farm
+          {isOutflow ? `Went to ${otherFarm}` : `Came from ${otherFarm}`}
         </button>
       </form>
 

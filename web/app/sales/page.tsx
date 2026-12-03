@@ -1,11 +1,12 @@
 import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
+import { farmShort, otherFarm } from "@/lib/farm";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { Fragment } from "react";
 import { listSales } from "@/lib/eggstock";
 import type { SaleRow } from "@/lib/eggstock-types";
-import { listUnpricedLedgerSales, listBirdSales, listAnilMovements, youngStartDate } from "@/lib/salesExtra";
+import { listUnpricedLedgerSales, listBirdSales, listCrossFarmMoves, youngStartDate } from "@/lib/salesExtra";
 import { setBirdSaleBuyer } from "./actions";
 import { ExportLinks } from "@/components/ExportLinks";
 import { dmy } from "@/lib/format";
@@ -63,7 +64,7 @@ export default async function SalesPage({
   const farm = await getFarm();
   if (!farm) return <ChooseFarm title={metadata.title} back="/sales" />;
   const { saved } = await searchParams;
-  const [sales, unpriced, birdSales, anil, youngFrom] = await Promise.all([listSales(farm, 5000), listUnpricedLedgerSales(farm), listBirdSales(farm), listAnilMovements(farm), youngStartDate(farm)]);
+  const [sales, unpriced, birdSales, anil, youngFrom] = await Promise.all([listSales(farm, 5000), listUnpricedLedgerSales(farm), listBirdSales(farm), listCrossFarmMoves(farm), youngStartDate(farm)]);
   // big eggs = main flocks; small eggs = young flocks from the day they start, before that the main flocks' graded small eggs
   const groupOf = (s: SaleRow): "main" | "young" => (s.grade === "small" && youngFrom != null && s.date >= youngFrom ? "young" : "main");
   const localByMonth = new Map<string, { eggs: number; amount: number }>();
@@ -84,6 +85,7 @@ export default async function SalesPage({
   }
   const anilOut = anil.filter((m) => m.birds < 0).reduce((t, m) => t - m.birds, 0);
   const anilIn = anil.filter((m) => m.birds > 0).reduce((t, m) => t + m.birds, 0);
+  const other = farmShort(otherFarm(farm));
   const { byDay, byMonth } = groupTotals(sales);
   const unpricedByMonth = new Map<string, number>();
   for (const u of unpriced) unpricedByMonth.set(monthKey(u.date), (unpricedByMonth.get(monthKey(u.date)) ?? 0) + u.eggs);
@@ -319,17 +321,17 @@ export default async function SalesPage({
           </table>
         </div>
       )}
-      <h2>Shifted to Anil farm</h2>
+      <h2>Moved between {farmShort(farm)} and {other}</h2>
       <p className="muted an-sub">
-        Birds that moved between Yash farm and Anil farm (the family farm next door). These are <b>transfers</b> — not sales and not losses — so they are not in the sales or revenue figures above.
+        Birds that moved between Yash farm and Anil farm (the family farms next door). These are <b>transfers</b> — not sales and not losses — so they are not in the sales or revenue figures above. A move is written once, on the farm whose register shows it, and appears on both farms (out of one, into the other).
       </p>
       {anil.length === 0 ? (
-        <p className="card muted">No movements to or from Anil farm recorded.</p>
+        <p className="card muted">No movements to or from {other} recorded.</p>
       ) : (
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Date</th><th>Flock</th><th>Birds</th><th>Direction</th></tr>
+              <tr><th>Date</th><th>Flock</th><th>Birds</th><th>Direction</th><th>Written on</th></tr>
             </thead>
             <tbody>
               {anil.map((m) => (
@@ -337,14 +339,15 @@ export default async function SalesPage({
                   <td>{dmy(m.date)}</td>
                   <td>{m.flockName}</td>
                   <td>{Math.abs(m.birds).toLocaleString("en-IN")}</td>
-                  <td>{m.birds < 0 ? "to Anil farm" : "from Anil farm"}</td>
+                  <td>{m.birds < 0 ? `to ${other}` : `from ${other}`}</td>
+                  <td>{m.recordedOn === farm ? "this farm's register" : `${farmShort(m.recordedOn)}'s register`}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
                 <th colSpan={2}>Total</th>
-                <th colSpan={2}>{anilOut.toLocaleString("en-IN")} to Anil farm{anilIn ? ` · ${anilIn.toLocaleString("en-IN")} from Anil farm` : ""}</th>
+                <th colSpan={3}>{anilOut.toLocaleString("en-IN")} to {other}{anilIn ? ` · ${anilIn.toLocaleString("en-IN")} from ${other}` : ""}</th>
               </tr>
             </tfoot>
           </table>

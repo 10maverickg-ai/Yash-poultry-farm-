@@ -2,7 +2,8 @@ import { SavedBanner } from "@/components/SavedBanner";
 import { getFarm } from "@/lib/farmRequest";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
-import { listBatches, chickDeathsByRow } from "@/lib/flocklife/load";
+import { listBatches, chickDeathsByRow, listChicksFromOtherFarm } from "@/lib/flocklife/load";
+import { YASH, farmShort, otherFarm } from "@/lib/farm";
 import { listFlocks } from "@/lib/flocks";
 import { PHASES, phaseForAge, changeover, CHANGEOVER_STEPS } from "@/lib/flocklife/phases";
 import { addBatch, updateBatch } from "../life-actions";
@@ -10,7 +11,8 @@ import { addBatch, updateBatch } from "../life-actions";
 export const dynamic = "force-dynamic";
 
 const n0 = (x: number) => x.toLocaleString("en-IN");
-const STATUS: Record<string, string> = { in_chick_shed: "In the chick shed", moved_to_layer: "Moved to layer cages", to_anil_farm: "Went to Anil farm", mixed: "Split (Anil farm + top-up)" };
+// V22: the status "to_anil_farm" means "went to the other farm" (Anil farm seen from Yash farm, Yash farm seen from Anil farm)
+const statusWords = (other: string): Record<string, string> => ({ in_chick_shed: "In the chick shed", moved_to_layer: "Moved to layer cages", to_anil_farm: `Went to ${other}`, mixed: `Split (${other} + top-up)` });
 
 export const metadata = { title: "Chick batches" };
 
@@ -18,7 +20,10 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
   const farm = await getFarm();
   if (!farm) return <ChooseFarm title={metadata.title} back="/flocks/batches" />;
   const sp = await searchParams;
-  const [batches, deaths, flocks] = await Promise.all([listBatches(farm), chickDeathsByRow(farm), listFlocks(farm)]);
+  const [batches, deaths, flocks, incoming] = await Promise.all([listBatches(farm), chickDeathsByRow(farm), listFlocks(farm), listChicksFromOtherFarm(farm)]);
+  const other = farmShort(otherFarm(farm));
+  const STATUS = statusWords(other);
+  const yashHistory = farm === YASH; // the two Yash batches whose death rows are read by date below (history before V22)
   const today = new Date().toISOString().slice(0, 10);
   const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
   const lastReg = deaths.byDay.length ? deaths.byDay[deaths.byDay.length - 1].date : null;
@@ -30,6 +35,15 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <h1>Chick batches</h1>
+      {incoming.length > 0 && (
+        <div className="card stack">
+          <h3 style={{ margin: 0 }}>Chicks from {other}</h3>
+          <p className="muted an-tiny" style={{ margin: 0 }}>Written once, on {other}&apos;s batch, and shown here as arrivals: a move between the farms, not a loss and not a sale.</p>
+          <ul className="an-list">
+            {incoming.map((c) => (<li key={c.id}>{n0(c.count)} chicks of {other}&apos;s batch that arrived {c.arrival}</li>))}
+          </ul>
+        </div>
+      )}
       {sp.saved && <SavedBanner farm={farm}>{sp.saved}</SavedBanner>}
       {sp.error && <div className="error-banner">{sp.error}</div>}
 
@@ -38,8 +52,8 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
         const ageWeeks = Math.floor(ageDays / 7);
         const phase = phaseForAge(ageWeeks);
         const co = b.status === "in_chick_shed" || b.status === "moved_to_layer" ? changeover(ageDays) : null;
-        const isOlder = b.arrival === "2026-05-23";
-        const isNewer = b.arrival === "2026-09-18";
+        const isOlder = yashHistory && b.arrival === "2026-05-23";
+        const isNewer = yashHistory && b.arrival === "2026-09-18";
         const dead = isOlder ? olderDeaths : isNewer ? row4 : null;
         const base = isOlder ? b.start + 737 : b.start - b.anil;
         return (
@@ -50,7 +64,7 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
             {b.note && <p style={{ margin: 0 }}>{b.note}</p>}
             <p className="muted" style={{ margin: 0 }}>
               {b.status === "mixed"
-                ? `${n0(b.anil)} to Anil farm · ${n0(b.start - b.anil)} filled a shortfall at Yash farm.`
+                ? `${n0(b.anil)} to ${other} · ${n0(b.start - b.anil)} filled a shortfall at ${farmShort(farm)}.`
                 : `Age ${ageWeeks} weeks${b.status === "moved_to_layer" ? " when moved" : ""} · BV300 feed phase: ${phase.label} (${phase.note}).`}
             </p>
             {co && (

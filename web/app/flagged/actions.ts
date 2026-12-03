@@ -10,7 +10,7 @@ import { createSaleForEntryAs } from "@/lib/salesSync";
 import { insertDailyProductionRow } from "@/lib/extraction/writeDailyProduction";
 import {
   resolveFlockMovementAsTransfer,
-  resolveFlockMovementAsAnilFarm,
+  resolveFlockMovementAsOtherFarm,
   resolveFlockMovementAsSale,
   resolveFlockMovementAsPurchased,
   resolveFlockMovementAsCull,
@@ -218,9 +218,9 @@ export async function resolveMovementAsTransfer(id: number, formData: FormData) 
   redirect("/flagged");
 }
 
-export async function resolveMovementAsAnilFarm(id: number) {
+export async function resolveMovementAsOtherFarm(id: number) {
   const farm = await writeFarm();
-  await resolveFlockMovementAsAnilFarm(farm, id);
+  await resolveFlockMovementAsOtherFarm(farm, id);
   revalidatePath("/flagged");
   redirect("/flagged");
 }

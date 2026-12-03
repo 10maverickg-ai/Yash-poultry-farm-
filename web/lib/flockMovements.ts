@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import type { FarmCode } from "@/lib/farm";
+import { farmShort, otherFarm, type FarmCode } from "@/lib/farm";
 
 // Bird movements the day-to-day count chain (or a margin note the reader
 // found) couldn't explain on its own, open for the owner's one-tap review —
@@ -57,21 +57,21 @@ export async function resolveFlockMovementAsTransfer(
   );
 }
 
-// "Anil farm" is a sister farm, not a row in `flocks` — named in `buyer`
-// (reused generically here for "the counterpart's name when it isn't a
-// flock", regardless of direction) rather than modeled as one, per the
-// ground rules: never treat it as a loss, and never invent a flock row for
-// it.
-export async function resolveFlockMovementAsAnilFarm(farm: FarmCode, id: number): Promise<void> {
+// The other farm (Anil farm seen from Yash farm, Yash farm seen from Anil farm) is a sister farm, not a flock row — named in
+// `buyer` (reused generically for "the counterpart's name when it isn't a flock", whichever the direction), per the ground
+// rules: never a loss, never a sale, never an invented flock row. V22: it works both ways, and the move is recorded ONCE: the
+// other farm's screens show it from this row (lib/salesExtra.ts listCrossFarmMoves).
+export async function resolveFlockMovementAsOtherFarm(farm: FarmCode, id: number): Promise<void> {
+  const other = farmShort(otherFarm(farm));
   await pool.query(
     `UPDATE flock_movements
         SET movement_type = CASE WHEN birds_change < 0 THEN 'transfer_out' ELSE 'transfer_in' END,
-            buyer = 'Anil farm',
-            reason = 'Shifted to/from Anil farm (owner confirmed)',
+            buyer = $3,
+            reason = 'Shifted to/from ' || $3 || ' (owner confirmed)',
             needs_review = false,
             reviewed_by_owner = true
       WHERE id = $1 AND farm_code = $2`,
-    [id, farm]
+    [id, farm, other]
   );
 }
 

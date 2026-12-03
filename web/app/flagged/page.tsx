@@ -1,5 +1,6 @@
 import { FarmTag } from "@/components/FarmTag";
 import { getFarm } from "@/lib/farmRequest";
+import { farmShort, otherFarm } from "@/lib/farm";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import {
@@ -80,7 +81,7 @@ export default async function FlaggedPage({
             )}
           </div>
         </form>
-        <FlagReviewByDay days={days} otherOpen={otherOpen} />
+        <FlagReviewByDay days={days} otherOpen={otherOpen} otherFarm={farmShort(otherFarm(farm))} />
       </>
     );
   }
@@ -264,6 +265,7 @@ export default async function FlaggedPage({
                   id={m.id}
                   birdsChange={m.birds_change}
                   others={otherFlocks.map((f) => ({ id: f.flock_internal_id, label: f.display_label }))}
+                  otherFarm={farmShort(otherFarm(farm))}
                 />
               </div>
             );

@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import type { FarmCode } from "@/lib/farm";
+import { otherFarm, type FarmCode } from "@/lib/farm";
 
 export interface StageEvent { id: number; stage: string; from: string; to: string | null; note: string | null }
 export interface MovementRow { id: number; date: string; change: number; type: string; buyer: string | null; price: number | null; reason: string | null; counterpart: string | null }
@@ -89,4 +89,14 @@ export async function chickDeathsByRow(farm: FarmCode): Promise<{ rows: ChickDea
     rows: agg.rows.map((r) => ({ position: r.row_position, label: r.label_as_written, from: r.mn, to: r.mx, days: r.days, deaths: r.deaths })),
     byDay: byDay.rows.map((r) => ({ date: r.date, position: r.row_position, label: r.label_as_written, deaths: r.deaths })),
   };
+}
+
+/** V22 A7: chicks the OTHER farm gave to this farm (written once, on the giving farm's batch as to_anil_farm_count, which
+ * means "to the other farm"): shown here as arrivals, never as the other farm's loss. */
+export async function listChicksFromOtherFarm(farm: FarmCode): Promise<{ id: number; arrival: string; count: number; status: string; note: string | null }[]> {
+  const { rows } = await pool.query(
+    `SELECT id, arrival_date, to_anil_farm_count, status, note FROM chick_batches WHERE farm_code = $1 AND to_anil_farm_count > 0 ORDER BY arrival_date DESC`,
+    [otherFarm(farm)]
+  );
+  return rows.map((r) => ({ id: Number(r.id), arrival: String(r.arrival_date).slice(0, 10), count: r.to_anil_farm_count, status: r.status, note: r.note }));
 }

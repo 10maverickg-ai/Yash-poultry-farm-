@@ -42,7 +42,7 @@ const CATEGORY_WORDS: Record<string, string> = {
   breakage: "Breakage",
   labour_take: "Taken by labour",
   gift: "Gift",
-  cross_farm_adjustment: "Moved to or from another farm (Anil farm)",
+  cross_farm_adjustment: "Moved to or from the other farm (Yash farm / Anil farm)",
   production_addition: "Late eggs of our own flocks",
   other: "Something else",
 };

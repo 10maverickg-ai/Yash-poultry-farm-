@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import type { FarmCode } from "@/lib/farm";
+import { farmShort, farmSlug, otherFarm, type FarmCode } from "@/lib/farm";
 
 // Two read-only lists the Sales page adds (V5 2.2):
 //  - ledger "sale" / "local_sale" lines that have no sales row yet because no
@@ -76,27 +76,49 @@ export async function listBirdSales(farm: FarmCode): Promise<BirdSale[]> {
   });
 }
 
-export interface AnilMovement {
+export interface CrossFarmMove {
   id: number;
   date: string;
   flockName: string;
-  birds: number; // signed: negative = left Yash farm for Anil farm, positive = came from Anil farm
+  /** signed, from the point of view of the farm on screen: negative = left this farm for the other, positive = came from it */
+  birds: number;
   reason: string | null;
+  /** the farm whose register (and flock) the move is written on: a move is recorded ONCE and shown on both farms */
+  recordedOn: FarmCode;
 }
 
-// Birds that went to (or came from) Anil farm — the family farm next door.
-// They are TRANSFERS: never counted as a sale and never as a loss. A movement
-// counts as Anil farm when its buyer/counterpart text or the owner's reason says so.
-export async function listAnilMovements(farm: FarmCode): Promise<AnilMovement[]> {
+// V22 A7: birds that moved between Yash farm and Anil farm (the family farms next door), seen from `farm`. They are TRANSFERS:
+// never a sale, never a loss. A move is recorded once, on the farm whose flock it is (buyer or reason names the other farm);
+// the other farm sees the same row the other way round ("from Yash farm" on Anil farm). When both registers wrote their own
+// side (the same day and the same number of birds), it is shown once, from this farm's row.
+export async function listCrossFarmMoves(farm: FarmCode): Promise<CrossFarmMove[]> {
+  const other = otherFarm(farm);
   const { rows } = await pool.query(
-    `SELECT m.id, m.date, f.display_label AS flock_name, m.birds_change, m.reason
+    `SELECT m.id, m.date::text AS date, m.farm_code, f.display_label AS flock_name, m.birds_change, m.reason
        FROM flock_movements m JOIN flocks f USING (flock_internal_id)
-      WHERE m.farm_code = $1 AND m.movement_type <> 'sale'
-        AND (m.buyer ILIKE '%anil%' OR m.reason ILIKE '%anil%')
+      WHERE m.movement_type <> 'sale'
+        AND ((m.farm_code = $1 AND (m.buyer ILIKE $3 OR m.reason ILIKE $3))
+          OR (m.farm_code = $2 AND (m.buyer ILIKE $4 OR m.reason ILIKE $4)))
       ORDER BY m.date DESC, m.id DESC`,
-    [farm]
+    [farm, other, `%${farmSlug(other)}%`, `%${farmSlug(farm)}%`]
   );
-  return rows.map((r) => ({ id: Number(r.id), date: r.date, flockName: r.flock_name, birds: r.birds_change, reason: r.reason }));
+  const own = rows.filter((r) => r.farm_code === farm);
+  const key = (date: string, n: number) => `${date}|${Math.abs(n)}`;
+  const ownKeys = new Set(own.map((r) => key(r.date, r.birds_change)));
+  const out: CrossFarmMove[] = [];
+  for (const r of rows) {
+    const mine = r.farm_code === farm;
+    if (!mine && ownKeys.has(key(r.date, r.birds_change))) continue; // both registers wrote it: shown once
+    out.push({
+      id: Number(r.id),
+      date: r.date,
+      flockName: mine ? r.flock_name : `${farmShort(other)} ${r.flock_name}`,
+      birds: mine ? r.birds_change : -r.birds_change,
+      reason: r.reason,
+      recordedOn: mine ? farm : other,
+    });
+  }
+  return out;
 }
 
 /** First day a young-segment flock reports (the small ledger and small-egg sales belong to the young group from then on). */
