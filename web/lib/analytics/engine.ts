@@ -18,7 +18,7 @@ import type { RealisticModel, RealisticOverride } from "./realisticTypes";
 import type { WeatherDay } from "./weatherTypes";
 import { feedPair, type FeedPair } from "./feed";
 import { feedEfficiency, lastDatesWithRows } from "./feedEfficiency";
-import { FEED_STOCKS, FEED_STOCK_WORDS, isFeedStock, feedStockWords, feedStockRank } from "@/lib/feedStocks";
+import { FEED_STOCKS, FEED_STOCK_WORDS, isFeedStock, feedStockWords, feedStockRank, stockRowsCheck, stocksWords } from "@/lib/feedStocks";
 import { fcrOf, type FcrResult } from "./fcr";
 
 // The two groups of the farm. MAIN = right page of the register (big eggs, mature flocks);
@@ -369,7 +369,7 @@ function priorRows(ctx: Ctx, flockId: string, date: string, n: number): ProdRow[
   }
   return out;
 }
-function rowOn(ctx: Ctx, flockId: string, date: string): ProdRow | undefined {
+export function rowOn(ctx: Ctx, flockId: string, date: string): ProdRow | undefined {
   return (ctx.byFlock.get(flockId) ?? []).find((r) => r.date === date);
 }
 function movesOn(ctx: Ctx, flockId: string, date: string): Movement[] {
@@ -1154,9 +1154,10 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     }
   }
 
-  // feed anomaly (b): feed box consumed vs sum of the flock rows it covers
+  // feed anomaly (b): feed box consumed vs sum of the flock rows it covers.
+  // V22b: a farm with separate stocks (Anil farm) is checked as one comparison below, not box by box.
   for (const b of ctx.boxByDate.get(date) ?? []) {
-    if (b.reviewed || b.consumed == null || date < NEVER_FLAG_BEFORE) continue;
+    if (b.reviewed || b.consumed == null || date < NEVER_FLAG_BEFORE || isFeedStock(b.group)) continue;
     const sum = b.flockIds.reduce((s, id) => s + (rowOn(ctx, id, date)?.feed ?? 0), 0);
     if (b.flockIds.length > 0 && sum !== b.consumed) {
       out.push({
@@ -1169,6 +1170,26 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         source: { table: "feed_bag_stock", id: b.id },
         facts: { variant: "box", box: b.group, used: b.consumed, rows: sum },
         reason: `Feed box "${b.group}" consumed ${b.consumed} bags but its ${b.flockIds.length} flock rows add up to ${sum} (${b.consumed - sum > 0 ? "+" : "−"}${Math.abs(b.consumed - sum)}).`,
+      });
+    }
+  }
+  // V22b: separate stocks: Layer + New bird used, added together, vs the feed on the flock rows linked to them
+  // (daily_feed_bag_stock_flocks only). Grower and Chick are never compared with flock rows.
+  if (date >= NEVER_FLAG_BEFORE) {
+    const sc = stockRowsCheck((ctx.boxByDate.get(date) ?? []).filter((b) => isFeedStock(b.group)), (id) => rowOn(ctx, id, date)?.feed);
+    const first = sc ? (ctx.boxByDate.get(date) ?? []).find((b) => b.id === sc.boxIds[0]) : undefined;
+    if (sc && first && !first.reviewed && sc.rows !== sc.used) {
+      const names = sc.flockIds.map((id) => flockName(ctx, id, rowOn(ctx, id, date)?.label ?? id));
+      out.push({
+        kind: "feed_anomaly",
+        date,
+        flockId: null,
+        flockLabel: null,
+        registerLabel: null,
+        flockTag: null,
+        source: { table: "feed_bag_stock", id: first.id },
+        facts: { variant: "stocks", stocks: sc.stocks.join(","), used: sc.used, rows: sc.rows },
+        reason: `${stocksWords(sc.stocks)} feed used ${sc.used} bags, but the flock rows that eat ${sc.stocks.length > 1 ? "them" : "it"} (${names.join(", ")}) add up to ${sc.rows} (${sc.used - sc.rows > 0 ? "+" : "−"}${Math.abs(sc.used - sc.rows)})${sc.blankRows.length ? `; no feed written on ${sc.blankRows.map((id) => flockName(ctx, id, rowOn(ctx, id, date)?.label ?? id)).join(", ")}` : ""}. Grower and Chick feed are not compared with the flock rows.`,
       });
     }
   }

@@ -3,6 +3,7 @@
 import { writeFarm } from "@/lib/farmRequest";
 import { FARMS } from "@/lib/farm";
 import { assertFlocksOnFarm } from "@/lib/flocks";
+import { isFeedStock } from "@/lib/feedStocks";
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -200,13 +201,18 @@ export async function saveFeedBagStock(
           );
         }
 
+        // V22b: a separate stock (Anil farm) is not compared box by box with its flock rows: Layer + New bird are compared
+        // together (the Analytics feed check and this screen's line), Grower and Chick not at all. So the SQL check's
+        // "ledger and flock rows disagree" reason is dropped for a stock; every other reason (the box's own arithmetic,
+        // opening vs yesterday) stays. Any other group (Yash farm's box) keeps every reason, as before.
         await client.query(
           `UPDATE daily_feed_bag_stock
               SET flagged = cardinality(v.reasons) > 0,
                   flag_reason = nullif(array_to_string(v.reasons, '; '), '')
-             FROM (SELECT fn_validate_feed_bag_stock($1) AS reasons) v
+             FROM (SELECT array(SELECT x FROM unnest(fn_validate_feed_bag_stock($1)) AS x
+                                 WHERE NOT ($2 AND x LIKE 'ledger and flock rows disagree%')) AS reasons) v
             WHERE id = $1`,
-          [groupId]
+          [groupId, isFeedStock(groupName)]
         );
         savedCount += 1;
       }

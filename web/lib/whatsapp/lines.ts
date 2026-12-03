@@ -10,9 +10,13 @@ import { KIND_TITLE } from "@/lib/analytics/today";
 import { FARMS, isFarmCode } from "@/lib/farm";
 
 // V22 B: a feed alert about one of Anil farm's four stocks names it ("Layer feed"); a whole-day box says "Feed" as before.
-const STOCK_HI: Record<string, string> = { LAYER: "लेयर दाना", NEW_BIRD: "नई मुर्गी का दाना", CHICK: "चूज़ों का दाना", GROWER: "ग्रोअर दाना" };
+const STOCK_HI: Record<string, string> = { LAYER: "लेयर दाना", NEW_BIRD: "नई मुर्गी का दाना", GROWER: "ग्रोअर दाना", CHICK: "चूज़ों का दाना" };
 const stockEn = (f: Record<string, unknown>): string => (typeof f.stock === "string" ? feedStockWords(f.stock) : "Feed");
 const stockHi = (f: Record<string, unknown>): string => (typeof f.stock === "string" ? STOCK_HI[f.stock] ?? f.stock : "दाना");
+/** V22b: "Layer + New bird feed" / "लेयर दाना + नई मुर्गी का दाना" for the feed check of several stocks together */
+const stockList = (f: Record<string, unknown>): string[] => (typeof f.stocks === "string" ? f.stocks.split(",").filter(Boolean) : []);
+const stocksEn = (f: Record<string, unknown>): string => `${stockList(f).map((s) => feedStockWords(s).replace(/ feed$/, "")).join(" + ")} feed`;
+const stocksHi = (f: Record<string, unknown>): string => stockList(f).map((s) => STOCK_HI[s] ?? s).join(" + ");
 
 export type RecipientLanguage = "en" | "hi" | "both";
 export type Lang = "en" | "hi";
@@ -64,6 +68,7 @@ const EN: Record<AlertKind, Worder> = {
   feed_anomaly: (a, f, d, who) =>
     f.variant === "zero_feed" ? `${who}: no feed written for ${d} (usual ${n(f.usual)} bags)`
     : f.variant === "box" ? `Feed ${f.box}: ${n(f.used)} bags used on ${d}, but the sheds add up to ${n(f.rows)}`
+    : f.variant === "stocks" ? `${stocksEn(f)}: ${n(f.used)} bags used on ${d}, but the flock rows add up to ${n(f.rows)}`
     : null,
   bird_count_anomaly: (a, f, d, who) => {
     const extra = num(f.extra);
@@ -97,6 +102,7 @@ const HI: Record<AlertKind, Worder> = {
   feed_anomaly: (a, f, d, who) =>
     f.variant === "zero_feed" ? `${who}: ${d} का दाना नहीं लिखा (आम तौर पर ${n(f.usual)} बोरी)`
     : f.variant === "box" ? `दाना ${f.box}: ${d} को ${n(f.used)} बोरी लिखी, पर शेडों का जोड़ ${n(f.rows)} है`
+    : f.variant === "stocks" ? `${stocksHi(f)}: ${d} को ${n(f.used)} बोरी लिखी, पर मुर्गियों की लाइनों का जोड़ ${n(f.rows)} है`
     : null,
   bird_count_anomaly: (a, f, d, who) => {
     const extra = num(f.extra);
@@ -163,7 +169,7 @@ export function severityOf(a: Alert): number | null {
     case "production_drop": return v(f.drop);
     case "high_mortality": return v(f.deaths);
     case "flock_health": return v(f.fallPct);
-    case "feed_anomaly": return f.variant === "box" ? (v(f.used) != null && v(f.rows) != null ? Math.abs(v(f.used)! - v(f.rows)!) : null) : 1;
+    case "feed_anomaly": return f.variant === "box" || f.variant === "stocks" ? (v(f.used) != null && v(f.rows) != null ? Math.abs(v(f.used)! - v(f.rows)!) : null) : 1;
     case "bird_count_anomaly": return v(f.extra) != null ? Math.abs(v(f.extra)!) : null;
     case "low_feed_stock": return f.variant === "stock" && v(f.days) != null ? -v(f.days)! : null; // fewer days of feed = worse
     case "egg_buildup": return v(f.days);

@@ -5,6 +5,8 @@ import { fcrLabel, type BoardFcr } from "@/lib/analytics/fcr";
 import { EffTrendChart } from "@/components/PeriodCharts";
 import { SEGMENT_NAME, RAMP_DAYS, feedStockWords, type Segment } from "@/lib/analytics/engine";
 import type { SegmentPanel } from "@/lib/analytics/segments";
+import type { StockLine } from "@/lib/analytics/stocks";
+import { BAG_KG } from "@/lib/costs/engine";
 import type { FeedPair } from "@/lib/analytics/feed";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -95,6 +97,7 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
           <FcrCell f={p.fcr} />
         </div>
       )}
+      {p.stocks.length > 0 && <StockList lines={p.stocks} />}
       {t && p.effTrend.length > 0 && (
         <div className="eff-trend">
           <EffTrendChart points={p.effTrend} title={`Eggs per kg feed, last 30 days (${dayMon(p.effTrend[0].date)} – ${dayMon(p.effTrend[p.effTrend.length - 1].date)})`} />
@@ -121,6 +124,30 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
         {p.alerts.length > 3 && detailHref && <p className="muted an-tiny"><Link href={detailHref}>{p.alerts.length - 3} more →</Link></p>}
       </div>
     </section>
+  );
+}
+
+/** V22b: the farm's feed stocks (Layer | New bird | Grower | Chick), each with who eats it (from the feed box's links). */
+function StockList({ lines }: { lines: StockLine[] }) {
+  return (
+    <div className="stack" style={{ marginTop: "0.6rem" }} aria-label="Feed stocks">
+      <b>Feed stocks</b>
+      <ul className="an-list" style={{ margin: 0 }}>
+        {lines.map((l) => (
+          <li key={l.stock}>
+            <b>{feedStockWords(l.stock)}</b>
+            {l.flocks.length ? ` (eaten by ${l.flocks.join(", ")})` : " (no flock linked: it goes to the chick batch, or the links are not filled in)"}
+            {": "}
+            {l.daysLeft ? `${n1(l.daysLeft.days)} days left (${n0(l.daysLeft.closing)} bags)` : "days left not known"}
+            {l.usedPerDay != null ? ` · ${n1(l.usedPerDay)} bags a day` : ""}
+            {" · "}
+            {l.fcr.fcr != null ? `FCR ${l.fcr.fcr.toFixed(2)} (${span(l.fcr.from, l.fcr.to)}, ${l.fcr.days} day${l.fcr.days === 1 ? "" : "s"})` : `no FCR: ${l.fcr.why}`}
+            {l.fcr.leftOut ? <span className="muted an-tiny"> {l.fcr.leftOut}.</span> : null}
+          </li>
+        ))}
+      </ul>
+      <p className="muted an-tiny" style={{ margin: 0 }}>FCR of a stock = the bags it used × {BAG_KG} kg ÷ the egg kg of the flocks that eat it (standard egg weight for their age unless eggs were weighed). Lower is better.</p>
+    </div>
   );
 }
 

@@ -24,6 +24,7 @@ import type { PeriodExtras } from "./period";
 import { boardEff, effTrend, type BoardEff } from "./feedEfficiency";
 import { groupHenHoused } from "./henHoused";
 import { boardFcr, fcrTrend, type BoardFcr } from "./fcr";
+import { stockLines, type StockLine } from "./stocks";
 
 export interface SegmentPanel {
   segment: Segment;
@@ -53,6 +54,8 @@ export interface SegmentPanel {
   fcr: BoardFcr;
   /** V18: FCR by day for the last 30 days and the 7-day line (Main card chart). */
   fcrTrend: { date: string; value: number | null; avg7: number | null }[];
+  /** V22b: a farm with separate feed stocks (Anil farm): one line per stock (days left, bags a day, FCR), main group only */
+  stocks: StockLine[];
 }
 
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
@@ -92,6 +95,7 @@ export function segmentPanel(ctx: Ctx, extras: PeriodExtras, asOf: string, seg: 
   const stock = eggStockDays(ctx, asOf, seg);
   return {
     feedStocks: ctx.input.farm ? FARMS[ctx.input.farm].feedStocks : [],
+    stocks: seg === "main" && ctx.input.farm && FARMS[ctx.input.farm].feedStocks.length ? stockLines(ctx, asOf) : [],
     segment: seg,
     asOf,
     hasData: today != null,
