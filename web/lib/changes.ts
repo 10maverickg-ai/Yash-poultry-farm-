@@ -8,6 +8,22 @@ export interface Change {
 
 export const CHANGES: Change[] = [
   {
+    date: "2026-12-03",
+    title: "Anil farm in the app: choose Yash farm, Anil farm or Both at the top",
+    points: [
+      "At the top of every screen there are three buttons: Yash farm · Anil farm · Both. The farm you are looking at is always named in a coloured strip (Yash farm green, Anil farm blue), and the app remembers your choice on this phone or iPad.",
+      "Yash farm and Anil farm each have their own flocks, sheds, days, feed, eggs, sales, medicines, costs and WhatsApp list. Only the day's egg rate is the same for both. Every save goes to the farm chosen at the top and says so, for example “Anil farm: Batch logged.”",
+      "Both is for looking only: Today, Analytics and Records show the two farms side by side and a total. To enter or change anything, choose Yash farm or Anil farm first; the app says so on every other screen.",
+      "Anil farm's costs are its own (Buy → Purchases & costs). If a cost was never entered for Anil farm it says “not entered” and the profit is left blank, never a made-up number. Anil farm's feed is ₹33.33 a kg. Yash farm's costs and feed formulas are as before.",
+      "Anil farm's sales: up to 500 trays is a local sale at the rate + ₹0.01; more than 500 trays is Farmfresh at the rate − ₹0.03. Yash farm's rule is as before.",
+      "Anil farm's feed is kept in four stocks: Layer, New bird, Chick and Grower, each with mill (F) and shed (S). Feed bag stock starts an Anil farm day with a card for each. Days of feed left shows the lowest stock and names it.",
+      "Birds or chicks moved between the farms are written once and show on both farms: “to Yash farm” on Anil farm, “from Anil farm” on Yash farm. A move is never counted as deaths or a sale.",
+      "Flock names like BAB-I, BAB-II are kept as written; two flocks with the same name show their shed. A flock with no breed says “breed not set” and is not compared with a breeder's book.",
+      "WhatsApp: every alert says which farm it is about. Papa still gets one message, with a part for each farm. Add a person on each farm's list (Settings → WhatsApp alerts, with that farm chosen) to get both farms' alerts.",
+      "Nothing changed in Yash farm's numbers.",
+    ],
+  },
+  {
     date: "2026-11-28",
     title: "The app's alerts on WhatsApp (ready, switched off until you set it up)",
     points: [

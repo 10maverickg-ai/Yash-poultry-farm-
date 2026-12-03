@@ -31,7 +31,7 @@ const ok = (name: string, cond: boolean, detail = "") => { if (!cond) bad++; con
 
 const { pool } = await import("../lib/db");
 // V22: with no farm chosen the app shows Yash farm (DEFAULT_FARM); the person is added there
-const { DEFAULT_FARM: ACTIVE_FARM, FARM_COOKIE } = await import("../lib/farm");
+const { DEFAULT_FARM: TEST_FARM, FARM_COOKIE } = await import("../lib/farm");
 const { tablesReady } = await import("../lib/whatsapp/runner");
 if (!(await tablesReady(pool as any))) { console.log("FAIL  migration 0054 is not applied in this database"); await pool.end(); process.exit(1); }
 
@@ -75,14 +75,14 @@ try {
   await p.waitForSelector("text=Add the country code", { timeout: 15000 }).catch(() => null);
   ok("a number without +91 is refused: \"Add the country code in front …\"", (await p.locator("text=Add the country code").count()) > 0);
   ok("after a refusal the name typed is still there (nothing to type again)", (await add.locator("input[name=name]").inputValue()) === "Check person");
-  ok("nothing was saved for the refused number", Number((await pool.query(`SELECT count(*) FROM alert_recipients WHERE farm_code = $1 AND name = 'Check person'`, [ACTIVE_FARM])).rows[0].count) === 0);
+  ok("nothing was saved for the refused number", Number((await pool.query(`SELECT count(*) FROM alert_recipients WHERE farm_code = $1 AND name = 'Check person'`, [TEST_FARM])).rows[0].count) === 0);
   // the real add
   await add.locator("input[name=phone]").fill(`${FAKE.slice(0, 3)} ${FAKE.slice(3, 8)} ${FAKE.slice(8)}`);
   await add.locator("select[name=language]").selectOption("both");
   await add.locator("button[type=submit]").click();
   await p.waitForSelector("text=Added Check person", { timeout: 15000 }).catch(() => null);
   ok("add a person: \"Added Check person\"", (await p.locator("text=Added Check person").count()) > 0);
-  const row = (await pool.query(`SELECT id, phone_e164, language, active FROM alert_recipients WHERE farm_code = $1 AND name = 'Check person'`, [ACTIVE_FARM])).rows[0];
+  const row = (await pool.query(`SELECT id, phone_e164, language, active FROM alert_recipients WHERE farm_code = $1 AND name = 'Check person'`, [TEST_FARM])).rows[0];
   personId = row ? Number(row.id) : null;
   ok("saved as +91 and 10 digits, Both, switched on", !!row && row.phone_e164 === FAKE && row.language === "both" && row.active === true);
   await p.goto(BASE + "/settings/whatsapp", { waitUntil: "networkidle" });
@@ -109,7 +109,7 @@ try {
        ($1, 'egg_buildup|2026-11-27|farm', $2, 'dry_run', NULL, 'check', 'egg_buildup', '2026-11-27'),
        ($1, 'low_feed_stock|2026-11-26|farm', $2, 'sent', NULL, 'check', 'low_feed_stock', '2026-11-26'),
        ($1, 'no_entry|2026-11-28', $2, 'failed', $3, 'check', 'no_entry', '2026-11-28')`,
-    [ACTIVE_FARM, personId, `WhatsApp answered 400: (#131026) Message undeliverable to ${FAKE}`]
+    [TEST_FARM, personId, `WhatsApp answered 400: (#131026) Message undeliverable to ${FAKE}`]
   );
   await p.goto(BASE + "/settings/whatsapp", { waitUntil: "networkidle" });
   html = await p.content();
@@ -171,9 +171,9 @@ try {
     await pool.query(`DELETE FROM alert_deliveries WHERE recipient_id = $1`, [personId]);
     await pool.query(`DELETE FROM alert_recipients WHERE id = $1`, [personId]);
   }
-  await pool.query(`DELETE FROM alert_recipients WHERE farm_code = $1 AND name = 'Check person'`, [ACTIVE_FARM]);
+  await pool.query(`DELETE FROM alert_recipients WHERE farm_code = $1 AND name = 'Check person'`, [TEST_FARM]);
 }
-ok("nothing is left behind in the database", Number((await pool.query(`SELECT count(*) FROM alert_recipients WHERE farm_code = $1 AND name = 'Check person'`, [ACTIVE_FARM])).rows[0].count) === 0);
+ok("nothing is left behind in the database", Number((await pool.query(`SELECT count(*) FROM alert_recipients WHERE farm_code = $1 AND name = 'Check person'`, [TEST_FARM])).rows[0].count) === 0);
 await pool.end();
 ok("this script's own output has no number in it", !leaks(printed.join("\n")));
 process.exit(bad ? 1 : 0);

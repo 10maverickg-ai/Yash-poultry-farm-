@@ -2717,3 +2717,34 @@ change is NOT reflected here.
   - BAB-4: 15 deaths against its usual 11.6 a day; the rule needs more than 2×.
   - BAB-6: 6 deaths is 0.093 % of 6,454 birds; the rule needs more than 0.1 %.
   - So those days' messages hold only that day's other alerts. The rule was not changed.
+
+
+## V22 — Anil farm as a second farm (3 Dec 2026)
+- **The farm is chosen per request, by a cookie** (`farm` = `YPF`, `APF` or `ALL`, kept 400 days).
+  - `lib/farmRequest.ts` reads it on every request. Nothing is kept between requests (no module-level "current farm"), so two people on two farms never see each other's choice.
+  - No cookie or an unknown value = Yash farm, as before V22.
+- **`lib/farm.ts` is the only file that spells a farm code.** Everything else uses `YASH`, `ANIL`, `FARM_CODES`, `FARMS[...]`, `WEATHER_FARM` or the farm from the request. `scripts/farm-code-check.mts` (in `run-all`) fails if a code appears anywhere else in `app/`, `lib/`, `components/`, `scripts/` or the top-level files. Database migrations are history and are not checked.
+- **Every loader takes the farm as a required argument** (no default), so a forgotten farm is a type error, not Yash's data on Anil's screen. Saves get it from `writeFarm()`, which refuses in Both.
+  - A save that names flocks checks they belong to the farm on screen (`assertFlocksOnFarm`); an id from the other farm is refused.
+  - Updates and deletes by id say `farm_code = $farm` where the row comes from a link or a form, so an old link cannot change the other farm's row. The few that do not take their ids from a read that was already limited to the farm.
+- **Both is look-only.** Today, Analytics and Records show the two farms side by side and a total row. Totals add only what both farms have; a blank stays blank, never 0. Every other screen shows "Choose Yash farm or Anil farm first" with the two buttons. Every save refuses with the same words; downloads too.
+- **The switch:** three big buttons in the top bar (Yash farm · Anil farm · Both), and a slim strip in the farm's colour with its name that stays at the top while scrolling. Yash farm green `#1d6f42`, Anil farm blue `#1f5a96`, Both grey. A save message starts with the farm ("Anil farm: Saved.").
+- **The egg rate is shared** (`daily_egg_rates` has no farm). Saving a rate makes the missing sales for both farms. Everything else is per farm.
+- **Costs per farm, never copied:** the Purchases & costs screen shows the farm's own costs in force. A cost the farm has never entered is "not entered", and profit is left blank with the reason, never 0 and never Yash's figure. Anil farm's rows are the ones already live: chick ₹52, diesel ₹5,000 a month (average), electricity bills Sept ₹49,540 and Oct ₹29,090 then ₹20,000 a month (average) from 1 Nov, feed ₹33.33 a kg, labour ₹1,75,000 a month, medicines in feed, miscellaneous ₹15,000 a month (average), packing ₹4 a tray. Anil farm has no feed formulas, so all its feed is ₹33.33 a kg. Yash farm's costs and formulas are as before.
+- **A move between the farms is one row, on the farm where it was seen** (`flock_movements`, type `transfer_out` / `transfer_in`, the other farm's name in `buyer`). The other farm's screens show it from that same row ("from Anil farm" / "to Yash farm"); it is never written twice. Chicks given to the other farm stay on the giving farm's batch (`to_anil_farm_count` now means "to the other farm") and show as arrivals on the other farm's Flocks → Batches. A move is never a death and never a sale unless the owner marks it so.
+- **Anil farm's sale rule (owner):** up to 500 trays (15,000 eggs) in a sale = local at rate + ₹0.01; more than 500 trays = Farmfresh at rate − ₹0.03. Asked: "about 400 trays or less is local (450 is local), more than 500 is Farmfresh, 400–500 is local", so the line is 500 trays. Yash farm keeps its own rule (150 eggs or less is local).
+- **Anil farm's feed box is four stocks** (Layer, New bird, Chick, Grower), one `daily_feed_bag_stock` row each with the stock in `flock_group`; closing is mill (F) + shed (S).
+  - Days left, the shortfall alert and the consumed-vs-flock-rows check are worked out per stock. The board shows the lowest stock and names it ("Layer feed stock is 0.8 days"). The low-feed alert and its WhatsApp line name the stock.
+  - FCR uses the bags the flocks ate, so it is the same with one box or four.
+  - Enter a day by hand does not save a single box for Anil farm; it points to Feed bag stock, which starts the day with a card per stock.
+  - Yash farm's one "ALL" box is unchanged.
+- **Roman labels** (BAB-I … BAB-IV) are stored as written and sort by value. Two flocks with the same label are told apart by their shed: "BAB-II (Shed 5)".
+- **Breed:** the BV300 comparison uses the flock's own breed. A flock with no breed says "breed not set" and is not compared with a book.
+- **Alerts and WhatsApp per farm:** every alert line starts with the farm ("Anil farm: …"). The twice-a-day job runs every farm with figures and sends **one message per person**, with a part per farm: "Yash farm: 1) … • 2) … | Anil farm: 1) …". The evening reminder names the farm(s). Each farm has its own list of people; to get both farms' alerts, a person is added on each farm with the same number. The two templates do not change.
+- **Weather is shared:** one record (kept under Yash farm, `WEATHER_FARM`) serves both farms, which are next door.
+- **Left as they are (noted for later):**
+  - The egg-stock "missing page" check expects a big and a small page every day, as Yash farm's register has. Anil farm's register format is not known yet.
+  - Feed formulas match flocks by label; a duplicate label shown with its shed would not match a label formula (Anil farm has none).
+  - Some words are still Yash farm's: the words "right page / left page" for the two groups (Enter a day by hand, the download), the egg-sale recipients "Yash P.F. 12 / 13 / 14 farm" (Sales), and a note "(BAB-9, 10, 11)" in the download.
+  - Feed alerts for the Chick and Grower stocks are filed under the main segment.
+  - Anil farm's medicine list starts empty.

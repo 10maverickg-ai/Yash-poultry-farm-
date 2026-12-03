@@ -144,6 +144,13 @@ The two WhatsApp tables are already in the live database (migration 0054), locke
 
 Only the last 4 digits of a number are ever shown, on every screen.
 
+**Two farms (since V22): each farm has its own list.**
+- The screen shows the list of the farm chosen at the top (Yash farm or Anil farm). On **Both** it asks you to choose a farm first.
+- For alerts about both farms, add the person on **each** farm: choose Yash farm, add Papa; choose Anil farm, add Papa again with the same number.
+- Papa still gets **one** message per run, with a part for each farm that has new alerts: "Yash farm: 1) … • 2) … | Anil farm: 1) …". Every alert says which farm it is about.
+- The evening reminder names the farm(s) with no figures: "No register photos for Anil farm on 29 Nov 2026 yet."
+- The two templates in step 5 do not change: the farm names are inside the variables.
+
 ## 8. Press "Send a test message"
 
 On the same screen, under **Send a test message**, choose Papa and press the button.

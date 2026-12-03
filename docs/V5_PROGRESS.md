@@ -919,3 +919,34 @@ Branch `claude/v21` from main (V20 #33 merged). No RLS, auth, password or `READE
 - **No real WhatsApp message**: no credentials. Not run against Meta: the real template approval, the real Graph API answers, and that Meta accepts "en" / "hi" for these templates.
 - Vercel's cron itself (it runs only on a deployment), and Vercel's current cron limits for the plan (vercel.com was not reachable from here).
 - The live app against the locked tables: no app connection was open to see which login it uses (its connection string is in Vercel, not visible here). The tables, the lock and the `postgres` role were checked live, read-only; nothing was written live.
+
+
+
+# V22 — Anil farm as a second farm (3 Dec 2026)
+
+Branch `claude/v22` from main. It also carries the V21 commits (V21 #34 was not merged yet). **No migration, no RLS / auth / password change, `READER_V2_ENABLED` not touched, no environment variable or secret set.** Every test ran on the local copy of the database; a temporary Anil farm dataset was loaded there, used and deleted. The live database was read once, read-only (Anil farm's cost rows), and never written.
+
+| Item | Status | What / how checked |
+|---|---|---|
+| A1 farm per request | built | Cookie `farm` = `YPF`, `APF` or `ALL` (400 days, read on every request by `lib/farmRequest.ts`; nothing shared between requests). `lib/farm.ts` is the only file that spells a farm code. `getFarm()` is null in Both; `writeFarm()` refuses in Both. |
+| A2 farm switch | built | Three big buttons (Yash farm · Anil farm · Both) in the top bar, each 44 px or more, all three fit at 360 px. A slim strip in the farm's colour with its name stays at the top while scrolling (Yash green, Anil blue, Both grey). `layout-check` tests the buttons, the pressed one, the strip's words and that it stays at the top, for every page × 3 choices × 360/390/820 px. |
+| A3 no single farm left | built | Every loader in `lib/` takes the farm as a required argument; every page and save action takes it from the request. All 64 files that used `ACTIVE_FARM` are listed in the PR with what was done to each. Alerts and WhatsApp lines say which farm ("Anil farm: …"); the twice-a-day job runs every farm that has figures and sends **one message per person with a part per farm**. New `scripts/farm-code-check.mts` fails if a farm code is written anywhere outside `lib/farm.ts`. |
+| A4 Both = look only | built | Today, Analytics and Records show the two farms side by side and a total; a blank stays blank (never 0). Every other screen says "Choose Yash farm or Anil farm first" with the two buttons; every save refuses in Both with the same words, and downloads refuse too. A save message names the farm ("Anil farm: Batch logged."). |
+| A5 shared egg rate | built | The daily egg rate has no farm and serves both farms; saving a rate makes the missing sales for both farms. |
+| A6 per-farm costs | built | Buy → Purchases & costs shows each farm's own costs in force, with "not entered" for a cost the farm never entered. A cost a farm never entered leaves profit blank (never 0, never Yash's number): nothing is copied from Yash in code. Anil farm keeps ₹33.33 a kg and has no formulas; Yash farm's costs and formulas are as before. |
+| A7 moves between the farms | built | A move is recorded once, on the farm where it was seen, and shows on both: birds on Sales (Yash farm: "from Anil farm"; Anil farm: "to Yash farm"), chicks on Flocks → Batches ("500 chicks of Anil farm's batch"). Never a death, never a sale, unless the owner says so. Both directions. |
+| B1 Roman labels | built | Labels are kept as written (BAB-I … BAB-IV); they sort by value (I, II, III, IV, … not alphabetically). Two flocks with the same label show their shed: "BAB-II (Shed 5)", "BAB-II (Shed 2)". Flock screens show the shed and the farm. |
+| B2 Anil farm sale rule | built | Up to 500 trays (15,000 eggs) = local at rate + ₹0.01; more than 500 trays = Farmfresh at rate − ₹0.03. Yash farm's rule (150 eggs) unchanged. `rates-check`: 300, 400, 450 and 500 trays local; 501 and 600 Farmfresh; at rate ₹5.70: ₹5.71 and ₹5.67. |
+| B3 four feed stocks | built | Anil farm's feed box is four stocks (Layer, New bird, Chick, Grower) in `daily_feed_bag_stock.flock_group`, closing split into mill (F) and shed (S). Feed bag stock screen starts an Anil day with one card per stock; Enter a day by hand points to it. Consumed-vs-flock-rows check, days left, the low-feed alert and FCR work per stock; days left on the board is the lowest stock and names it ("Layer feed stock is 0.8 days"). Yash farm's one box is unchanged. `feed-check` has per-stock tests. |
+| C1 flocks and chick batches | built | Add / edit / move / moult a flock and log a chick batch for Anil farm; a save refuses a flock of the other farm. |
+| C2 segments | built | Segment panels work with Roman labels and with a flock that moved from the young to the main segment (history kept per day). |
+| C3 breed | built | BV300 comparison uses the flock's own breed. A flock with no breed says "breed not set" and is never compared with a book. |
+| Tests and checks | done | See below. |
+| Docs | done | This section, DECISIONS, What changed, `WHATSAPP_SETUP.md` (each farm has its own list). |
+
+**The temporary Anil farm dataset (local copy only, deleted afterwards):** 5 sheds; flocks BAB-I (Shed 1, 6,000), BAB-II twice (Shed 5, 5,000 and Shed 2, 3,000), BAB-III (young → main on 24 Nov), BAB-IV (no breed); 10 days 19–28 Nov with production, deaths (30 on 27 Nov for BAB-I), the four feed stocks (Layer used 2 bags more than the flock rows on 26 Nov), big and small egg ledgers and sales; Anil farm's cost rows as they are live; a 200-bird move to Yash farm and a chick batch of 3,000 with 500 to Yash farm. After the tests: every Anil farm row and its child rows deleted, count 0 in every table.
+
+**Yash farm's numbers did not change:**
+- The text of 74 Yash farm pages (every page, every fold opened) on the branch was compared with the same pages on main (a second copy of the app at the commit before V22) on the same data. Every money figure, egg, bird and feed number is the same.
+- The only differences are new words: the shed in flock headings, the Purchases & costs screen's "costs in force" panel, and the move between the farms (Sales: "200 from Anil farm"; Batches: "500 chicks of Anil farm's batch"), which exist only because the test data had them. And the weather screen's last-try time.
+- The branch with and without the Anil farm data: 74 / 74 Yash farm pages show the same numbers.

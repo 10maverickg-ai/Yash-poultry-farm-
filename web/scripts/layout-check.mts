@@ -8,7 +8,8 @@
 //   - the bar's bottom edge is not the screen's bottom edge (at the top, after scrolling to the middle and to the end);
 //   - the bar is wider than the screen, an item is narrower than 44 px, or a label is cut ("Analytics" at 360 px);
 //   - the bar sits inside a parent with a transform / filter / contain / will-change / clipped overflow;
-//   - the last thing on the page is hidden under the bar when scrolled to the end;
+//   - the last thing on the page is hidden under the bar when scrolled to the end (a part hidden on purpose for screen
+//     readers, clipped to nothing, does not count: it is never seen);
 //   - a text field's font is under 16 px (iPhone Safari zooms in when it is tapped, and the bar is then off the bottom);
 //   - the page errors.
 // It also opens the Share / Download menu and a Feed formulas card (the ingredient table) and checks again.
@@ -28,6 +29,8 @@ const WIDTHS = (process.env.WIDTHS ?? "360,390,820").split(",").map(Number);
 const CHOICES: FarmChoice[] = (process.env.FARMS ?? "YPF,APF,ALL").split(",").map((c) => parseFarmChoice(c.trim()));
 const switchWords = (c: FarmChoice) => (c === "ALL" ? BOTH_INFO.short : FARMS[c].short);
 const TEXT = (process.env.TEXT ?? "100").split(",").map(Number);
+// PAGES=/analytics/targets,/sales checks only those pages again (the extra menu checks are skipped then)
+const ONLY = process.env.PAGES ? process.env.PAGES.split(",").map((x) => x.trim()) : null;
 
 let pw: any;
 try { pw = require("playwright"); } catch { console.log("SKIP  Playwright is not installed here: the layout check did not run"); process.exit(0); }
@@ -64,7 +67,9 @@ const MEASURE = `(() => {
     if (s.transform !== "none" || s.filter !== "none" || (s.contain && s.contain !== "none") || (s.willChange && s.willChange !== "auto") || (a !== document.body && a !== document.documentElement && (s.overflowX !== "visible" || s.overflowY !== "visible"))) badParent.push(a.tagName.toLowerCase() + "." + a.className);
   }
   const items = bar ? [...bar.querySelectorAll("a")].map((a) => { const l = a.querySelector(".bn-label"); return { t: l.textContent || "", w: a.getBoundingClientRect().width, cut: l.scrollWidth > l.clientWidth + 0.5 }; }) : [];
-  const kids = [...document.querySelectorAll("main *")].filter((e) => vis(e) && getComputedStyle(e).position !== "fixed");
+  // a part hidden on purpose for screen readers (a table's header row in the card view: clipped to nothing) is never seen
+  const clipped = (e) => { for (let a = e; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.position === "absolute" && (s.clip === "rect(0px, 0px, 0px, 0px)" || s.clipPath === "inset(50%)")) return true; } return false; };
+  const kids = [...document.querySelectorAll("main *")].filter((e) => vis(e) && getComputedStyle(e).position !== "fixed" && !clipped(e));
   const lastBottom = kids.reduce((m, e) => Math.max(m, e.getBoundingClientRect().bottom), 0);
   const smallFields = [...document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea")].filter((e) => vis(e) && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.tagName.toLowerCase() + "[" + (e.name || e.type) + "] " + getComputedStyle(e).fontSize);
   return {
@@ -136,8 +141,8 @@ for (const w of WIDTHS) {
       if (text !== 100) { await p.addStyleTag({ content: `html { font-size: ${(16 * text) / 100}px !important }` }); await p.waitForTimeout(150); }
       return r?.status() ?? 0;
     };
-    const list = [...STATIC];
-    for (const [from, re] of DYNAMIC) {
+    const list = ONLY ? [...ONLY] : [...STATIC];
+    for (const [from, re] of ONLY ? [] : DYNAMIC) {
       await open(from);
       const hrefs: string[] = await p.evaluate(`[...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href") || "")`);
       const href = hrefs.find((h) => re.test(h.split("?")[0]));
@@ -151,6 +156,7 @@ for (const w of WIDTHS) {
       await check(p, `${F} ${w}px text ${text}% ${path}`, w, choice);
       if (errs.length) ok(`${ENGINE} ${F} ${w}px text ${text}% ${path}: no page errors`, false, errs.join(" | "));
     }
+    if (ONLY) { await ctx.close(); continue; }
     // the Share / Download menu open, on the Analytics board
     await open("/analytics");
     const sum = p.locator("details.sh-menu > summary").first();
