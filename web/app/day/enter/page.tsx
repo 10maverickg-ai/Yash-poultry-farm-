@@ -29,7 +29,7 @@ export default async function EnterDayPage({ searchParams }: { searchParams: Pro
   const ctx = await loadManualContext(farm, date);
   const rateNote = ctx.rate
     ? `Egg rate for ${dmy(ctx.rate.rateDate)}: ₹${ctx.rate.effective.toFixed(2)} per egg${ctx.rate.carried ? " (carried from an earlier day: rate not updated)" : ""}.`
-    : "No egg rate saved for this day yet: sales are saved without a price and appear under “Days with sales but no rate”.";
+    : "No egg rate saved for this day yet: sales are saved without a price and get it the moment the rate is saved.";
   return (
     <>
       <h1>Enter a day by hand</h1>

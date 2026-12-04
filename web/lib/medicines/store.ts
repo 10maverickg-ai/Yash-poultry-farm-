@@ -4,13 +4,14 @@ import type { FarmCode } from "@/lib/farm";
 import { matchOldLines } from "./catalogueStore";
 import { lineKey } from "./import";
 import { type LineInput, type LineRow, type Kind, type ScheduleItem, type Scope } from "./lines";
+import { hasMeds0056, lineLive, NEEDS_0056 } from "./v23Columns";
 
 const D = (v: unknown) => String(v).slice(0, 10);
 const n = (v: unknown) => (v == null ? null : Number(v));
 
 const SELECT = `SELECT m.id, m.date, m.kind, m.item, m.scope, m.flock_internal_id, m.shed_code, m.quantity, m.unit, m.amount_inr, m.supplier, m.note, m.source_photo_url, m.source_tag, f.display_label,
                        m.catalogue_id, c.name AS list_name, m.entry_group, m.cost_total_inr, m.quantity_total, m.split_basis
-                  FROM medicine_lines m LEFT JOIN flocks f ON f.flock_internal_id = m.flock_internal_id LEFT JOIN medicine_catalogue c ON c.id = m.catalogue_id WHERE m.farm_code = $1`;
+                  FROM medicine_lines m LEFT JOIN flocks f ON f.flock_internal_id = m.flock_internal_id LEFT JOIN medicine_catalogue c ON c.id = m.catalogue_id WHERE m.farm_code = $1 AND ${lineLive("m")}`;
 
 function toRow(r: Record<string, unknown>): LineRow {
   const scope = r.scope as Scope;
@@ -58,7 +59,7 @@ export async function listTargets(farm: FarmCode): Promise<{ flocks: { id: strin
 
 /** Names used before (for the suggestion list when typing a name or a supplier). */
 export async function listSuggestions(farm: FarmCode): Promise<{ items: string[]; suppliers: string[] }> {
-  const { rows } = await pool.query(`SELECT item, supplier, count(*) c FROM medicine_lines WHERE farm_code = $1 GROUP BY item, supplier ORDER BY c DESC LIMIT 200`, [farm]);
+  const { rows } = await pool.query(`SELECT l.item, l.supplier, count(*) c FROM medicine_lines l WHERE l.farm_code = $1 AND ${lineLive("l")} GROUP BY l.item, l.supplier ORDER BY c DESC LIMIT 200`, [farm]);
   return { items: [...new Set(rows.map((r) => r.item as string))].slice(0, 60), suppliers: [...new Set(rows.map((r) => r.supplier as string).filter(Boolean))].slice(0, 30) };
 }
 
@@ -81,8 +82,10 @@ export async function updateLine(farm: FarmCode, id: number, l: LineInput, photo
   );
   return (rowCount ?? 0) > 0;
 }
+/** V23: a line is never deleted: it is hidden (deleted_at, migration 0056). Before 0056 this refuses, so nothing is lost. */
 export async function deleteLine(farm: FarmCode, id: number): Promise<boolean> {
-  const { rowCount } = await pool.query(`DELETE FROM medicine_lines WHERE id = $1 AND farm_code = $2`, [id, farm]);
+  if (!(await hasMeds0056())) throw new Error(NEEDS_0056);
+  const { rowCount } = await pool.query(`UPDATE medicine_lines SET deleted_at = now(), updated_at = now() WHERE id = $1 AND farm_code = $2 AND deleted_at IS NULL`, [id, farm]);
   return (rowCount ?? 0) > 0;
 }
 /** lineKey() of every line already in the register (date + list item + flock), so an import never doubles a line. */
@@ -164,7 +167,7 @@ export async function listUnmatched(farm: FarmCode): Promise<{ item: string; kin
   await matchOldLines(pool); // a line whose name exactly matches an item or its other spelling is matched by itself; only the rest is listed
   const { rows } = await pool.query(
     `SELECT btrim(item) AS item, kind, count(*)::int AS lines, coalesce(sum(amount_inr),0) AS cost, count(*) FILTER (WHERE amount_inr IS NULL)::int AS no_cost, max(date) AS latest
-       FROM medicine_lines WHERE farm_code = $1 AND catalogue_id IS NULL GROUP BY lower(btrim(item)), btrim(item), kind ORDER BY max(date) DESC`,
+       FROM medicine_lines l WHERE l.farm_code = $1 AND l.catalogue_id IS NULL AND ${lineLive("l")} GROUP BY lower(btrim(item)), btrim(item), kind ORDER BY max(date) DESC`,
     [farm]
   );
   return rows.map((r) => ({ item: String(r.item), kind: String(r.kind), lines: Number(r.lines), cost: Number(r.cost), withoutCost: Number(r.no_cost), latest: String(r.latest).slice(0, 10) }));
@@ -181,8 +184,10 @@ export async function matchLinesByName(farm: FarmCode, itemText: string, catalog
   return rowCount ?? 0;
 }
 
+/** V23: hidden, never deleted (see deleteLine). */
 export async function deleteEntryGroup(farm: FarmCode, group: string): Promise<number> {
-  const { rowCount } = await pool.query(`DELETE FROM medicine_lines WHERE entry_group = $1 AND farm_code = $2`, [group, farm]);
+  if (!(await hasMeds0056())) throw new Error(NEEDS_0056);
+  const { rowCount } = await pool.query(`UPDATE medicine_lines SET deleted_at = now(), updated_at = now() WHERE entry_group = $1 AND farm_code = $2 AND deleted_at IS NULL`, [group, farm]);
   return rowCount ?? 0;
 }
 export async function groupLines(farm: FarmCode, group: string): Promise<LineRow[]> {

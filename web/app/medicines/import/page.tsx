@@ -11,7 +11,7 @@ export default async function MedicineImportPage() {
   return (
     <>
       <h1>Import medicine and vaccine lines</h1>
-      <p className="muted"><Link href="/medicines">← Medicines &amp; vaccines</Link></p>
+      <p className="muted"><Link href="/medicines/older">← Older medicine tools</Link></p>
       <section className="card">
         <p style={{ marginTop: 0 }}>For many lines at once, for example four months of register pages typed into Excel. Nothing is read by the photo reader. The names come from the <Link href="/medicines/list">Medicines list</Link>.</p>
         <h2>What columns to give</h2>

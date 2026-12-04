@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { pool } from "@/lib/db";
 import type { FarmCode } from "@/lib/farm";
 import type { CatalogueItem, ItemInput, ItemKind, RouteKey } from "./catalogue";
+import { lineLive } from "./v23Columns";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -26,7 +27,7 @@ export async function listCatalogue(farm: FarmCode, db: Db = pool): Promise<Cata
   const [c, a] = await Promise.all([
     db.query(
       `SELECT c.*,
-              (SELECT count(*) FROM medicine_lines l WHERE l.catalogue_id = c.id)
+              (SELECT count(*) FROM medicine_lines l WHERE l.catalogue_id = c.id AND ${lineLive("l")})
             + (SELECT count(*) FROM vaccine_repeat_rule_items r WHERE r.catalogue_id = c.id)
             + (SELECT count(*) FROM vaccine_repeat_rules r WHERE r.main_catalogue_id = c.id)
             + (SELECT count(*) FROM vaccination_schedule v WHERE v.catalogue_id = c.id)

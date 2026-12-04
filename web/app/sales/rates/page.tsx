@@ -32,7 +32,7 @@ export default async function RatesPage() {
       <p className="muted">
         Paste the daily SMS. The number after RS. is the price per 100 eggs (560 → ₹5.60 per egg).{" "}
         {sizeRuleWords(farm) ?? <>Farmfresh pays the rate − ₹0.03 for big and small eggs; local sales go at the rate + ₹0.01 (a person&apos;s name, “local”, or any lot up to about 150 eggs).</>}{" "}
-        A day without its own rate reuses the previous day&apos;s for up to 3 days and says “rate not updated”. With no rate at all, a sale is saved with no price (nothing is guessed) and listed below.
+        A day without its own rate reuses the previous day&apos;s for up to 3 days and says “rate not updated”. With no rate at all, a sale is saved with no price (nothing is guessed) and listed below. <b>Saving a rate prices every sale still waiting for one</b> (both farms; that day and the next 3 days without a rate of their own). A price already there is never changed: if you correct a rate, you are asked before the sales priced with the old one are re-priced.
       </p>
       <RatesForm />
 

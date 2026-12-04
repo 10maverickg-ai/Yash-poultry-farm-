@@ -14,7 +14,7 @@ const LIGHT: Record<BoosterCell["status"], { cls: string; word: string }> = {
   overdue: { cls: "md-tl-red", word: "Overdue" },
 };
 
-export function FlockMedicinesCard({ flock, cells, given, today, showAll = false, link = true }: { flock: { id: string; label: string; segment: "main" | "young" | null; laying: boolean }; cells: BoosterCell[]; given: GivenRow[]; today: string; showAll?: boolean; link?: boolean }) {
+export function FlockMedicinesCard({ flock, cells, given, today, showAll = false, link = true, boosters = true }: { flock: { id: string; label: string; segment: "main" | "young" | null; laying: boolean }; cells: BoosterCell[]; given: GivenRow[]; today: string; showAll?: boolean; link?: boolean; /** V23 B3: false hides the 6-month booster lights (kept under Older medicine tools) */ boosters?: boolean }) {
   const shown = showAll ? given : given.slice(0, 5);
   return (
     <section className="card md-flockcard" aria-label={`${flock.label}: medicines and vaccines`}>
@@ -23,8 +23,8 @@ export function FlockMedicinesCard({ flock, cells, given, today, showAll = false
         {flock.segment && <span className="td-group-tag">{flock.segment === "main" ? "Main" : "Young"}</span>}
       </h3>
 
-      {!flock.laying && <p className="muted an-tiny" style={{ margin: 0 }}>Not a laying flock yet: the 6-month boosters do not apply.</p>}
-      {cells.map((c) => (
+      {boosters && !flock.laying && <p className="muted an-tiny" style={{ margin: 0 }}>Not a laying flock yet: the 6-month boosters do not apply.</p>}
+      {boosters && cells.map((c) => (
         <div key={c.ruleCode} className="md-booster">
           <div className="md-booster-head">
             <span className={`md-tl ${LIGHT[c.status].cls}`} aria-hidden="true" />

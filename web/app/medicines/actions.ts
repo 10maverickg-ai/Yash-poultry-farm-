@@ -16,6 +16,7 @@ import { describeSplit, planEntry, validateEntry } from "@/lib/medicines/entry";
 import { uploadRegisterPhoto } from "@/lib/storage";
 import { tableFromFile } from "@/lib/import/file";
 import { withTransaction as tx } from "@/lib/db";
+import { lineLive, NEEDS_0056 } from "@/lib/medicines/v23Columns";
 
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -139,12 +140,12 @@ export async function saveLineEdit(id: number, _prev: LineState | null, formData
 export async function removeLine(id: number, _prev: LineState | null, formData: FormData): Promise<LineState> {
   const farm = await getFarm();
   if (!farm) return { ok: false, message: `${CHOOSE_FARM_FIRST}.` };
-  if (STR(formData, "confirm") !== "yes") return { ok: false, message: "Tick “Yes, delete this line” first." };
+  if (STR(formData, "confirm") !== "yes") return { ok: false, message: "Tick “Yes, remove this line” first." };
   try {
     await deleteLine(farm, id);
-    return { ok: true, deleted: true, message: forFarm(farm, "The line was deleted.") };
-  } catch {
-    return { ok: false, message: "The line could not be deleted just now. Try again in a moment." };
+    return { ok: true, deleted: true, message: forFarm(farm, "The line was removed from the screens (it is kept, hidden, never deleted).") };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error && e.message === NEEDS_0056 ? NEEDS_0056 : "The line could not be removed just now. Try again in a moment." };
   }
 }
 
@@ -152,12 +153,12 @@ export async function removeLine(id: number, _prev: LineState | null, formData: 
 export async function removeEntry(group: string, _prev: LineState | null, formData: FormData): Promise<LineState> {
   const farm = await getFarm();
   if (!farm) return { ok: false, message: `${CHOOSE_FARM_FIRST}.` };
-  if (STR(formData, "confirm") !== "yes") return { ok: false, message: "Tick “Yes, delete the whole entry” first." };
+  if (STR(formData, "confirm") !== "yes") return { ok: false, message: "Tick “Yes, remove the whole entry” first." };
   try {
     const n = await deleteEntryGroup(farm, group);
-    return { ok: true, deleted: true, message: forFarm(farm, `The entry was deleted (${n} line${n === 1 ? "" : "s"}).`) };
-  } catch {
-    return { ok: false, message: "The entry could not be deleted just now. Try again in a moment." };
+    return { ok: true, deleted: true, message: forFarm(farm, `The entry was removed from the screens (${n} line${n === 1 ? "" : "s"}, kept hidden, never deleted).`) };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error && e.message === NEEDS_0056 ? NEEDS_0056 : "The entry could not be removed just now. Try again in a moment." };
   }
 }
 
@@ -358,7 +359,7 @@ export async function enterLastBooster(flockId: string, ruleCode: string, _prev:
     const flock = flocks.find((f) => f.id === flockId);
     const item = items.find((i) => i.id === rule?.mainItemId);
     if (!rule || !flock || !item) return { ok: false, message: "That flock or booster is not in the app." };
-    const dup = await pool.query(`SELECT 1 FROM medicine_lines WHERE farm_code = $1 AND flock_internal_id = $2 AND catalogue_id = $3 AND date = $4`, [farm, flockId, item.id, date]);
+    const dup = await pool.query(`SELECT 1 FROM medicine_lines l WHERE l.farm_code = $1 AND l.flock_internal_id = $2 AND l.catalogue_id = $3 AND l.date = $4 AND ${lineLive("l")}`, [farm, flockId, item.id, date]);
     if (dup.rows.length) return { ok: false, message: `${flock.label} already has ${rule.label} on that date.` };
     await tx((c) => insertLine(farm, c, { scope: "flock", flockId, shedCode: null, date, kind: "vaccine", item: item.name, quantity: null, unit: null, cost: null, supplier: null, note: "Last date entered from the booster screen", catalogueId: item.id }, null, "booster last date"));
     return { ok: true, message: forFarm(farm, `Saved: ${rule.label} for ${flock.label} on ${date}.`) };

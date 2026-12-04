@@ -1,13 +1,14 @@
 "use client";
 
 import { useActionState } from "react";
-import { previewRates, confirmRates, type PreviewState } from "@/app/sales/rates/actions";
+import { previewRates, confirmRates, repriceOldRate, type PreviewState } from "@/app/sales/rates/actions";
 
 // Two steps on purpose: paste -> see exactly what was read (date, per-100 rate,
 // per-egg, big, small) -> confirm. Nothing is saved from the first step.
 export function RatesForm() {
   const [preview, readAction, reading] = useActionState<PreviewState | null, FormData>(previewRates, null);
   const [result, saveAction, saving] = useActionState<PreviewState | null, FormData>(confirmRates, null);
+  const [again, repriceAction, repricing] = useActionState<PreviewState | null, FormData>(repriceOldRate, null);
 
   return (
     <div className="stack">
@@ -35,8 +36,22 @@ export function RatesForm() {
         {preview?.error && <div className="error-banner">{preview.error}</div>}
       </form>
 
-      {result?.saved && <div className="saved-banner">{result.saved}</div>}
+      {result?.saved && <div className="saved-banner" role="status">{result.saved}</div>}
       {result?.error && <div className="error-banner">{result.error}</div>}
+      {/* V23 C: a corrected rate never changes old prices by itself: one big button per day, the owner decides */}
+      {!again?.saved && result?.corrections?.map((c) => (
+        <form key={c.date} action={repriceAction} className="card stack rate-correction">
+          <input type="hidden" name="date" value={c.date} />
+          <input type="hidden" name="old_rate" value={c.oldRate} />
+          <p style={{ margin: 0 }}>
+            <b>{c.count} sale{c.count === 1 ? " was" : "s were"} priced with the old rate</b> of {dmyShort(c.date)} (₹{c.oldRate.toFixed(2)}; now ₹{c.newRate.toFixed(2)}): {c.words}. Re-price {c.count === 1 ? "it" : "them"}?
+          </p>
+          <button type="submit" className="btn-big" disabled={repricing}>{repricing ? "Re-pricing…" : `Re-price ${c.count === 1 ? "it" : "them"} with ₹${c.newRate.toFixed(2)}`}</button>
+          <p className="muted an-tiny" style={{ margin: 0 }}>A price typed by hand is never changed. If you leave this, nothing changes; the day also stays on the Re-price page.</p>
+        </form>
+      ))}
+      {again?.saved && <div className="saved-banner" role="status">{again.saved}</div>}
+      {again?.error && <div className="error-banner">{again.error}</div>}
 
       {preview && preview.rows.length > 0 && (
         <form action={saveAction} className="card stack">
@@ -87,3 +102,5 @@ export function RatesForm() {
     </div>
   );
 }
+
+const dmyShort = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });

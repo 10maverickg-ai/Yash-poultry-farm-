@@ -46,7 +46,7 @@ export default async function MedicinesListPage({ searchParams }: { searchParams
   return (
     <>
       <h1>Medicines list</h1>
-      <p className="muted">Every medicine, vaccine and farm task used on the farm, once. The register screens pick from this list, so one medicine is never spelled three ways. <Link href="/medicines">← Medicines &amp; vaccines</Link></p>
+      <p className="muted">Every medicine, vaccine and farm task used on the farm, once. The register screens pick from this list, so one medicine is never spelled three ways. <Link href="/medicines/older">← Older medicine tools</Link></p>
       <p className="card">{TO_CONFIRM_LINE}</p>
 
       <form method="get" className="day-pick" style={{ marginBottom: "0.5rem" }} role="search">

@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { pool } from "@/lib/db";
 import type { FarmCode } from "@/lib/farm";
 import { boosterTable, type FlockBoosters, type GivenLine, type LayingFlock, type RuleDef } from "./boosters";
+import { lineLive } from "./v23Columns";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -27,7 +28,7 @@ export async function listLayingFlocks(farm: FarmCode, db: Db = pool): Promise<L
 export async function listRuleLines(farm: FarmCode, db: Db = pool): Promise<GivenLine[]> {
   const { rows } = await db.query(
     `SELECT l.scope, l.flock_internal_id, l.shed_code, l.date, l.catalogue_id FROM medicine_lines l
-      WHERE l.farm_code = $1 AND l.catalogue_id IN (SELECT i.catalogue_id FROM vaccine_repeat_rule_items i JOIN vaccine_repeat_rules r ON r.id = i.rule_id WHERE r.farm_code = $1 AND r.active)`,
+      WHERE l.farm_code = $1 AND ${lineLive("l")} AND l.catalogue_id IN (SELECT i.catalogue_id FROM vaccine_repeat_rule_items i JOIN vaccine_repeat_rules r ON r.id = i.rule_id WHERE r.farm_code = $1 AND r.active)`,
     [farm]
   );
   return rows.map((r) => ({ scope: r.scope, flockId: (r.flock_internal_id as string) ?? null, shedCode: (r.shed_code as string) ?? null, date: String(r.date).slice(0, 10), catalogueId: Number(r.catalogue_id) }));
@@ -61,7 +62,7 @@ export interface GivenRow { id: number; date: string; name: string; kind: string
 export async function listGivenByFlock(farm: FarmCode, flocks: { id: string; shed: string | null }[], db: Db = pool): Promise<Map<string, GivenRow[]>> {
   const { rows } = await db.query(
     `SELECT l.id, l.date, l.item, c.name AS list_name, l.kind, l.quantity, l.unit, l.amount_inr, l.scope, l.flock_internal_id, l.shed_code, l.catalogue_id
-       FROM medicine_lines l LEFT JOIN medicine_catalogue c ON c.id = l.catalogue_id WHERE l.farm_code = $1 ORDER BY l.date DESC, l.id DESC`,
+       FROM medicine_lines l LEFT JOIN medicine_catalogue c ON c.id = l.catalogue_id WHERE l.farm_code = $1 AND ${lineLive("l")} ORDER BY l.date DESC, l.id DESC`,
     [farm]
   );
   const out = new Map<string, GivenRow[]>(flocks.map((f) => [f.id, []]));

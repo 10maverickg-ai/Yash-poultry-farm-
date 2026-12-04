@@ -10,40 +10,65 @@ const colour = (f: FarmFigures) => (f.farm === "ALL" ? undefined : FARMS[f.farm]
 
 export function BothFarmsTable({ caption, figures, total, notes }: { caption: string; figures: FarmFigures[]; total: FarmFigures; notes?: string[] }) {
   const cols = [...figures, total];
-  const row = (label: string, v: (f: FarmFigures) => string, strong = false) => (
-    <tr>
-      <th scope="row">{label}</th>
-      {cols.map((f) => (
-        <td key={f.farm} className="num" style={strong ? { fontWeight: 700 } : undefined}>{f.days === 0 && f.farm !== "ALL" ? "no figures" : v(f)}</td>
-      ))}
-    </tr>
-  );
+  const cell = (f: FarmFigures, v: (f: FarmFigures) => string) => (f.days === 0 && f.farm !== "ALL" ? "no figures" : v(f));
+  const MEASURES: { label: string; v: (f: FarmFigures) => string; strong?: boolean }[] = [
+    { label: "Birds", v: (f) => n0(f.birds) },
+    { label: "Deaths", v: (f) => n0(f.deaths) },
+    { label: "Eggs", v: (f) => n0(f.eggs) },
+    { label: "Trays", v: (f) => n0(f.trays) },
+    { label: "Revenue (egg sales)", v: (f) => inr(f.revenue) },
+    { label: "Costs", v: (f) => (f.cost == null ? "–" : inr(f.cost)) },
+    { label: "Profit", v: (f) => (f.profit == null ? "–" : inr(f.profit)), strong: true },
+  ];
   const why = figures.flatMap((f) => [
     ...(f.days > 0 && f.missing.length ? [`${head(f)}: profit left blank, not entered: ${f.missing.join(", ")}.`] : []),
     ...(f.days > 0 && f.unpricedEggs > 0 ? [`${head(f)}: ${n0(f.unpricedEggs)} eggs sold have no rate, so their money and the profit are left blank.`] : []),
   ]);
+  // V23 A1: on a phone the side-by-side table did not fit (headings and money ran into each other). Phones get one small card
+  // per measure, each with three lines (Yash farm, Anil farm, Total), the number on the right, wrapping allowed, no fixed
+  // widths. Wider screens (the iPad) keep the table, laid out by its content so nothing can overlap. Only one of the two is
+  // shown (the other is display: none, so it is not read out twice).
   return (
     <section className="card both-farms" aria-label={caption}>
-      <table className="no-stack both-table">
-        <caption>{caption}</caption>
-        <thead>
-          <tr>
-            <td />
-            {cols.map((f) => (
-              <th key={f.farm} scope="col" style={{ color: colour(f) }}>{head(f)}</th>
+      <h3 className="both-caption">{caption}</h3>
+      <div className="both-cards">
+        {MEASURES.map((m) => (
+          <div key={m.label} className="both-card">
+            <h4>{m.label}</h4>
+            <dl>
+              {cols.map((f) => (
+                <div key={f.farm} className={f.farm === "ALL" ? "both-line both-line-total" : "both-line"}>
+                  <dt style={{ color: colour(f) }}>{head(f)}</dt>
+                  <dd style={m.strong ? { fontWeight: 700 } : undefined}>{cell(f, m.v)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+      <div className="both-table-wrap">
+        <table className="no-stack both-table">
+          <caption className="sr-only">{caption}</caption>
+          <thead>
+            <tr>
+              <td />
+              {cols.map((f) => (
+                <th key={f.farm} scope="col" style={{ color: colour(f) }}>{head(f)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {MEASURES.map((m) => (
+              <tr key={m.label}>
+                <th scope="row">{m.label}</th>
+                {cols.map((f) => (
+                  <td key={f.farm} className="num" style={m.strong ? { fontWeight: 700 } : undefined}>{cell(f, m.v)}</td>
+                ))}
+              </tr>
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {row("Birds", (f) => n0(f.birds))}
-          {row("Deaths", (f) => n0(f.deaths))}
-          {row("Eggs", (f) => n0(f.eggs))}
-          {row("Trays", (f) => n0(f.trays))}
-          {row("Revenue (egg sales)", (f) => inr(f.revenue))}
-          {row("Costs", (f) => (f.cost == null ? "–" : inr(f.cost)))}
-          {row("Profit", (f) => (f.profit == null ? "–" : inr(f.profit)), true)}
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
       {[...(notes ?? []), ...why].map((n) => (
         <p key={n} className="muted an-tiny" style={{ margin: "0.3rem 0 0" }}>{n}</p>
       ))}

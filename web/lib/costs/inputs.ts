@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db";
 import type { FarmCode } from "@/lib/farm";
+import { lineLive } from "@/lib/medicines/v23Columns";
 
 // The monthly "inputs still missing" checklist. An input counts as dealt with when
 // a real figure exists for that month, or the owner has said "none this month"
@@ -25,7 +26,7 @@ export async function monthChecklist(farm: FarmCode, month: string): Promise<Che
     pool.query(`SELECT input_key, status FROM monthly_input_status WHERE farm_code = $1 AND month = $2`, [farm, month]),
     pool.query(`SELECT value FROM cost_settings WHERE farm_code = $1 AND cost_type = 'labour_month' AND month IS NULL AND effective_from <= $2 ORDER BY effective_from DESC LIMIT 1`, [farm, first]),
     pool.query(`SELECT value FROM cost_settings WHERE farm_code = $1 AND cost_type = 'packing_per_tray' AND month IS NULL AND effective_from <= $2 ORDER BY effective_from DESC LIMIT 1`, [farm, first]),
-    pool.query(`SELECT count(*)::int AS n FROM medicine_lines WHERE farm_code = $1 AND to_char(date,'YYYY-MM') = $2 AND amount_inr IS NOT NULL`, [farm, month]),
+    pool.query(`SELECT count(*)::int AS n FROM medicine_lines l WHERE l.farm_code = $1 AND to_char(l.date,'YYYY-MM') = $2 AND l.amount_inr IS NOT NULL AND ${lineLive("l")}`, [farm, month]),
     // V19 D: the owner's averages in force by the end of the month (and medicines inside the feed price)
     pool.query(
       `SELECT DISTINCT ON (cost_type) cost_type, value, effective_from::text AS from FROM cost_settings

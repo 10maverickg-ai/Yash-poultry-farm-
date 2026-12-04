@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
 // The seven sections of the app. Phones get a fixed bottom bar (big tap
@@ -17,7 +18,7 @@ export const SECTIONS = [
   { key: "purchases", label: "Buy", icon: "🧾", href: "/purchases", match: ["/purchases", "/feed-stock", "/feed-formulas", "/formulation"],
     subs: [["/purchases", "Purchases & costs"], ["/feed-formulas", "Feed formulas"], ["/feed-stock", "Feed stock"], ["/formulation", "Formulation log"]] },
   { key: "medicines", label: "Meds", icon: "💉", href: "/medicines", match: ["/medicines", "/knowledge"],
-    subs: [["/medicines", "Medicines & vaccines"], ["/medicines/flocks", "What is each flock on"], ["/medicines/chicks", "Chick vaccination plan"], ["/medicines/list", "Medicines list"], ["/medicines/import", "Import lines"], ["/knowledge", "Knowledge"]] },
+    subs: [["/medicines", "Meds"], ["/medicines/booster", "Booster given"], ["/medicines/older", "Older medicine tools"], ["/knowledge", "Knowledge"]] },
   { key: "flocks", label: "Flocks", icon: "🐔", href: "/flocks", match: ["/flocks", "/chick-batches", "/sheds"],
     subs: [["/flocks", "Flocks"], ["/flocks/batches", "Chick batches"], ["/flocks/moulting", "Moulting"], ["/chick-batches", "Chick log"], ["/sheds", "Sheds"]] },
   { key: "analytics", label: "Analytics", icon: "📊", href: "/analytics", match: ["/analytics", "/today", "/import", "/settings"],
@@ -54,7 +55,7 @@ export function MainNav({ position }: { position: "top" | "bottom" }) {
         ))}
       </nav>
       {current && current.subs.length > 1 && (
-        <nav className="sub-nav" aria-label={`${current.label} pages`}>
+        <SubNavRow label={`${current.label} pages`} path={path}>
           {current.subs.map(([href, label]) => (
             <Link key={href} href={href} className={(() => {
                 const [hp, hq] = href.split("?");
@@ -64,8 +65,38 @@ export function MainNav({ position }: { position: "top" | "bottom" }) {
               {label}
             </Link>
           ))}
-        </nav>
+        </SubNavRow>
       )}
     </>
+  );
+}
+
+/**
+ * V23 A3: the page chips of a section in ONE row that scrolls sideways on a phone. A fade with an arrow at the edge shows
+ * that there is more (it goes when the row is scrolled to its end), and the chip of the page you are on is scrolled into view.
+ */
+function SubNavRow({ label, path, children }: { label: string; path: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  useEffect(() => {
+    const nav = ref.current;
+    if (!nav) return;
+    const on = nav.querySelector<HTMLElement>("a.on");
+    if (on && (on.offsetLeft + on.offsetWidth > nav.clientWidth || nav.scrollLeft > on.offsetLeft)) nav.scrollLeft = Math.max(0, on.offsetLeft - 16);
+    const check = () => setMore({ left: nav.scrollLeft > 4, right: nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4 });
+    check();
+    nav.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      nav.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [path]);
+  return (
+    <div className={`sub-nav-wrap${more.left ? " more-left" : ""}${more.right ? " more-right" : ""}`}>
+      <nav ref={ref} className="sub-nav" aria-label={label}>
+        {children}
+      </nav>
+    </div>
   );
 }

@@ -66,11 +66,17 @@ export interface FarmInfo {
    *    ledger and "eggs II" for the small one; the app never split a row's eggs, only the words were wrong.)
    */
   eggLedgers: "page" | "farm";
+  /**
+   * V23 B1: whose chick vaccination plan (vaccination_schedule_template, migration 0051: the owner's day-by-day plan, day 1 =
+   * the day the chicks arrive) this farm's chick batches follow. The database has ONE plan, written for Yash farm; Anil farm's
+   * chicks follow the same plan (nothing is copied or invented). If Anil farm ever gets its own plan rows, set its own code here.
+   */
+  vaccinePlanFrom: FarmCode;
 }
 
 export const FARMS: Record<FarmCode, FarmInfo> = {
-  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, saleRule: "category", farmfreshBuyers: [], localSaleType: "other", feedStocks: [], eggLedgers: "page" },
-  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 15000, saleRule: "size", farmfreshBuyers: ["Javed"], localSaleType: "local", feedStocks: [...FEED_STOCKS], eggLedgers: "farm" },
+  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, saleRule: "category", farmfreshBuyers: [], localSaleType: "other", feedStocks: [], eggLedgers: "page", vaccinePlanFrom: "YPF" },
+  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 15000, saleRule: "size", farmfreshBuyers: ["Javed"], localSaleType: "local", feedStocks: [...FEED_STOCKS], eggLedgers: "farm", vaccinePlanFrom: "YPF" },
 };
 export const BOTH_INFO = { short: "Both", name: "Both farms", colour: "#4a5563" };
 

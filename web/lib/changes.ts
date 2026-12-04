@@ -9,6 +9,18 @@ export interface Change {
 export const CHANGES: Change[] = [
   {
     date: "2026-12-04",
+    title: "Meds made simple, phone screens tidied, egg prices fill in by themselves",
+    points: [
+      "Meds has two things now. 1) The chick vaccination plan: one big button for each chick batch (for example “Chicks batch 14 Sep · day 82 · 6 of 24 done”). It opens a checklist in date order: each vaccine with its day and date and “Done today”, “Done on another day” or “Not given / skip” (with a short reason). A tap saves at once and the row turns green; Undo stays for 10 seconds. Green = done, amber = due now, red = overdue (4 to 7 days late), grey = an older step with nothing recorded (enter its date, or Not given). 2) “Booster / top dressing given”: what, which flocks (whole farm or tick flocks), the date, a note. The last 10 are listed with Edit and “Remove (entered by mistake)”.",
+      "The older medicine tools (the list, the group buttons, the per-flock booster cards, the month register, Import from Excel) are all kept under the small link “Older medicine tools” at the bottom of Meds. Nothing was deleted; a line removed by mistake is hidden, not deleted.",
+      "Medicine alerts on Today: only a chick vaccination step that is overdue (4 to 7 days late, nothing recorded) is shown. The layer booster alerts (“last booster date not entered”, ND / LPAI booster due soon or overdue) are no longer shown. WhatsApp never sent medicine alerts and still does not.",
+      "Egg prices fill in by themselves: when the day's egg rate is saved (typed, pasted SMS or screenshot), every sale of that day on both farms that has no price yet gets one (Farmfresh = rate − ₹0.03, local = rate + ₹0.01), and so do the next 3 days without a rate of their own. The answer says, for example, “Rate saved. 12 sales priced (Yash farm 7, Anil farm 5).” A price already there, or typed by hand, is never changed. If you correct a rate, the app asks “N sales were priced with the old rate: re-price them?” with one button. Re-price stays as a backup.",
+      "On the phone: with Both chosen, Today, Analytics and Records show one small card per figure (Birds, Deaths, Eggs, Trays, Revenue, Costs, Profit) with Yash farm, Anil farm and Total, so nothing is written on top of anything. The iPad keeps the table. The top of the screen is shorter: the three farm buttons in one row, the page buttons in one row that slides sideways (an arrow shows there is more), and the farm's name in the coloured strip.",
+      "Nothing changed in Yash farm's numbers.",
+    ],
+  },
+  {
+    date: "2026-12-04",
     title: "Anil farm: small-egg sales count as money, and the egg check in the right words",
     points: [
       "Small eggs sold from Anil farm's small egg ledger are revenue, like big eggs: they count on Today, in the week and month views, Analytics and the downloads. A new sale line in either ledger gets its sales row with the same price rule: Javed is always Farmfresh; anyone else up to 15,000 eggs (500 trays) is a local sale at the day's rate + ₹0.01 an egg, more is Farmfresh at the rate − ₹0.03. Sales already saved keep their own kind and price.",
