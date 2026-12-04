@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadInput } from "./fixtureInput.mts";
-import { buildCtx, flockCards, addDays } from "../lib/analytics/engine";
+import { buildCtx, flockCards, addDays, feedDaysLeft, feedDaysLeftByStock, alertsFor, FEED_STOCKS } from "../lib/analytics/engine";
 import { segmentPanel } from "../lib/analytics/segments";
 import { feedPair, flockFeed, segmentFeed, gPerBird } from "../lib/analytics/feed";
 import { makeRange, summarizeRange, type PeriodExtras } from "../lib/analytics/period";
@@ -104,5 +104,26 @@ for (const d of ctx.dates.filter((x) => x >= "2026-08-01")) {
   if ((p.day.bags ?? null) !== rawBags(d, "main")) boardBad++;
 }
 ok("every board day since 1 Aug: Main 'feed today' = that day's register bags", boardBad === 0, `${boardBad} differ`);
+
+// ---- V22 B: separate feed stocks (Anil farm: Layer, New bird, Chick, Grower). Yash farm's one box is unchanged; a farm
+// whose boxes are the four stocks gets days left and the low-stock alert per stock (the lowest is the one shown).
+{
+  const last = [...new Set(input.feedBoxes.map((x) => x.date))].sort().pop()!;
+  const yashLeft = feedDaysLeft(ctx, last);
+  ok("Yash farm: one feed box, days left not split by stock", !!yashLeft && yashLeft.stock === null && feedDaysLeftByStock(ctx, last).length === 1, JSON.stringify(yashLeft));
+  // the same days, the box written as four stocks: Layer uses 40 a day with nothing new (30 left on the last day); Chick uses 4 (40 left)
+  const days = Array.from({ length: 7 }, (_, i) => addDays(last, i - 6));
+  // Layer gets no new feed (it runs down); the other three get each day what they use (they stay level)
+  const mk = (id: number, date: string, group: string, used: number, closing: number) => { const produced = group === "LAYER" ? 0 : used; return { id, date, group, opening: closing + used - produced, produced, consumed: used, closing, reviewed: true, flockIds: [] as string[] }; };
+  const boxes = days.flatMap((d, i) => [mk(900000 + i * 4, d, "LAYER", 40, d === last ? 30 : 200), mk(900001 + i * 4, d, "NEW_BIRD", 10, 100), mk(900002 + i * 4, d, "CHICK", 4, 40), mk(900003 + i * 4, d, "GROWER", 5, 60)]);
+  const sctx = buildCtx({ ...input, feedBoxes: [...input.feedBoxes.filter((x) => !days.includes(x.date)), ...boxes] });
+  const per = feedDaysLeftByStock(sctx, last);
+  ok("four stocks: days left for each one", per.length === 4 && FEED_STOCKS.every((st) => per.some((x) => x.stock === st)), JSON.stringify(per.map((x) => [x.stock, x.days])));
+  const low = feedDaysLeft(sctx, last);
+  ok("four stocks: the lowest is Layer, 30 bags ÷ 40 a day = 0.75 days", !!low && low.stock === "LAYER" && Math.abs(low.days - 0.75) < 1e-9, JSON.stringify(low));
+  ok("four stocks: Chick has 40 ÷ 4 = 10 days (never summed with Layer)", Math.abs((per.find((x) => x.stock === "CHICK")?.days ?? 0) - 10) < 1e-9);
+  const feedAlerts = alertsFor(sctx, last).filter((a) => a.kind === "low_feed_stock");
+  ok("the low-stock alert names the stock it is about (Layer feed), not the other three", feedAlerts.length >= 1 && feedAlerts.every((a) => /^Layer feed/.test(a.reason) && a.facts?.stock === "LAYER"), feedAlerts.map((a) => a.reason).join(" | "));
+}
 
 process.exit(bad ? 1 : 0);

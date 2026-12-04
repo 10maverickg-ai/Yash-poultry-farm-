@@ -8,18 +8,29 @@
 //   - the bar's bottom edge is not the screen's bottom edge (at the top, after scrolling to the middle and to the end);
 //   - the bar is wider than the screen, an item is narrower than 44 px, or a label is cut ("Analytics" at 360 px);
 //   - the bar sits inside a parent with a transform / filter / contain / will-change / clipped overflow;
-//   - the last thing on the page is hidden under the bar when scrolled to the end;
+//   - the last thing on the page is hidden under the bar when scrolled to the end (a part hidden on purpose for screen
+//     readers, clipped to nothing, does not count: it is never seen);
 //   - a text field's font is under 16 px (iPhone Safari zooms in when it is tapped, and the bar is then off the bottom);
 //   - the page errors.
 // It also opens the Share / Download menu and a Feed formulas card (the ingredient table) and checks again.
+//
+// V22: every page is opened for each farm choice (the "farm" cookie: Yash farm, Anil farm, Both; FARMS= takes the codes from lib/farm.ts and ALL, comma-separated) at
+// 360 and 390 px (iPhone) and 820 px (iPad, WIDTHS=360,390,820). It also fails when the farm switch is missing, does not have
+// three buttons, a button is under 44 px or its name is cut, the switch sticks out, the button that is on is not the farm
+// chosen, or the farm strip (the farm's name) is not at the top of the screen after scrolling.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright is loaded at run time, untyped here */
 import { createRequire } from "node:module";
+import { BOTH, BOTH_INFO, FARM_CODES, FARM_COOKIE, FARMS, parseFarmChoice, type FarmChoice } from "../lib/farm.ts";
 
 const require = createRequire(import.meta.url);
 const BASE = process.argv[2] ?? process.env.BASE ?? "http://localhost:3111";
 const ENGINE = process.env.ENGINE ?? "chromium";
-const WIDTHS = (process.env.WIDTHS ?? "360,390").split(",").map(Number);
+const WIDTHS = (process.env.WIDTHS ?? "360,390,820").split(",").map(Number);
+const CHOICES: FarmChoice[] = (process.env.FARMS ?? [...FARM_CODES, BOTH].join(",")).split(",").map((c) => parseFarmChoice(c.trim()));
+const switchWords = (c: FarmChoice) => (c === "ALL" ? BOTH_INFO.short : FARMS[c].short);
 const TEXT = (process.env.TEXT ?? "100").split(",").map(Number);
+// PAGES=/analytics/targets,/sales checks only those pages again (the extra menu checks are skipped then)
+const ONLY = process.env.PAGES ? process.env.PAGES.split(",").map((x) => x.trim()) : null;
 
 let pw: any;
 try { pw = require("playwright"); } catch { console.log("SKIP  Playwright is not installed here: the layout check did not run"); process.exit(0); }
@@ -32,7 +43,7 @@ const ok = (name: string, cond: boolean, detail = "") => { if (!cond) bad++; con
 const STATIC = ["/", "/today", "/analytics", "/analytics?view=week", "/analytics?view=month", "/analytics?view=year", "/analytics?view=custom", "/analytics/compare", "/analytics/reference", "/analytics/targets",
   "/admin/reader-benchmark", "/changes", "/chick-batches", "/day", "/day/enter", "/egg-stock", "/export", "/export/backup", "/feed-bag-stock", "/feed-formulas", "/feed-stock", "/flagged", "/flocks", "/flocks/batches",
   "/flocks/moulting", "/flocks/new", "/flocks/renumber", "/formulation", "/import", "/knowledge", "/medicines", "/medicines/chicks", "/medicines/flocks", "/medicines/import", "/medicines/list", "/production",
-  "/purchases", "/records", "/sales", "/sales/rates", "/sales/reprice", "/settings", "/sheds", "/upload", "/upload/single"];
+  "/purchases", "/records", "/sales", "/sales/rates", "/sales/reprice", "/settings", "/settings/whatsapp", "/sheds", "/upload", "/upload/single"];
 const DYNAMIC: [string, RegExp][] = [["/flocks", /^\/flocks\/[0-9a-f-]{36}$/], ["/knowledge", /^\/knowledge\/\d+$/], ["/medicines", /^\/medicines\/line\/\d+$/], ["/medicines/list", /^\/medicines\/list\/\d+$/], ["/sales", /^\/sales\/\d+$/]];
 
 // in-page code as plain JavaScript text (the TypeScript runner adds helpers that do not exist inside the page)
@@ -56,19 +67,24 @@ const MEASURE = `(() => {
     if (s.transform !== "none" || s.filter !== "none" || (s.contain && s.contain !== "none") || (s.willChange && s.willChange !== "auto") || (a !== document.body && a !== document.documentElement && (s.overflowX !== "visible" || s.overflowY !== "visible"))) badParent.push(a.tagName.toLowerCase() + "." + a.className);
   }
   const items = bar ? [...bar.querySelectorAll("a")].map((a) => { const l = a.querySelector(".bn-label"); return { t: l.textContent || "", w: a.getBoundingClientRect().width, cut: l.scrollWidth > l.clientWidth + 0.5 }; }) : [];
-  const kids = [...document.querySelectorAll("main *")].filter((e) => vis(e) && getComputedStyle(e).position !== "fixed");
+  // a part hidden on purpose for screen readers (a table's header row in the card view: clipped to nothing) is never seen
+  const clipped = (e) => { for (let a = e; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.position === "absolute" && (s.clip === "rect(0px, 0px, 0px, 0px)" || s.clipPath === "inset(50%)")) return true; } return false; };
+  const kids = [...document.querySelectorAll("main *")].filter((e) => vis(e) && getComputedStyle(e).position !== "fixed" && !clipped(e));
   const lastBottom = kids.reduce((m, e) => Math.max(m, e.getBoundingClientRect().bottom), 0);
   const smallFields = [...document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea")].filter((e) => vis(e) && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.tagName.toLowerCase() + "[" + (e.name || e.type) + "] " + getComputedStyle(e).fontSize);
   return {
     W, innerW: innerWidth, innerH: innerHeight, overflow: document.documentElement.scrollWidth - W, offenders: out.map((o) => o.d).slice(0, 4),
     bar: shown && br ? { bottom: br.bottom, width: br.width, top: br.top, parentIsBody: bar.parentElement === document.body } : null,
     badParent, items, lastBottom, atEnd: Math.abs(scrollY + innerHeight - document.documentElement.scrollHeight) < 2, smallFields,
+    sw: [...document.querySelectorAll(".farm-switch button")].map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent.trim(), h: r.height, right: r.right, cut: e.scrollWidth > e.clientWidth + 0.5, on: e.getAttribute("aria-pressed") === "true" }; }),
+    sy: scrollY,
+    strip: (() => { const e = document.querySelector(".farm-strip"); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.textContent.trim(), top: r.top, h: r.height }; })(),
   };
 })()`;
 const SCROLL = (where: string) => `window.scrollTo(0, ${where === "top" ? "0" : where === "middle" ? "document.documentElement.scrollHeight / 2" : "document.documentElement.scrollHeight"})`;
 
 const b = await pw[ENGINE].launch();
-const check = async (p: any, label: string, w: number) => {
+const check = async (p: any, label: string, w: number, choice: FarmChoice) => {
   const pos: any[] = [];
   for (const where of ["top", "middle", "end"]) {
     await p.evaluate(SCROLL(where));
@@ -93,15 +109,30 @@ const check = async (p: any, label: string, w: number) => {
     if (cut.length && text === 100) problems.push(`labels cut: ${cut.map((i: any) => i.t).join(", ")}`);
     if (e.atEnd && e.lastBottom > e.bar.top + 1) problems.push(`the end of the page (${Math.round(e.lastBottom)}) is under the bar (top ${Math.round(e.bar.top)})`);
   }
+  // V22: the farm switch and the farm's name
+  if (t.sw.length !== 3) problems.push(`farm switch has ${t.sw.length} buttons (3 expected)`);
+  else {
+    const small = t.sw.filter((x: any) => x.h < 44 - 0.5 || x.cut || x.right > w + 0.5);
+    if (small.length) problems.push(`farm switch buttons too small, cut or sticking out: ${small.map((x: any) => `${x.t} ${Math.round(x.h)}px${x.cut ? " cut" : ""}`).join(", ")}`);
+    const on = t.sw.filter((x: any) => x.on).map((x: any) => x.t);
+    if (on.length !== 1 || on[0] !== switchWords(choice)) problems.push(`farm switch shows "${on.join(", ")}" on, expected "${switchWords(choice)}"`);
+  }
+  const m = pos[1];
+  if (!t.strip || !t.strip.t.startsWith(choice === "ALL" ? "Both farms" : FARMS[choice].short)) problems.push(`farm strip says "${t.strip?.t ?? "(none)"}"`);
+  else if (m.strip && m.sy > t.strip.top + 1 && Math.abs(m.strip.top) > 1) problems.push(`farm strip not at the top after scrolling (top ${Math.round(m.strip.top)})`);
   if (t.smallFields.length) problems.push(`fields under 16px (iPhone zooms in when tapped): ${t.smallFields.slice(0, 3).join(", ")}`);
   ok(`${ENGINE} ${label}`, problems.length === 0, problems.join(" | "));
 };
 
 let pages = 0;
+for (const choice of CHOICES) {
 for (const w of WIDTHS) {
   for (const text of TEXT) {
-    const dev = pw.devices["iPhone 13"];
-    const ctx = await b.newContext({ ...dev, viewport: { width: w, height: dev.viewport.height } });
+    // phones: iPhone 13 at 360 / 390; 820 px: an iPad in portrait (the bottom bar shows below 900 px)
+    const dev = w >= 700 ? pw.devices["iPad (gen 7)"] : pw.devices["iPhone 13"];
+    const ctx = await b.newContext({ ...dev, viewport: { width: w, height: w >= 700 ? 1180 : dev.viewport.height } });
+    await ctx.addCookies([{ name: FARM_COOKIE, value: choice, domain: new URL(BASE).hostname, path: "/" }]);
+    const F = choice === "ALL" ? "Both" : choice;
     const p = await ctx.newPage();
     const errs: string[] = [];
     p.on("pageerror", (e: Error) => errs.push(e.message.slice(0, 100)));
@@ -110,8 +141,8 @@ for (const w of WIDTHS) {
       if (text !== 100) { await p.addStyleTag({ content: `html { font-size: ${(16 * text) / 100}px !important }` }); await p.waitForTimeout(150); }
       return r?.status() ?? 0;
     };
-    const list = [...STATIC];
-    for (const [from, re] of DYNAMIC) {
+    const list = ONLY ? [...ONLY] : [...STATIC];
+    for (const [from, re] of ONLY ? [] : DYNAMIC) {
       await open(from);
       const hrefs: string[] = await p.evaluate(`[...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href") || "")`);
       const href = hrefs.find((h) => re.test(h.split("?")[0]));
@@ -121,21 +152,25 @@ for (const w of WIDTHS) {
       errs.length = 0;
       const status = await open(path);
       pages++;
-      if (status !== 200) { ok(`${ENGINE} ${w}px text ${text}% ${path}`, false, `status ${status}`); continue; }
-      await check(p, `${w}px text ${text}% ${path}`, w);
-      if (errs.length) ok(`${ENGINE} ${w}px text ${text}% ${path}: no page errors`, false, errs.join(" | "));
+      if (status !== 200) { ok(`${ENGINE} ${F} ${w}px text ${text}% ${path}`, false, `status ${status}`); continue; }
+      await check(p, `${F} ${w}px text ${text}% ${path}`, w, choice);
+      if (errs.length) ok(`${ENGINE} ${F} ${w}px text ${text}% ${path}: no page errors`, false, errs.join(" | "));
     }
+    if (ONLY) { await ctx.close(); continue; }
     // the Share / Download menu open, on the Analytics board
     await open("/analytics");
     const sum = p.locator("details.sh-menu > summary").first();
-    if (await sum.count()) { await sum.click(); await p.waitForTimeout(150); await check(p, `${w}px text ${text}% /analytics with Share / Download open`, w); }
-    else ok(`${ENGINE} ${w}px /analytics has a Share / Download menu`, false);
+    // (Both shows the two farms' totals side by side, without the Share / Download menu)
+    if (await sum.count()) { await sum.click(); await p.waitForTimeout(150); await check(p, `${F} ${w}px text ${text}% /analytics with Share / Download open`, w, choice); }
+    // (a farm with no days yet has nothing to share: the page says so and has no menu)
+    else if (choice !== BOTH && !/No days have been entered/.test(await p.innerText("main"))) ok(`${ENGINE} ${F} ${w}px /analytics has a Share / Download menu`, false);
     // Feed formulas: one card opened (ingredient table), then a second card tapped open too
     await open("/feed-formulas");
     const cards = p.locator("details.ff-card > summary");
-    if ((await cards.count()) >= 2) { await cards.nth(0).click(); await cards.nth(1).click(); await p.waitForTimeout(150); await check(p, `${w}px text ${text}% /feed-formulas with two ingredient tables open`, w); }
+    if ((await cards.count()) >= 2) { await cards.nth(0).click(); await cards.nth(1).click(); await p.waitForTimeout(150); await check(p, `${F} ${w}px text ${text}% /feed-formulas with two ingredient tables open`, w, choice); }
     await ctx.close();
   }
+}
 }
 await b.close();
 console.log(`${pages} page loads`);

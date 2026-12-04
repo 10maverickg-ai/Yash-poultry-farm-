@@ -1,4 +1,7 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
+import { farmShort } from "@/lib/farm";
 import { QueueUploader } from "@/components/QueueUploader";
 import { QueueList } from "@/components/QueueList";
 import { listQueue } from "@/lib/uploadQueue/store";
@@ -11,7 +14,9 @@ export const maxDuration = 300;
 export const metadata = { title: "Upload register photos" };
 
 export default async function UploadPage() {
-  const items = await listQueue();
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/upload" />;
+  const items = await listQueue(farm);
   const count = (s: string) => items.filter((i) => i.status === s).length;
   return (
     <>
@@ -24,7 +29,7 @@ export default async function UploadPage() {
       <p className="card" style={{ margin: "0 0 0.75rem" }}>
         Photo reading not available, or one page will not read? <Link href="/day/enter"><b>Enter a day by hand →</b></Link> It checks everything the reader checks and saves to the same tables.
       </p>
-      <QueueUploader waiting={count("waiting")} reading={count("reading")} />
+      <QueueUploader waiting={count("waiting")} reading={count("reading")} farmLabel={farmShort(farm)} />
       <div className="queue-summary">
         {(["waiting", "reading", "saved", "needs_review", "failed", "duplicate"] as const).map((s) => (
           <span key={s} className="badge badge-depleted">{count(s)} {s.replace("_", " ")}</span>

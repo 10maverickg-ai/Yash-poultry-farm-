@@ -1,9 +1,12 @@
 "use server";
 
+import { applyWholeFarmEggCheck } from "@/lib/eggLedgerCheck";
+import { assertFlocksOnFarm } from "@/lib/flocks";
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import { pool, withTransaction } from "@/lib/db";
 import { ENTRY_CATEGORIES, EGG_STOCK_SECTIONS, type EggStockSection } from "@/lib/eggstock-types";
 import { reconcileManualEdit } from "@/lib/extraction/pipeline";
 import { syncSaleForEntry } from "@/lib/salesSync";
@@ -64,6 +67,7 @@ export async function saveEggStock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid date");
 
     const sectionInputs = new Map<
@@ -118,6 +122,7 @@ export async function saveEggStock(
         opening === null && production === null && totalLine === null && closing === null &&
         g13 === null && g14 === null && g15 === null && g15p === null && lines.length === 0;
 
+      await assertFlocksOnFarm(pool, farm, flockIds);
       sectionInputs.set(section, { lines, opening, production, totalLine, closing, g13, g14, g15, g15p, flockIds, blank });
     }
 
@@ -137,7 +142,7 @@ export async function saveEggStock(
                   auto_correction_note
              FROM daily_egg_stock_summary
             WHERE farm_code = $1 AND date = $2 AND section = $3 AND deleted_at IS NULL`,
-          [ACTIVE_FARM, date, section]
+          [farm, date, section]
         );
         const existingSummary = existingSummaryRows[0] as
           | {
@@ -204,7 +209,7 @@ export async function saveEggStock(
                reviewed_by_owner    = false
            RETURNING id`,
           [
-            date, ACTIVE_FARM, section,
+            date, farm, section,
             input.opening, openingOriginal,
             input.production, productionOriginal,
             input.totalLine, totalLineOriginal,
@@ -291,7 +296,7 @@ export async function saveEggStock(
             },
             date,
             section,
-            ACTIVE_FARM
+            farm
           );
         }
 
@@ -306,6 +311,8 @@ export async function saveEggStock(
           [summaryId]
         );
       }
+      // V22b: a farm whose two ledgers take all its flocks' eggs together (Anil farm) is checked big + small vs all rows
+      await applyWholeFarmEggCheck(client, farm, date);
     });
   } catch (err) {
     return { error: errorMessage(err), values: formValues(formData) };

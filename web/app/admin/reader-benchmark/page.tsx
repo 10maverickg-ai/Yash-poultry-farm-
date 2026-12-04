@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listBenchmarkDates } from "@/lib/extraction/readerV2/benchmark";
 import { BenchmarkPhotoUploadForm } from "./BenchmarkPhotoUploadForm";
@@ -29,6 +31,8 @@ export default async function ReaderBenchmarkPage({
 }: {
   searchParams: Promise<{ key?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/admin/reader-benchmark" />;
   const sp = await searchParams;
 
   if (!process.env.READER_BENCHMARK_KEY) {
@@ -53,7 +57,7 @@ export default async function ReaderBenchmarkPage({
     );
   }
 
-  const dates = await listBenchmarkDates();
+  const dates = await listBenchmarkDates(farm);
   const key = sp.key ?? "";
 
   return (

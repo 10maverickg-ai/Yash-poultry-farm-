@@ -1,3 +1,4 @@
+import { farmSlug, type FarmCode } from "@/lib/farm";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import { loadEngineInput } from "@/lib/analytics/load";
 import { loadPeriodExtras } from "@/lib/analytics/periodLoad";
@@ -9,6 +10,7 @@ import { readRange, type Param } from "@/lib/analytics/rangeParams";
 import { compareRows, compareSide, readCompare } from "@/lib/analytics/compare";
 import { SEGMENT_NAME, type SegFilter } from "@/lib/analytics/engine";
 import { BAG_KG, dayEconomics, periodEconomics, type CostInput } from "@/lib/costs/engine";
+import { farmAverages, neverEnteredNote } from "@/lib/costs/costWords";
 import type { Dataset } from "./types";
 import { compareSheet, HD_NOTE } from "./compareSheet";
 
@@ -21,13 +23,17 @@ export function validPeriod(kind: string, p: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(p) && !Number.isNaN(Date.parse(p));
 }
 
-async function loadAll() {
-  const [input, cost, extras] = await Promise.all([loadEngineInput(), loadCostInput(), loadPeriodExtras()]);
+async function loadAll(farm: FarmCode) {
+  const [input, cost, extras] = await Promise.all([loadEngineInput(farm), loadCostInput(farm), loadPeriodExtras(farm)]);
   const { ctx } = buildFarmCtx(input);
   return { ctx, cost, extras };
 }
 
-const MONEY_NOTE = "Revenue = priced egg sales only. Cost and profit are ESTIMATES: feed exact (each shed's own price that day); labour and electricity spread over the month (a month without a bill: the electricity average); diesel as entered, or the diesel average for a month without any; miscellaneous average ₹30,000 a month; packing per tray sold; medicines inside the feed price from 28 Nov 2026. Interest and top dressing: not entered. No rent.";
+/** V22: the money note, with the farm's own averages (never another farm's amounts). */
+const moneyNote = (cost: CostInput): string => {
+  const a = farmAverages(cost.settings, cost.today ?? "9999-12-31");
+  return `Revenue = priced egg sales only. Cost and profit are ESTIMATES: feed exact (each shed's own price that day); labour and electricity spread over the month (a month without a bill: the electricity average, ${a.electricity}); diesel as entered, or the diesel average (${a.diesel}) for a month without any; miscellaneous average ${a.miscellaneous}; packing per tray sold;${a.medicinesInFeedFrom ? ` medicines inside the feed price from ${a.medicinesInFeedFrom};` : ""} interest and top dressing: not entered. No rent line.`;
+};
 
 const letter = (i: number) => String.fromCharCode(65 + i);
 /**
@@ -91,9 +97,12 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
     `${range.label}: ${s.dataNote}. Averages use only days with data.`,
     ...(head.extraNotes ?? []),
     HD_NOTE,
-    ...(farm ? [MONEY_NOTE] : []),
+    ...(farm ? [moneyNote(cost)] : []),
   ];
   if (s.money.missing.length) notes.push(`MISSING, not zero: ${s.money.missing.join(", ")}. Cost is understated and profit overstated until these are entered.`);
+  // V22 A6: a cost never entered for this farm leaves the profit blank on every row and in the total (no formula either)
+  const never = farm ? s.money.neverEntered : [];
+  if (never.length) notes.push(neverEnteredNote(never));
   const columns: Dataset["columns"] = [
     { key: "date", header: "Date", type: "date", width: 13 },
     { key: "eggs", header: "Eggs", type: "int", width: 11, total: true },
@@ -106,12 +115,12 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
     columns.push(
       { key: "revenue", header: "Egg revenue ₹", type: "num", width: 14, total: true },
       { key: "cost", header: "Cost so far ₹ (estimate)", type: "num", width: 16, ...(seg === "all" ? { total: true } : {}) },
-      { key: "profit", header: "Profit ₹ (estimate)", type: "num", width: 15, ...(seg !== "all" ? {} : { totalFormula: (f: number, l: number, L: Record<string, string>) => `SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l})` }) }
+      { key: "profit", header: "Profit ₹ (estimate)", type: "num", width: 15, ...(seg !== "all" || never.length ? {} : { totalFormula: (f: number, l: number, L: Record<string, string>) => `SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l})` }) }
     );
   }
   const formulas: Record<string, (r: number) => string> = {
     hd: (r: number) => `IF(C${r}>0,B${r}/C${r}*100,"")`,
-    ...(seg === "all" && farm ? { profit: (r: number) => `IF(G${r}>0,G${r}-H${r},"")` } : {}),
+    ...(seg === "all" && farm && !never.length ? { profit: (r: number) => `IF(G${r}>0,G${r}-H${r},"")` } : {}),
   };
   const dayRevenue = (d: string) => extras.sales.filter((x) => x.date === d && (seg === "all" || ledgerSegment(ctx, x.grade === "small" ? "small" : "big", d) === seg)).reduce((t, x) => t + (x.amount ?? 0), 0);
   const rows = s.series.map((d) => {
@@ -121,7 +130,7 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
     const split = seg === "all";
     const e = split ? dayEconomics(cost, d.date) : null;
     const revenue = split ? e!.revenue : dayRevenue(d.date);
-    return { ...base, revenue, cost: e ? e.cost.total : null, profit: e && e.revenue ? e.revenue - e.cost.total : null };
+    return { ...base, revenue, cost: e ? e.cost.total : null, profit: e && e.revenue && !never.length ? e.revenue - e.cost.total : null };
   });
   const eggsFed = s.series.map((d) => {
     const fed = rowsOn(ctx, d.date, seg, only).filter((r) => r.feed != null);
@@ -135,8 +144,8 @@ function dayRowsDataset(ctx: Ctx, cost: CostInput, extras: PeriodExtras, range: 
   return withEggsPerKg({ name: head.name, title: head.title, columns, rows, notes, formulas }, eggsFed, s.series.map((d) => fcrOf(ctx, rowsOn(ctx, d.date, seg, only))));
 }
 
-export async function periodDataset(kind: PeriodKind, p: string, seg: SegFilter = "all"): Promise<Dataset> {
-  const { ctx, cost, extras } = await loadAll();
+export async function periodDataset(farm: FarmCode, kind: PeriodKind, p: string, seg: SegFilter = "all"): Promise<Dataset> {
+  const { ctx, cost, extras } = await loadAll(farm);
   const anchor = kind === "year" ? `${p}-01-01` : kind === "month" ? `${p}-01` : p;
   const range = rangeOf(kind, anchor);
   const who = seg === "all" ? "Whole farm (sum of the groups)" : SEGMENT_NAME[seg];
@@ -148,9 +157,11 @@ export async function periodDataset(kind: PeriodKind, p: string, seg: SegFilter 
     `Group: ${who}.${seg === "all" ? " It mixes mature and young birds; use the Main and Young files for per-group HD %." : " Numerator and denominator are this group's flocks only; cost and profit are not split by group (blank here, see the whole-farm file)."}`,
     `${range.label}: ${s.dataNote}. Averages use only days with data.`,
     HD_NOTE,
-    MONEY_NOTE,
+    moneyNote(cost),
   ];
   if (s.money.missing.length) notes.push(`MISSING, not zero: ${s.money.missing.join(", ")}. Cost is understated and profit overstated until these are entered.`);
+  const never = s.money.neverEntered; // V22 A6
+  if (never.length) notes.push(neverEnteredNote(never));
   const common = [
     { key: "eggs", header: "Eggs", type: "int" as const, width: 11, total: true },
     { key: "birddays", header: "Bird-days", type: "int" as const, width: 11, total: true },
@@ -159,7 +170,7 @@ export async function periodDataset(kind: PeriodKind, p: string, seg: SegFilter 
     { key: "feed", header: "Feed (bags)", type: "int" as const, width: 11, total: true },
     { key: "revenue", header: "Egg revenue ₹", type: "num" as const, width: 14, total: true },
     { key: "cost", header: "Cost so far ₹ (estimate)", type: "num" as const, width: 16, ...(seg === "all" ? { total: true } : {}) },
-    { key: "profit", header: "Profit ₹ (estimate)", type: "num" as const, width: 15, ...(seg !== "all" ? {} : { totalFormula: (f: number, l: number, L: Record<string, string>) => `SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l})` }) },
+    { key: "profit", header: "Profit ₹ (estimate)", type: "num" as const, width: 15, ...(seg !== "all" || never.length ? {} : { totalFormula: (f: number, l: number, L: Record<string, string>) => `SUM(${L.revenue}${f}:${L.revenue}${l})-SUM(${L.cost}${f}:${L.cost}${l})` }) },
   ];
   const rows = monthsWithin(range).map((m) => summarizePeriod(ctx, cost, extras, m, seg)).filter((m) => m.daysWithData > 0).map((m) => ({
     month: m.range.from,
@@ -191,30 +202,30 @@ export async function periodDataset(kind: PeriodKind, p: string, seg: SegFilter 
     notes,
     formulas: {
       hd: (r) => `IF(D${r}>0,C${r}/D${r}*100,"")`,
-      ...(seg === "all" ? { profit: (r: number) => `IF(H${r}>0,H${r}-I${r},"")` } : {}),
+      ...(seg === "all" && !never.length ? { profit: (r: number) => `IF(H${r}>0,H${r}-I${r},"")` } : {}),
     },
   }, monthEggsFed, rows.map((r) => fcrOf(ctx, ctx.input.prod.filter((x) => x.date.startsWith(String(r.month).slice(0, 7)) && (seg === "all" || segmentOn(ctx, x.flockId, x.date) === seg)))));
 }
 
 /** V15: the Custom range exactly as the screen shows it (same address: from, to, f). */
-export async function rangeDataset(sp: { from?: Param; to?: Param; f?: Param }, seg: SegFilter, today: string): Promise<{ ds: Dataset; stem: string }> {
-  const { ctx, cost, extras } = await loadAll();
+export async function rangeDataset(farm: FarmCode, sp: { from?: Param; to?: Param; f?: Param }, seg: SegFilter, today: string): Promise<{ ds: Dataset; stem: string }> {
+  const { ctx, cost, extras } = await loadAll(farm);
   const ch = readRange(ctx, sp, today);
   const chosen = ch.flockIds.length > 0;
   const filter: RangeFilter = chosen ? { flocks: ch.flockIds } : { segment: seg };
   const who = chosen ? `Flocks ${ch.flockLabels.join(", ")}` : seg === "all" ? "Whole farm (sum of the groups)" : SEGMENT_NAME[seg];
   const cov = rangeCoverage(ctx, ch.range);
   const ds = dayRowsDataset(ctx, cost, extras, ch.range, filter, { name: "Range summary", title: `${ch.range.label} (${ch.range.days} days) — day by day — ${who}`, who, extraNotes: [...ch.notes, ...(cov.note ? [cov.note] : [])] });
-  const stem = `yash-farm-range-${ch.range.from}-to-${ch.range.to}-${chosen ? ch.flockLabels.join("-").replace(/[^A-Za-z0-9-]+/g, "") : seg === "all" ? "whole-farm" : seg}`;
+  const stem = `${farmSlug(farm)}-farm-range-${ch.range.from}-to-${ch.range.to}-${chosen ? ch.flockLabels.join("-").replace(/[^A-Za-z0-9-]+/g, "") : seg === "all" ? "whole-farm" : seg}`;
   return { ds, stem };
 }
 
 /** V15: the Compare table: one row per measure, A and B as numbers or dates, the difference as a formula (B − A). */
-export async function compareDataset(sp: Record<string, Param>, today: string): Promise<{ ds: Dataset; stem: string }> {
-  const { ctx, cost, extras } = await loadAll();
+export async function compareDataset(farm: FarmCode, sp: Record<string, Param>, today: string): Promise<{ ds: Dataset; stem: string }> {
+  const { ctx, cost, extras } = await loadAll(farm);
   const st = readCompare(ctx, sp, today);
   const A = compareSide(ctx, cost, extras, st.a);
   const B = compareSide(ctx, cost, extras, st.b);
   const tag = (x: typeof A) => `${x.side.flockId ? x.side.flockLabel.replace(/[^A-Za-z0-9-]+/g, "") : "all"}-${x.side.range.from}`;
-  return { ds: compareSheet(A, B, st, compareRows(A, B)), stem: `yash-farm-compare-${tag(A)}-vs-${tag(B)}` };
+  return { ds: compareSheet(A, B, st, compareRows(A, B)), stem: `${farmSlug(farm)}-farm-compare-${tag(A)}-vs-${tag(B)}` };
 }

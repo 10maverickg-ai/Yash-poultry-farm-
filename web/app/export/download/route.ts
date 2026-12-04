@@ -4,6 +4,8 @@ import { compareDataset, periodDataset, rangeDataset, validPeriod } from "@/lib/
 import { todayIST } from "@/lib/weather/openMeteo";
 import type { Dataset } from "@/lib/export/types";
 import { buildCsv, buildXlsx, XLSX_TYPE } from "@/lib/export/build";
+import { CHOOSE_FARM_FIRST, farmSlug } from "@/lib/farm";
+import { getFarm } from "@/lib/farmRequest";
 
 export const dynamic = "force-dynamic";
 
@@ -19,19 +21,21 @@ async function send(ds: Dataset, stem: string, format: "csv" | "xlsx") {
 
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
+  const farm = await getFarm();
+  if (!farm) return new Response(`${CHOOSE_FARM_FIRST}: a download is for one farm.`, { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   const kind = q.get("kind") as DatasetKind | "week" | "month" | "year" | "range" | "compare";
   const month = q.get("month") ?? "";
   const format = q.get("format") === "csv" ? "csv" : "xlsx";
   if (kind === "range") {
     const sg = q.get("segment") ?? "all";
     if (sg !== "all" && sg !== "main" && sg !== "young") return new Response("segment must be main, young or all", { status: 400 });
-    const { ds, stem } = await rangeDataset({ from: q.get("from") ?? undefined, to: q.get("to") ?? undefined, f: q.getAll("f") }, sg, todayIST());
+    const { ds, stem } = await rangeDataset(farm, { from: q.get("from") ?? undefined, to: q.get("to") ?? undefined, f: q.getAll("f") }, sg, todayIST());
     return send(ds, stem, format);
   }
   if (kind === "compare") {
     const sp: Record<string, string | undefined> = {};
     for (const k of ["a", "af", "at", "b", "bf", "bt", "age", "wf", "wt"]) sp[k] = q.get(k) ?? undefined;
-    const { ds, stem } = await compareDataset(sp, todayIST());
+    const { ds, stem } = await compareDataset(farm, sp, todayIST());
     return send(ds, stem, format);
   }
   if (kind === "week" || kind === "month" || kind === "year") {
@@ -39,8 +43,8 @@ export async function GET(req: NextRequest) {
     if (!validPeriod(kind, p)) return new Response("Choose a period like 2026-09-07, 2026-09 or 2026", { status: 400 });
     const sg = q.get("segment") ?? "all";
     if (sg !== "all" && sg !== "main" && sg !== "young") return new Response("segment must be main, young or all", { status: 400 });
-    const pds = await periodDataset(kind, p, sg);
-    const pstem = `yash-farm-${kind}-summary-${p}-${sg === "all" ? "whole-farm" : sg}`;
+    const pds = await periodDataset(farm, kind, p, sg);
+    const pstem = `${farmSlug(farm)}-farm-${kind}-summary-${p}-${sg === "all" ? "whole-farm" : sg}`;
     if (format === "csv") {
       return new Response(buildCsv(pds), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${pstem}.csv"`, "Cache-Control": "no-store" } });
     }
@@ -48,8 +52,8 @@ export async function GET(req: NextRequest) {
   }
   if (!(kind in DATASETS)) return new Response("Unknown sheet", { status: 400 });
   if (!validMonth(month)) return new Response("Choose a month like 2026-09", { status: 400 });
-  const ds = await DATASETS[kind as DatasetKind](month);
-  const stem = `yash-farm-${kind}-${month}`;
+  const ds = await DATASETS[kind as DatasetKind](farm, month);
+  const stem = `${farmSlug(farm)}-farm-${kind}-${month}`;
   if (format === "csv") {
     return new Response(buildCsv(ds), {
       headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${stem}.csv"`, "Cache-Control": "no-store" },

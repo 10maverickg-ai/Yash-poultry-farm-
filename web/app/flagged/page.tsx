@@ -1,3 +1,7 @@
+import { FarmTag } from "@/components/FarmTag";
+import { getFarm } from "@/lib/farmRequest";
+import { farmShort, otherFarm } from "@/lib/farm";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import {
   listFlagged,
@@ -29,6 +33,8 @@ export default async function FlaggedPage({
 }: {
   searchParams: Promise<{ from?: string; to?: string; view?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/flagged" />;
   const sp = await searchParams;
   const dateFilter: DateFilter = {
     from: /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? "") ? sp.from : undefined,
@@ -48,10 +54,10 @@ export default async function FlaggedPage({
   );
 
   if (view === "day") {
-    const { days, otherOpen } = await loadFlagReview(dateFilter);
+    const { days, otherOpen } = await loadFlagReview(farm, dateFilter);
     return (
       <>
-        <h1>Flagged records</h1>
+        <h1>Flagged records <FarmTag farm={farm} /></h1>
         {tabs}
         <form method="get" className="card date-filter-form">
           <div className="date-filter-fields">
@@ -75,18 +81,18 @@ export default async function FlaggedPage({
             )}
           </div>
         </form>
-        <FlagReviewByDay days={days} otherOpen={otherOpen} />
+        <FlagReviewByDay days={days} otherOpen={otherOpen} otherFarm={farmShort(otherFarm(farm))} />
       </>
     );
   }
 
   const [items, unresolved, flocks, pageIssues, ledgerIssues, openMovements] = await Promise.all([
-    listFlagged(dateFilter),
-    listUnresolvedExtractions(dateFilter),
-    listFlocks(),
-    listOpenPageIssues(dateFilter),
-    listOpenLedgerExtractionIssues(dateFilter),
-    listOpenFlockMovements(),
+    listFlagged(farm, dateFilter),
+    listUnresolvedExtractions(farm, dateFilter),
+    listFlocks(farm),
+    listOpenPageIssues(farm, dateFilter),
+    listOpenLedgerExtractionIssues(farm, dateFilter),
+    listOpenFlockMovements(farm),
   ]);
   const activeFlocks = flocks.filter((f) => f.status === "active");
   const productionItems = items.filter((i) => i.source === "production");
@@ -94,7 +100,7 @@ export default async function FlaggedPage({
 
   return (
     <>
-      <h1>Flagged records</h1>
+      <h1>Flagged records <FarmTag farm={farm} /></h1>
       {tabs}
       <p className="muted">
         Records that failed a validation rule and haven&apos;t been handled.
@@ -259,6 +265,7 @@ export default async function FlaggedPage({
                   id={m.id}
                   birdsChange={m.birds_change}
                   others={otherFlocks.map((f) => ({ id: f.flock_internal_id, label: f.display_label }))}
+                  otherFarm={farmShort(otherFarm(farm))}
                 />
               </div>
             );

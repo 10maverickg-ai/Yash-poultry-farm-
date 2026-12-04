@@ -446,7 +446,8 @@ export type { ProdRow, RealisticModel, RealisticBand, RealisticOverride };
 export const addDaysR = addDays;
 
 // ---- attach to a context (cached) ---------------------------------------------
-let cache: { key: string; model: RealisticModel; history: RealisticModel[] } | null = null;
+// V22: one entry per farm (the key also holds the data, so a farm's model is learned again whenever its data changes).
+const caches = new Map<string, { key: string; model: RealisticModel; history: RealisticModel[] }>();
 
 /**
  * Learn the model once for this data (cached until the data changes: last day, row count, overrides) and attach it to the
@@ -456,9 +457,12 @@ export function attachRealistic(ctx: Ctx): { model: RealisticModel; history: Rea
   const ov = ctx.input.realisticOverrides ?? [];
   const asOf = lastDayOfData(ctx);
   const key = `${asOf}|${ctx.input.prod.length}|${JSON.stringify(ov)}|${ctx.input.flocks.map((f) => f.id + (f.segment ?? "") + (f.placementDate ?? "")).join(",")}`;
+  const slot = ctx.input.farm ?? "";
+  let cache = caches.get(slot);
   if (!cache || cache.key !== key) {
     const history = learnHistory(ctx, ov);
     cache = { key, model: history[history.length - 1], history };
+    caches.set(slot, cache);
   }
   ctx.realistic = cache.model;
   ctx.realisticHistory = cache.history;

@@ -1,3 +1,6 @@
+import { SavedBanner } from "@/components/SavedBanner";
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { listFormulationVersions, listMaterialNames } from "@/lib/feed";
 import { FormulationForm } from "@/components/FormulationForm";
 import Link from "next/link";
@@ -11,9 +14,11 @@ export default async function FormulationPage({
 }: {
   searchParams: Promise<{ saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/formulation" />;
   const { saved } = await searchParams;
   const [versions, materials] = await Promise.all([
-    listFormulationVersions(),
+    listFormulationVersions(farm),
     listMaterialNames(),
   ]);
 
@@ -27,7 +32,7 @@ export default async function FormulationPage({
         timeline.
       </p>
       <p className="an-sub">The nutritionist&apos;s formulas for each shed (28 Nov 2026), with their prices, are on <Link href="/feed-formulas">Feed formulas →</Link>. This page is the older hand-entered recipe log.</p>
-      {saved && <div className="saved-banner">Formulation version saved.</div>}
+      {saved && <SavedBanner farm={farm}>Formulation version saved.</SavedBanner>}
 
       {versions.length > 0 && (
         <div className="table-wrap">

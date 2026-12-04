@@ -1,3 +1,4 @@
+import type { FarmCode } from "../../farm";
 import fs from "node:fs";
 import type { Pool } from "pg";
 import { getActiveLabels, normalizeFlockLabel, type ActiveLabel } from "../flockMatch";
@@ -81,7 +82,7 @@ function dayBefore(date: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function dbSavedData(pool: Pool, farmCode: string): SavedDataSource {
+export function dbSavedData(pool: Pool, farmCode: FarmCode): SavedDataSource {
   return {
     async production(date) {
       const { rows } = await pool.query(

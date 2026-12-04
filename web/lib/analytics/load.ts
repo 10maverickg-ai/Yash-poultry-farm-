@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { breedKey, type EngineInput } from "./engine";
 import { isNeverFlaggedProduction } from "@/lib/neverFlag";
 import { loadWeather } from "@/lib/weather/store";
@@ -11,12 +11,12 @@ import { loadWeather } from "@/lib/weather/store";
 // engine reports "no reference loaded" rather than guessing.
 const num = (x: unknown): number | null => (x == null ? null : Number(x));
 
-export async function loadEngineInput(): Promise<EngineInput> {
+export async function loadEngineInput(farm: FarmCode): Promise<EngineInput> {
   const [flocks, prod, mov, egg, box, junction, chick, std, moult, ff, kstd, overrides, segHist, weather, eggWeights] = await Promise.all([
     pool.query(
-      `SELECT flock_internal_id, display_label, breed, placement_date, placement_date_confirmed, segment, placement_is_chick_date
+      `SELECT flock_internal_id, display_label, breed, placement_date, placement_date_confirmed, segment, placement_is_chick_date, current_shed, status
          FROM flocks WHERE farm_code = $1`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT id, date, flock_internal_id, display_label_as_written, mortality,
@@ -25,39 +25,39 @@ export async function loadEngineInput(): Promise<EngineInput> {
          FROM daily_production
         WHERE farm_code = $1 AND deleted_at IS NULL
         ORDER BY date, id`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT id, date, flock_internal_id, birds_change, movement_type,
               needs_review, reviewed_by_owner
          FROM flock_movements WHERE farm_code = $1`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT id, date, section, total_eggs_produced, opening_balance_eggs,
               closing_balance_eggs, reviewed_by_owner
          FROM daily_egg_stock_summary
         WHERE farm_code = $1 AND deleted_at IS NULL`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT id, date, flock_group, opening_balance_bags, produced_bags,
               consumed_bags, closing_balance_bags, reviewed_by_owner
          FROM daily_feed_bag_stock
         WHERE farm_code = $1 AND deleted_at IS NULL`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT j.feed_bag_stock_id, j.flock_internal_id
          FROM daily_feed_bag_stock_flocks j
          JOIN daily_feed_bag_stock b ON b.id = j.feed_bag_stock_id
         WHERE b.farm_code = $1 AND b.deleted_at IS NULL`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT date, sum(deaths)::int AS deaths
          FROM chick_daily_mortality WHERE farm_code = $1 GROUP BY date`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT age_weeks, std_hdp_percent, feed_per_day_g, cumulative_depletion_percent, cur_hhp_percent, cum_hhp_eggs, egg_weight_g, current_feed_per_egg_g
@@ -67,13 +67,13 @@ export async function loadEngineInput(): Promise<EngineInput> {
       `SELECT m.flock_internal_id, m.start_date, m.end_date, m.confirmed_by_owner
          FROM moulting_periods m JOIN flocks f USING (flock_internal_id)
         WHERE f.farm_code = $1`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT DISTINCT s.date, s.section FROM daily_egg_stock_entries e
          JOIN daily_egg_stock_summary s ON s.id = e.egg_stock_summary_id
         WHERE s.farm_code = $1 AND s.deleted_at IS NULL AND e.category = 'sale'`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     // Other breeds' hen-day standards come from the knowledge library (entries that name a breed).
     pool.query(
@@ -81,12 +81,12 @@ export async function loadEngineInput(): Promise<EngineInput> {
          FROM knowledge_standards s JOIN knowledge_entries e ON e.id = s.entry_id
         WHERE s.metric = 'hen_day_percent' AND e.breed IS NOT NULL`
     ),
-    pool.query(`SELECT grp, metric, band_start, ratio_pct, note FROM realistic_target_overrides WHERE farm_code = $1`, [ACTIVE_FARM]),
-    pool.query(`SELECT h.flock_internal_id, h.segment, h.effective_from FROM flock_segment_history h JOIN flocks f USING (flock_internal_id) WHERE f.farm_code = $1`, [ACTIVE_FARM]),
+    pool.query(`SELECT grp, metric, band_start, ratio_pct, note FROM realistic_target_overrides WHERE farm_code = $1`, [farm]),
+    pool.query(`SELECT h.flock_internal_id, h.segment, h.effective_from FROM flock_segment_history h JOIN flocks f USING (flock_internal_id) WHERE f.farm_code = $1`, [farm]),
     loadWeather(), // never throws: [] when the table is missing or the database hiccups
     // V18 B3: actual egg weights (none yet); never blocks Analytics if the table is not there
     pool
-      .query(`SELECT flock_internal_id, date, avg_egg_weight_g FROM egg_weight_samples WHERE farm_code = $1`, [ACTIVE_FARM])
+      .query(`SELECT flock_internal_id, date, avg_egg_weight_g FROM egg_weight_samples WHERE farm_code = $1`, [farm])
       .then((r) => r.rows.map((w) => ({ flockId: String(w.flock_internal_id), date: String(w.date).slice(0, 10), grams: Number(w.avg_egg_weight_g) })))
       .catch(() => [] as { flockId: string; date: string; grams: number }[]),
   ]);
@@ -105,16 +105,25 @@ export async function loadEngineInput(): Promise<EngineInput> {
     (flockIdsByBox.get(k) ?? flockIdsByBox.set(k, []).get(k)!).push(j.flock_internal_id);
   }
 
+  // V22 B: a farm can have two flocks with the same name (Anil farm's BAB-II in sheds 5 and 2); they are told apart by
+  // their shed wherever the engine names a flock ("BAB-II (Shed 5)"). A name used once stays exactly as it is.
+  const sameName = new Map<string, number>();
+  for (const f of flocks.rows) sameName.set(f.display_label, (sameName.get(f.display_label) ?? 0) + 1);
+  const nameOf = (f: { display_label: string; current_shed: string | null }) =>
+    (sameName.get(f.display_label) ?? 0) > 1 ? `${f.display_label} (${f.current_shed ?? "no shed"})` : f.display_label;
+
   return {
+    farm,
     flocks: flocks.rows.map((f) => ({
       id: f.flock_internal_id,
-      label: f.display_label,
+      label: nameOf(f),
       breed: f.breed,
       placementDate: f.placement_date ? String(f.placement_date).slice(0, 10) : null,
       placementConfirmed: f.placement_date_confirmed === true,
       segment: f.segment === "main" || f.segment === "young" ? f.segment : null,
       segmentHistory: histBy.get(f.flock_internal_id),
       placementIsChickDate: f.placement_is_chick_date === true,
+      active: f.status === "active",
     })),
     prod: prod.rows.map((r) => ({
       id: Number(r.id),

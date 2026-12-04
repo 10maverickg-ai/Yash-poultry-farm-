@@ -19,7 +19,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 // Many photos at once. Each one is compressed in the browser, sent on its own
 // and stored in the server-side queue; then the queue is read one photo at a
 // time, in date order. One photo failing never stops the rest.
-export function QueueUploader({ waiting, reading }: { waiting: number; reading: number }) {
+export function QueueUploader({ waiting, reading, farmLabel }: { waiting: number; reading: number; farmLabel: string }) {
   const router = useRouter();
   const [picks, setPicks] = useState<Pick[]>([]);
   const [allDate, setAllDate] = useState(today());
@@ -114,6 +114,7 @@ export function QueueUploader({ waiting, reading }: { waiting: number; reading: 
         </ul>
       )}
 
+      <p className="an-tiny" style={{ margin: "0 0 0.4rem" }}>These photos are saved to <b>{farmLabel}</b>.</p>
       <div className="actions-bar" style={{ marginBottom: 0 }}>
         <button type="button" onClick={sendAll} disabled={busy || running || unsent === 0}>
           {busy ? "Storing…" : unsent > 0 ? `Add ${unsent} photo${unsent === 1 ? "" : "s"} and start reading` : "Add photos and start reading"}

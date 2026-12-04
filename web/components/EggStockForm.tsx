@@ -42,7 +42,7 @@ const CATEGORY_WORDS: Record<string, string> = {
   breakage: "Breakage",
   labour_take: "Taken by labour",
   gift: "Gift",
-  cross_farm_adjustment: "Moved to or from another farm (Anil farm)",
+  cross_farm_adjustment: "Moved to or from the other farm (Yash farm / Anil farm)",
   production_addition: "Late eggs of our own flocks",
   other: "Something else",
 };
@@ -51,12 +51,18 @@ const SECTION_TITLE: Record<EggStockSection, string> = {
   big: "Big eggs — main flocks (right page, BAB-1 to BAB-8)",
   small: "Small eggs — young flocks (left page, BAB-9 to BAB-11)",
 };
+// V22b: a farm whose flocks can move between the pages (Anil farm): the flock names are not fixed per ledger. V22c: each
+// flock row has one egg figure (its total); a flock's eggs go to the ledger of the page it is written on.
+const WHOLE_FARM_TITLE: Record<EggStockSection, string> = {
+  big: "Big eggs — the flocks written on the right page",
+  small: "Small eggs — the flocks written on the left page",
+};
 
 // Two fixed section cards (owner request, 2026-10-19 — the register always
 // has exactly these two parallel ledgers, never zero, never more), mirroring
 // the field-name-by-index pattern FeedBagStockForm already uses for its
 // (dynamic) group cards. One saveEggStock call covers both.
-export function EggStockForm({ date, day }: { date: string; day: EggStockDay }) {
+export function EggStockForm({ date, day, wholeFarm = false }: { date: string; day: EggStockDay; wholeFarm?: boolean }) {
   const [state, formAction, pending] = useActionState(saveEggStock.bind(null, date), null);
   const v = state?.values;
 
@@ -70,6 +76,7 @@ export function EggStockForm({ date, day }: { date: string; day: EggStockDay }) 
           day={day.sections.find((s) => s.section === section)!}
           activeFlocks={day.activeFlocks}
           values={v}
+          wholeFarm={wholeFarm}
         />
       ))}
       <button type="submit" disabled={pending}>
@@ -84,11 +91,13 @@ function SectionCard({
   day,
   activeFlocks,
   values: v,
+  wholeFarm,
 }: {
   section: EggStockSection;
   day: EggStockDay["sections"][number];
   activeFlocks: ActiveEggFlockOption[];
   values: Record<string, string> | undefined;
+  wholeFarm: boolean;
 }) {
   const p = (name: string) => `${section}_${name}`;
   const seed = (name: string, savedValue: number | string | null | undefined) =>
@@ -127,7 +136,7 @@ function SectionCard({
   return (
     <div className="card stack" style={{ marginBottom: 0 }}>
       <h2 style={{ margin: 0 }}>
-        {SECTION_TITLE[section]}
+        {(wholeFarm ? WHOLE_FARM_TITLE : SECTION_TITLE)[section]}
         {day.summary?.flagged && <span className="badge badge-flagged"> flagged</span>}
       </h2>
       {day.summary?.flagged && day.summary.flag_reason && !v && (
@@ -238,6 +247,11 @@ function SectionCard({
         + Add another line
       </button>
 
+      {wholeFarm ? (
+        <p className="muted" style={{ margin: 0 }}>
+          No flocks to tick: a flock&apos;s eggs go to the ledger of the page it is written on, and a flock can move between the pages, so the two ledgers are checked together: big laid + small laid = the eggs of all the flock rows of the day.
+        </p>
+      ) : (
       <div className="field">
         <span>
           Which flocks lay into this ledger{" "}
@@ -266,6 +280,7 @@ function SectionCard({
           ))}
         </div>
       </div>
+      )}
 
       {day.summary?.closing_balance_trays && (
         <p className="muted" style={{ margin: 0 }}>

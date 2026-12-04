@@ -1,3 +1,6 @@
+import { SavedBanner } from "@/components/SavedBanner";
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { loadRepricePlan, datesNeedingReprice } from "@/lib/rates/repriceStore";
 import { recipientLabel } from "@/lib/sales/recipients";
@@ -10,15 +13,17 @@ export const dynamic = "force-dynamic";
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 
 export default async function RepricePage({ searchParams }: { searchParams: Promise<{ date?: string; error?: string; done?: string; before?: string; after?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/sales/reprice" />;
   const sp = await searchParams;
   const date = sp.date && iso.test(sp.date) ? sp.date : null;
-  const [day, needing] = await Promise.all([date ? loadRepricePlan(date) : Promise.resolve(null), datesNeedingReprice()]);
+  const [day, needing] = await Promise.all([date ? loadRepricePlan(farm, date) : Promise.resolve(null), datesNeedingReprice(farm)]);
   return (
     <>
       <h1>Re-price a day</h1>
       <p className="muted"><Link href="/sales">← Sales</Link> · <Link href="/sales/rates">Egg rates</Link></p>
       {sp.error && <div className="error-banner">{sp.error}</div>}
-      {sp.done && <div className="saved-banner">Done: {sp.done} sale{sp.done === "1" ? "" : "s"} re-priced for {dmy(date)}. Total before {inr(Number(sp.before))}, after {inr(Number(sp.after))}.</div>}
+      {sp.done && <SavedBanner farm={farm}>Done: {sp.done} sale{sp.done === "1" ? "" : "s"} re-priced for {dmy(date)}. Total before {inr(Number(sp.before))}, after {inr(Number(sp.after))}.</SavedBanner>}
       <section className="card">
         <p style={{ marginTop: 0 }}>When a day&apos;s rate is corrected (for example a subsidy arrives later), the sales already saved for that day keep their old price. Here you can recalculate them at the new rate: <b>Farmfresh = rate − 0.03</b>, <b>local = rate + 0.01</b>. You always see the before and after totals first, and nothing changes until you press the button.</p>
         <form method="get" className="actions-bar">

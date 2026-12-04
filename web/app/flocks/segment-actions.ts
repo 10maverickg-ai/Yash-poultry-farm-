@@ -1,8 +1,9 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 
 const SEGMENTS = ["main", "young"] as const;
 
@@ -11,13 +12,14 @@ const SEGMENTS = ["main", "young"] as const;
 // "not set" just sets it (it counts for all dates). It can also be cleared back to "not set" (from today on; its
 // past stays in the group it was in).
 export async function setFlockSegment(flockId: string, formData: FormData): Promise<void> {
+  const farm = await writeFarm();
   const raw = String(formData.get("segment") ?? "");
   const clear = raw === "none";
   if (!clear && !(SEGMENTS as readonly string[]).includes(raw)) return;
   const seg: string | null = clear ? null : raw;
   const today = new Date().toISOString().slice(0, 10);
   await withTransaction(async (client) => {
-    const { rows } = await client.query(`SELECT segment FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2 FOR UPDATE`, [flockId, ACTIVE_FARM]);
+    const { rows } = await client.query(`SELECT segment FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2 FOR UPDATE`, [flockId, farm]);
     if (rows.length === 0) return;
     const old: string | null = rows[0].segment;
     if ((old ?? null) === seg) return;

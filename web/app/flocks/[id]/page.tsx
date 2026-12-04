@@ -1,3 +1,7 @@
+import { SavedBanner } from "@/components/SavedBanner";
+import { getFarm } from "@/lib/farmRequest";
+import { FarmTag } from "@/components/FarmTag";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { notFound } from "next/navigation";
 import { isPlaceholderDate } from "@/lib/ageWeeks";
 import { getFlock, getLabelHistory, listSheds } from "@/lib/flocks";
@@ -35,16 +39,18 @@ export default async function FlockDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ saved?: string; error?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title="Flock" back="/flocks" />;
   const sp = await searchParams;
   const { id } = await params;
-  const flock = await getFlock(id);
+  const flock = await getFlock(farm, id);
   if (!flock) notFound();
-  const [history, sheds, stageEvents, movements, sameLabel] = await Promise.all([getLabelHistory(id), listSheds(), getStageHistory(id), getFlockMovements(id), sameLabelFlocks(id, flock.display_label)]);
+  const [history, sheds, stageEvents, movements, sameLabel] = await Promise.all([getLabelHistory(id), listSheds(farm), getStageHistory(id), getFlockMovements(id), sameLabelFlocks(farm, id, flock.display_label)]);
   let card: ReturnType<typeof flockCards>[number] | null = null;
   let hh: ReturnType<typeof flockHenHoused> = null;
   let shareTo: string | null = null; // V18: the flock's last day with data (its share file covers the 7 days up to it)
   try {
-    const { ctx } = buildFarmCtx(await loadEngineInput());
+    const { ctx } = buildFarmCtx(await loadEngineInput(farm));
     card = flockCards(ctx, lastDayOfData(ctx)).find((c) => c.flockId === id) ?? null;
     hh = flockHenHoused(ctx, id, lastDayOfData(ctx)); // V17: hen-housed, the breeder's definition
     const own = ctx.byFlock.get(id) ?? [];
@@ -52,9 +58,9 @@ export default async function FlockDetailPage({
   } catch {
     card = null; // the targets box is extra information; never block the flock page
   }
-  const medView = await loadFlockMedicines(todayIST(), id).then((r) => r.views[0] ?? null).catch(() => null); // extra information; never blocks the flock page
+  const medView = await loadFlockMedicines(farm, todayIST(), id).then((r) => r.views[0] ?? null).catch(() => null); // extra information; never blocks the flock page
   // V19 B2: the feed this flock eats today and its price (the formula for its shed, else the farm default)
-  const pricing = await loadFeedPricing().catch(() => null);
+  const pricing = await loadFeedPricing(farm).catch(() => null);
   const feedPrice = pricing ? feedPriceFor(pricing.settings, pricing.formulations, flock.display_label, todayIST()) : null;
   const feedNext = pricing ? nextFormulationFor(pricing.formulations, flock.display_label, todayIST()) : null;
   const placeholder = isPlaceholderDate(flock.placement_date, flock.placement_date_confirmed);
@@ -64,14 +70,14 @@ export default async function FlockDetailPage({
   return (
     <>
       <h1>
-        Flock {flock.display_label}{" "}
+        Flock {flock.display_label}{flock.current_shed ? ` · shed ${flock.current_shed}` : ""} <FarmTag farm={farm} />{" "}
         <span className={`badge badge-${flock.status}`}>{flock.status}</span>
       </h1>
 
       <p className="flock-compare"><Link href={`/analytics/compare?a=${encodeURIComponent(flock.display_label)}`} className="btn btn-secondary">Compare this flock with another</Link> <Link href={`/analytics?view=custom&f=${encodeURIComponent(flock.display_label)}`} className="btn btn-secondary">This flock over any dates</Link></p>
       {feedPrice && <FeedPriceLine price={feedPrice} next={feedNext} link />}
       {shareTo && <ShareMenu query={shareQuery({ view: "flock", from: addDays(shareTo, -6), to: shareTo, flocks: [flock.display_label] })} what={`${flock.display_label}, the 7 days to ${dmyHH(shareTo)}: its own eggs, feed, deaths and alerts (sales and costs are kept for the whole farm).`} />}
-      {sp.saved && <div className="saved-banner">{sp.saved}</div>}
+      {sp.saved && <SavedBanner farm={farm}>{sp.saved}</SavedBanner>}
       {sp.error && <div className="error-banner">{sp.error}</div>}
       {placeholder && (
         <div className="flag-banner">

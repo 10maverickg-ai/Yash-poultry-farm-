@@ -1,10 +1,12 @@
 "use server";
 
+import { getFarm } from "@/lib/farmRequest";
+import { CHOOSE_FARM_FIRST } from "@/lib/farm";
+
 import { savedDaySummary } from "@/lib/uploadQueue/store";
 import { friendlyReaderError } from "@/lib/reader/friendlyError";
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { uploadRegisterPhoto, photoProblem } from "@/lib/storage";
 import {
   extractDailyProductionSafely,
@@ -152,6 +154,8 @@ export async function uploadAndExtractDailyProduction(
   _prev: UploadOutcome | null,
   formData: FormData
 ): Promise<UploadOutcome> {
+  const farm = await getFarm();
+  if (!farm) return { ...EMPTY, error: `${CHOOSE_FARM_FIRST}. Nothing was read or saved.` };
   const file = formData.get("photo");
   const dateHint = formData.get("date");
   if (!(file instanceof File) || file.size === 0) {
@@ -174,7 +178,7 @@ export async function uploadAndExtractDailyProduction(
   // A date that already has a saved day is never overwritten silently (the queue asks; the one-photo form asks here).
   const isQueued = typeof existingPhotoUrl === "string" && existingPhotoUrl.startsWith("https://");
   if (!isQueued && formData.get("replace_ok") !== "1") {
-    const saved = await savedDaySummary(forceDate ?? dateHint);
+    const saved = await savedDaySummary(farm, forceDate ?? dateHint);
     if (saved) {
       return {
         ...EMPTY,
@@ -205,7 +209,7 @@ export async function uploadAndExtractDailyProduction(
   // day to day, so the hint is a fine stand-in for whatever date the model
   // eventually reads off the page; if that turns out to differ, the labels
   // used for actual matching below are re-fetched for the real date.
-  const precheckLabels = await getActiveLabels(pool, ACTIVE_FARM, dateHint);
+  const precheckLabels = await getActiveLabels(pool, farm, dateHint);
 
   const photoMediaType = file.type || "image/jpeg";
   let photoBase64: string;
@@ -316,7 +320,7 @@ export async function uploadAndExtractDailyProduction(
   // having in the logs while we build confidence in the multi-section fix.
   console.log(`[upload] extraction found ${flocks.length} flock(s) across ${extraction.sections_found} table section(s) for ${date}`);
 
-  const activeLabels = date === dateHint ? precheckLabels : await getActiveLabels(pool, ACTIVE_FARM, date);
+  const activeLabels = date === dateHint ? precheckLabels : await getActiveLabels(pool, farm, date);
 
   const written: UploadOutcome["written"] = [];
   const unresolved: string[] = [];
@@ -371,7 +375,7 @@ export async function uploadAndExtractDailyProduction(
         `UPDATE daily_production_page_issues
             SET deleted_at = now()
           WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`,
-        [ACTIVE_FARM, date]
+        [farm, date]
       );
 
       // Same reasoning as the page-issues cleanup above, for flock_movements
@@ -389,7 +393,7 @@ export async function uploadAndExtractDailyProduction(
           WHERE farm_code = $1 AND date = $2
             AND source = 'register margin note + bird-count chain'
             AND reviewed_by_owner = false`,
-        [ACTIVE_FARM, date]
+        [farm, date]
       );
 
       // ===== Stage 2, per flock (pipeline.ts) — needs only this flock's
@@ -519,7 +523,7 @@ export async function uploadAndExtractDailyProduction(
         await client.query(
           `INSERT INTO daily_production_page_issues (farm_code, date, source_photo_url, issue_text)
            VALUES ($1, $2, $3, $4)`,
-          [ACTIVE_FARM, date, photoUrl, pageIssueText]
+          [farm, date, photoUrl, pageIssueText]
         );
       }
 
@@ -602,7 +606,7 @@ export async function uploadAndExtractDailyProduction(
                   ocr_confidence, source_photo_url, sections_found, page_notes)
              VALUES ($1,'daily_production',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
             [
-              ACTIVE_FARM,
+              farm,
               date,
               flock.displayLabelAsWritten,
               flock.mortality,
@@ -653,7 +657,7 @@ export async function uploadAndExtractDailyProduction(
                  (farm_code, date, flock_internal_id, birds_change, movement_type,
                   counterpart_flock_id, register_note, source, needs_review, reviewed_by_owner)
              VALUES ($1,$2,$3,$4,$5,$6,$7,'register margin note + bird-count chain', true, false)`,
-            [ACTIVE_FARM, date, flockInternalId, mc.unexplainedDelta, movementType, counterpartFlockId, registerNote]
+            [farm, date, flockInternalId, mc.unexplainedDelta, movementType, counterpartFlockId, registerNote]
           );
         }
 
@@ -670,7 +674,7 @@ export async function uploadAndExtractDailyProduction(
 
         const { rowId, reasons, hdPercentNote, stableReasons } = await insertDailyProductionRow(
           client,
-          ACTIVE_FARM,
+          farm,
           date,
           flockInternalId,
           {
@@ -738,7 +742,7 @@ export async function uploadAndExtractDailyProduction(
       // expensive (multiple extra images per call), so they're attached
       // only to the recheck, never to the first pass.
       if (pendingRechecks.length > 0) {
-        const references = await getReferenceExamples(client, ACTIVE_FARM);
+        const references = await getReferenceExamples(client, farm);
         let resultsByLabel = new Map<string, Awaited<ReturnType<typeof reextractFlaggedFlocks>>[number]>();
         if (references.length > 0) {
           try {
@@ -882,7 +886,7 @@ export async function uploadAndExtractDailyProduction(
       feedBagsSum: acc.flockIds.length > 0 ? acc.feedBagsSum : null,
     });
     ledgerFeedResult = await extractAndSaveLedgerFeed(
-      ACTIVE_FARM,
+      farm,
       date,
       photoUrl,
       photoBase64,
@@ -902,7 +906,7 @@ export async function uploadAndExtractDailyProduction(
       await pool.query(
         `INSERT INTO ledger_extraction_issues (farm_code, date, source_photo_url, issue_text)
          VALUES ($1, $2, $3, $4)`,
-        [ACTIVE_FARM, date, photoUrl, ledgerFeedIssue]
+        [farm, date, photoUrl, ledgerFeedIssue]
       );
     } catch (issueErr) {
       console.error(`[upload] failed to even record the ledger/feed issue for ${date}:`, issueErr);

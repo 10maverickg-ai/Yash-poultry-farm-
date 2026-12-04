@@ -8,6 +8,8 @@ import { buildShare, readShareChoice } from "@/lib/export/analytics";
 import { cannotShare, COMPARE_KEYS } from "@/lib/export/shareOptions";
 import { buildBook, buildCsv, buildCsvZip, XLSX_TYPE } from "@/lib/export/build";
 import type { Param } from "@/lib/analytics/rangeParams";
+import { CHOOSE_FARM_FIRST } from "@/lib/farm";
+import { getFarm } from "@/lib/farmRequest";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +19,12 @@ export const dynamic = "force-dynamic";
 // offers Download / the share sheet. CSV: one file when the choice makes one table, else one CSV per sheet in a .zip.
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
+  const farm = await getFarm();
+  if (!farm) return new Response(`${CHOOSE_FARM_FIRST}: a download is for one farm.`, { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   const sp: Record<string, Param> = { view: q.get("view") ?? undefined, from: q.get("from") ?? undefined, to: q.get("to") ?? undefined, f: q.getAll("f"), inc: q.get("inc") ?? undefined };
   for (const k of COMPARE_KEYS) sp[k] = q.get(k) ?? undefined;
   const format = q.get("format") === "csv" ? "csv" : "xlsx";
-  const [input, cost, extras] = await Promise.all([loadEngineInput(), loadCostInput(), loadPeriodExtras()]);
+  const [input, cost, extras] = await Promise.all([loadEngineInput(farm), loadCostInput(farm), loadPeriodExtras(farm)]);
   const { ctx } = buildFarmCtx(input);
   const choice = readShareChoice(ctx, sp, todayIST());
   const why = cannotShare(choice.inc, { farmLevel: choice.flockIds.length === 0, compare: choice.view === "compare" });

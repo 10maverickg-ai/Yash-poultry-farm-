@@ -1,10 +1,11 @@
+import { FarmTag } from "@/components/FarmTag";
 import { TargetLines } from "@/components/TargetLines";
 import { after } from "next/server";
 import { refreshWeatherQuietly } from "@/lib/weather/store";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import Link from "next/link";
 import { loadEngineInput } from "@/lib/analytics/load";
-import { addDays, flockCards, lastDayOfData, SEGMENTS, SEGMENT_NAME } from "@/lib/analytics/engine";
+import { addDays, flockCards, isActiveFlock, lastDayOfData, SEGMENTS, segmentName } from "@/lib/analytics/engine";
 import { loadPeriodExtras } from "@/lib/analytics/periodLoad";
 import { allSegmentPanels, farmCheck } from "@/lib/analytics/segments";
 import { buildToday, type TodayItem } from "@/lib/analytics/today";
@@ -17,9 +18,11 @@ import { chip } from "@/lib/analytics/chips";
 import { FarmLine, SegmentPanelView } from "@/components/SegmentPanels";
 import { DataStamp } from "@/components/DataStamp";
 import { loadCostInput } from "@/lib/costs/load";
-import { dayEconomics } from "@/lib/costs/engine";
+import { dayEconomics, costsNeverEntered } from "@/lib/costs/engine";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
+import { getFarmChoice } from "@/lib/farmRequest";
+import { BothToday } from "./BothToday";
 import { dmy, inr, n0, n1 } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -56,25 +59,30 @@ function Part({ tone, title, icon, intro, items, show }: { tone: "right" | "wron
 export const metadata = { title: "Today" };
 
 export default async function TodayPage() {
+  const choice = await getFarmChoice();
+  return choice === "ALL" ? <BothToday /> : <FarmToday farm={choice} />;
+}
+
+async function FarmToday({ farm }: { farm: FarmCode }) {
   const realToday = new Date().toISOString().slice(0, 10);
   const realYesterday = addDays(realToday, -1);
   // one wave of parallel reads
   const [input, costInput, extras, photoQ, queueQ, rateQ, boosters, plans] = await Promise.all([
-    loadEngineInput(),
-    loadCostInput(),
-    loadPeriodExtras(),
-    pool.query(`SELECT count(*)::int AS n FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [ACTIVE_FARM, realYesterday]),
-    pool.query(`SELECT count(*)::int AS n FROM upload_queue WHERE farm_code = $1 AND entered_date = $2 AND status IN ('waiting','reading','saved','needs_review')`, [ACTIVE_FARM, realYesterday]),
+    loadEngineInput(farm),
+    loadCostInput(farm),
+    loadPeriodExtras(farm),
+    pool.query(`SELECT count(*)::int AS n FROM daily_production WHERE farm_code = $1 AND date = $2 AND deleted_at IS NULL`, [farm, realYesterday]),
+    pool.query(`SELECT count(*)::int AS n FROM upload_queue WHERE farm_code = $1 AND entered_date = $2 AND status IN ('waiting','reading','saved','needs_review')`, [farm, realYesterday]),
     pool.query(`SELECT count(*)::int AS n FROM daily_egg_rates WHERE date = $1`, [realYesterday]),
-    loadBoosters(todayIST()).catch(() => null), // a missing table or a slow read never stops Today
-    planAlertsInput().catch(() => null),
+    loadBoosters(farm, todayIST()).catch(() => null), // a missing table or a slow read never stops Today
+    planAlertsInput(farm).catch(() => null),
   ]);
   const { ctx } = buildFarmCtx(input);
   after(() => refreshWeatherQuietly()); // after the page is sent: the page never waits for the weather service
   if (ctx.dates.length === 0)
     return (
       <>
-        <h1>Today</h1>
+        <h1>Today <FarmTag farm={farm} /></h1>
         <p className="card muted">No days have been entered yet. <Link href="/upload">Upload the first register photo</Link>.</p>
       </>
     );
@@ -82,7 +90,8 @@ export default async function TodayPage() {
   const latest = lastDayOfData(ctx);
   const panels = allSegmentPanels(ctx, extras, latest);
   const chk = farmCheck(ctx, latest);
-  const cards = flockCards(ctx, latest).filter((c) => c.status !== "left");
+  // V22b: the current view shows active flocks only (a depleted flock is history, even if a late row was written for it)
+  const cards = flockCards(ctx, latest).filter((c) => c.status !== "left" && isActiveFlock(ctx, c.flockId));
   const money = dayEconomics(costInput, latest);
 
   // what is missing: only facts that can be checked from the database
@@ -91,7 +100,9 @@ export default async function TodayPage() {
   else if (photoQ.rows[0].n === 0) missing.push({ text: `The photos for ${dmy(realYesterday)} are uploaded but not saved yet.`, href: "/upload", cta: "Open the upload queue" });
   if (rateQ.rows[0].n === 0) missing.push({ text: `No egg rate has been entered for ${dmy(realYesterday)}.`, href: "/sales/rates", cta: "Enter the rate" });
   if (money.unpricedEggsSold > 0) missing.push({ text: `${n0(money.unpricedEggsSold)} eggs sold on ${dmy(latest)} have no rate, so the money for that day is left out.`, href: "/sales/rates", cta: "Enter the rate" });
-  if (money.missing.length) missing.push({ text: `The cost is incomplete, so profit is not final: ${money.missing.join(", ")} not entered.`, href: "/purchases", cta: "Open Costs and fill them in" });
+  const never = costsNeverEntered(costInput); // V22 A6
+  if (never.length) missing.push({ text: `Profit is left blank: ${never.join(", ")} ${never.length === 1 ? "has" : "have"} never been entered for this farm.`, href: "/purchases", cta: "Open Costs and enter them" });
+  else if (money.missing.length) missing.push({ text: `The cost is incomplete, so profit is not final: ${money.missing.join(", ")} not entered.`, href: "/purchases", cta: "Open Costs and fill them in" });
 
   const t = buildToday(ctx, extras, costInput, latest, missing);
   // vaccine boosters every 6 months: one line per vaccine (flocks listed) and one line when last dates are missing
@@ -101,7 +112,7 @@ export default async function TodayPage() {
 
   return (
     <>
-      <h1>Today</h1>
+      <h1>Today <FarmTag farm={farm} /></h1>
       <DataStamp latest={latest} today={realToday} />
       <p className="muted an-sub">
         <Link href="/changes">What changed in the app →</Link><br />
@@ -132,7 +143,7 @@ export default async function TodayPage() {
           if (list.length === 0) return null;
           return (
             <div key={g ?? "none"}>
-              <h3 className="an-daystamp">{g ? SEGMENT_NAME[g] : "Group not set"}</h3>
+              <h3 className="an-daystamp">{g ? segmentName(ctx, g) : "Group not set"}</h3>
               {list.map((c) => {
                 const row = (ctx.byFlock.get(c.flockId) ?? []).find((r) => r.date === latest);
                 const ch = chip(c);

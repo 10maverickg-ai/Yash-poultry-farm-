@@ -2672,3 +2672,115 @@ change is NOT reflected here.
 
   It needs the app running and is listed as skipped otherwise.
 
+
+## V21 — the app's alerts on WhatsApp (28 Nov 2026)
+- **Channel: Meta's WhatsApp Cloud API** (owner, 28 Nov 2026), not Twilio.
+  - Calls: `POST https://graph.facebook.com/v23.0/{WHATSAPP_PHONE_NUMBER_ID}/messages` with `Authorization: Bearer {WHATSAPP_TOKEN}`. The version is one constant (`GRAPH_VERSION`, `lib/whatsapp/send.ts`).
+  - Only approved templates are sent: a business may start a conversation only with a template.
+- **Four settings, none with a default, all read only from the environment:**
+  - `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`: needed to send.
+  - `WHATSAPP_ALERTS_ENABLED`: only the exact text `true` sends. Anything else, or nothing, is a **dry run**: deliveries are written as `dry_run` and the log says "dry run: would send N alerts to M recipients".
+  - `CRON_SECRET`: the job refuses to run (503) while it is not set. This is unlike the weather job, which runs without it, because this job can message people.
+  - The app never sets them; the owner adds them in Vercel (`docs/WHATSAPP_SETUP.md`).
+- **The alerts are the engine's own** (`alertsFor`): the same alerts and rules as the Analytics board, including V18 FCR. There is no second set of rules.
+  - Each alert now also carries its numbers (`facts`), so a message can be short: "BAB-4: 21 birds died on 16 Nov (usual 9)". No rule, number or key changed.
+  - A run takes the alerts of the **latest day with figures** (the board's as-of day), and only when that day is today or yesterday in India time. When the register stops, old alerts are not sent again; the evening reminder covers it. A day entered late, behind a newer day, is not sent on its own (it is on the board).
+- **One message per person, template `farm_alerts_summary`**: header date; body = number of alerts + the list.
+  - WhatsApp does not allow a new line, a tab or more than 4 spaces in a row inside a template variable. So the list is **one line**: "1) … • 2) … • 3) …".
+  - "Both" puts each alert as "English / Hindi" in the same item. It cannot be "the Hindi line right under it". "Both" uses the English template; its fixed words are English. "Hindi" uses the Hindi template.
+  - Meta numbers each template part from `{{1}}`, so the body's variables are `{{1}}` (number) and `{{2}}` (list). The header's `{{1}}` is the date.
+- **Trimming:** newest alerts first; the list stays under 900 characters (WhatsApp allows 1,024 for the body).
+  - The oldest alerts are left out whole, never cut mid-sentence, and the message ends "and N more in the app" (Hindi: "और N अलर्ट ऐप में").
+  - Left-out alerts are recorded as `counted` and treated as sent.
+- **De-duplication: an alert key is sent to a person once,** and again only when it got worse. "Worse" is per type, bigger = worse: deaths, eggs-per-100 drop, fewer days of feed, days of eggs in stock, % worse for feed per egg or FCR, and so on (`severityOf`). The severity is stored with each delivery.
+  - Asked: "within the last 24 hours". Built: no time limit. Each key already carries the alert's date, so new days are new keys anyway. With a 24-hour window, yesterday's alerts would come again tonight whenever today's figures are late.
+  - Dry runs are compared only with dry runs, real sends only with real sends. So switching on sends the current alerts even if a dry run "would have" already.
+- **Failures:** the error is written down with any number hidden (7 or more digits), then the message is retried **once after 30 seconds** in the same run.
+  - Asked: 10 minutes. A job on Vercel cannot wait that long; it has `maxDuration` 60 seconds.
+  - Still failing → `failed`. Only `sent` and `counted` stop a resend, so the next run includes those alerts.
+  - When the token or id is missing there is no wait and no retry, only "Not set in Vercel: …".
+  - The job never throws; a failure cannot break a page or the weather job.
+- **No-figures reminder (`farm_no_entry_reminder`):** evening run only (India time 14:00 or later). It is sent when the day has no Daily Production rows and no register photo waiting, being read or needing review. It goes once per date per person.
+- **Schedule (`web/vercel.json`):** two entries for the same address, `0 3 * * *` and `0 15 * * *` UTC = 08:30 and 20:30 India time (UTC+5:30; checked). The weather job stays at `30 0 * * *`.
+  - On Vercel's free (Hobby) plan a job may start any time within its hour, so up to about 09:29 and 21:29.
+  - Vercel's limits page could not be read from here. If the plan refused three jobs, the deploy would say so; the two WhatsApp runs could then be one.
+- **Phone numbers are personal data:**
+  - typed in by the owner only, checked (+, country code, 8–15 digits; +91 must be 10 digits starting 6–9; spaces and 00 accepted) and stored as `+91XXXXXXXXXX`;
+  - never in git, a log, a URL, the job's answer or a page: the screen shows "•••• 1234", and a changed person's form has an empty number box (empty = keep);
+  - **live, both tables are locked** (owner's side, reported 29 Nov 2026): RLS on with no policies, so the public (anon) key and browser users can read or write nothing in them. The app's server connection (Supabase's pooled string) signs in as `postgres`, which bypasses RLS (checked live: `postgres` has "bypass RLS", RLS is not forced on these tables), so the app and the job work as before. "Add a person" working on the live app confirms it. The repository's `0054` does not switch RLS on (V21 does not touch RLS), so a local copy has them unlocked.
+- **Tables (migration 0054, additive):**
+  - `alert_recipients`: the asked columns, plus `farm_code` (like every table) and one row per number.
+  - `alert_deliveries`: the asked columns, plus `farm_code`, `severity` (for "unless worse"), `kind` and `alert_date` (for the list on the screen). Status is `sent`, `counted`, `failed` or `dry_run`.
+- **Test message:** the summary template with "TEST" in it, to one chosen person. It works as soon as the token and id exist, even while sending is off, and says plainly what is missing.
+  - At most one a minute and 20 a day. The screen has no login yet, like every screen, so the limit stops anyone with the app's address from using it to send many messages.
+- **Deaths on 22 Nov (BAB-4) and 25 Nov (BAB-6) raise no deaths alert under the current rule.**
+  - BAB-4: 15 deaths against its usual 11.6 a day; the rule needs more than 2×.
+  - BAB-6: 6 deaths is 0.093 % of 6,454 birds; the rule needs more than 0.1 %.
+  - So those days' messages hold only that day's other alerts. The rule was not changed.
+
+
+## V22 — Anil farm as a second farm (3 Dec 2026)
+- **The farm is chosen per request, by a cookie** (`farm` = `YPF`, `APF` or `ALL`, kept 400 days).
+  - `lib/farmRequest.ts` reads it on every request. Nothing is kept between requests (no module-level "current farm"), so two people on two farms never see each other's choice.
+  - No cookie or an unknown value = Yash farm, as before V22.
+- **`lib/farm.ts` is the only file that spells a farm code.** Everything else uses `YASH`, `ANIL`, `FARM_CODES`, `FARMS[...]`, `WEATHER_FARM` or the farm from the request. `scripts/farm-code-check.mts` (in `run-all`) fails if a code appears anywhere else in `app/`, `lib/`, `components/`, `scripts/` or the top-level files. Database migrations are history and are not checked.
+- **Every loader takes the farm as a required argument** (no default), so a forgotten farm is a type error, not Yash's data on Anil's screen. Saves get it from `writeFarm()`, which refuses in Both.
+  - A save that names flocks checks they belong to the farm on screen (`assertFlocksOnFarm`); an id from the other farm is refused.
+  - Updates and deletes by id say `farm_code = $farm` where the row comes from a link or a form, so an old link cannot change the other farm's row. The few that do not take their ids from a read that was already limited to the farm.
+- **Both is look-only.** Today, Analytics and Records show the two farms side by side and a total row. Totals add only what both farms have; a blank stays blank, never 0. Every other screen shows "Choose Yash farm or Anil farm first" with the two buttons. Every save refuses with the same words; downloads too.
+- **The switch:** three big buttons in the top bar (Yash farm · Anil farm · Both), and a slim strip in the farm's colour with its name that stays at the top while scrolling. Yash farm green `#1d6f42`, Anil farm blue `#1f5a96`, Both grey. A save message starts with the farm ("Anil farm: Saved.").
+- **The egg rate is shared** (`daily_egg_rates` has no farm). Saving a rate makes the missing sales for both farms. Everything else is per farm.
+- **Costs per farm, never copied:** the Purchases & costs screen shows the farm's own costs in force. A cost the farm has never entered is "not entered", and profit is left blank with the reason, never 0 and never Yash's figure. The downloads follow the same rule: every profit cell, the totals row and the per-row formula are left out, and a note says "PROFIT LEFT BLANK: … has never been entered for this farm … Enter it on Buy → Purchases & costs." (A formula left in would bring a number back as soon as the file is opened in Excel.) Anil farm's rows are the ones already live: chick ₹52, diesel ₹5,000 a month (average), electricity bills Sept ₹49,540 and Oct ₹29,090 then ₹20,000 a month (average) from 1 Nov, feed ₹33.33 a kg, labour ₹1,75,000 a month, medicines in feed, miscellaneous ₹15,000 a month (average), packing ₹4 a tray. Anil farm has no feed formulas, so all its feed is ₹33.33 a kg. Yash farm's costs and formulas are as before.
+- **A move between the farms is one row, on the farm where it was seen** (`flock_movements`, type `transfer_out` / `transfer_in`, the other farm's name in `buyer`). The other farm's screens show it from that same row ("from Anil farm" / "to Yash farm"); it is never written twice. Chicks given to the other farm stay on the giving farm's batch (`to_anil_farm_count` now means "to the other farm") and show as arrivals on the other farm's Flocks → Batches. A move is never a death and never a sale unless the owner marks it so.
+- **Anil farm's sale rule (owner):** up to 500 trays (15,000 eggs) in a sale = local at rate + ₹0.01; more than 500 trays = Farmfresh at rate − ₹0.03. Asked: "about 400 trays or less is local (450 is local), more than 500 is Farmfresh, 400–500 is local", so the line is 500 trays. Yash farm keeps its own rule (150 eggs or less is local). *(Replaced in V22b for Anil farm: the app reads the stored type; see V22b below. Back in V22c for new Anil sales in both ledgers, with Javed always Farmfresh; see V22c below.)*
+- **Anil farm's feed box is four stocks** (Layer, New bird, Chick, Grower), one `daily_feed_bag_stock` row each with the stock in `flock_group`; closing is mill (F) + shed (S).
+  - Days left, the shortfall alert and the consumed-vs-flock-rows check are worked out per stock. The board shows the lowest stock and names it ("Layer feed stock is 0.8 days"). The low-feed alert and its WhatsApp line name the stock.
+  - FCR uses the bags the flocks ate, so it is the same with one box or four.
+  - Enter a day by hand does not save a single box for Anil farm; it points to Feed bag stock, which starts the day with a card per stock.
+  - Yash farm's one "ALL" box is unchanged.
+- **Roman labels** (BAB-I … BAB-IV) are stored as written and sort by value. Two flocks with the same label are told apart by their shed: "BAB-II (Shed 5)".
+- **A flock kept in two sheds is two rows** (Anil farm's register: BAB-II in Shed 5 and Shed 2). Add a flock now refuses the same label only in the same shed, or when a shed is missing (the two rows could not be told apart). Before V22 any second active flock with the label was refused, so the owner could not add the second row. This applies to both farms; Yash farm's labels are all different, so nothing changes there.
+- **Breed:** the BV300 comparison uses the flock's own breed. A flock with no breed says "breed not set" and is not compared with a book.
+- **Alerts and WhatsApp per farm:** every alert line starts with the farm ("Anil farm: …"). The twice-a-day job runs every farm with figures and sends **one message per person**, with a part per farm: "Yash farm: 1) … • 2) … | Anil farm: 1) …". The evening reminder names the farm(s). Each farm has its own list of people; to get both farms' alerts, a person is added on each farm with the same number. The two templates do not change.
+- **Weather is shared:** one record (kept under Yash farm, `WEATHER_FARM`) serves both farms, which are next door.
+- **Left as they are (noted for later):**
+  - The egg-stock "missing page" check expects a big and a small page every day, as Yash farm's register has. Anil farm's register format is not known yet.
+  - Feed formulas match flocks by label; a duplicate label shown with its shed would not match a label formula (Anil farm has none).
+  - Some words are still Yash farm's: the words "right page / left page" for the two groups (Enter a day by hand, the download), the egg-sale recipients "Yash P.F. 12 / 13 / 14 farm" (Sales), and a note "(BAB-9, 10, 11)" in the download.
+  - Feed alerts for the Chick and Grower stocks are filed under the main segment.
+  - Anil farm's medicine list starts empty.
+
+## V22b — Anil farm as its real register is written (3 Dec 2026)
+Real Anil farm data (1 Sep – 2 Dec 2026) was entered by hand into the live database. These points come from that register. Same branch and PR as V22 (draft).
+- **Feed stocks in the register's order: Layer | New bird | Grower | Chick**, on every screen, alert and download (`FEED_STOCKS` in `lib/feedStocks.ts`). The stored values (`LAYER`, `NEW_BIRD`, `GROWER`, `CHICK`) are unchanged.
+- **Which flocks eat a stock comes only from the link table** `daily_feed_bag_stock_flocks` (for Anil farm now: Layer = BAB-I + BAB-II, New bird = BAB-III, Grower = BAB-IV, Chick = none). Nothing is worked out from names, sheds or dates.
+- **Anil farm's feed check:** Layer + New bird used, added together, against the feed on the flock rows linked to those two stocks. Grower and Chick are never compared with flock rows, and the screen says so: the grower flock's feed is often blank on the page, and Chick feed goes to the chick batch. Feed days left, the low-feed alert and FCR are per stock (Analytics → Feed stocks lists each one, with the flocks that eat it). A stock with no linked flock gets days left but no FCR, and says why.
+- **Where a flock is written is never fixed in code.** BAB-IV was on the left page until 1 Dec and is on the right page from 2 Dec; the page is kept only as a note on the row (`page_notes`), shown on the Day screen.
+- **Anil farm's egg check is whole-farm** (`eggLedgers: "farm"`): big laid + small laid = the eggs on all the flock rows of the day, wherever a flock is written. Yash farm's page-by-page check is unchanged. No flock checklist on the Egg stock screen. (Corrected in V22c: each row has one egg figure, the flock's total, which goes to the ledger of the page the flock is written on. V22b's words "big laid (eggs I)", "small laid (eggs II)" and the screen names "eggs I / eggs II of every flock row" were wrong; the check itself was right.)
+- **A two-shed flock is one row** (`shed_code` "5+2", "1+6"), with the per-shed detail in `page_notes`; the Day screen says "one row for sheds 5+2" and shows the note. Sheds: BAB-I = 3, BAB-II = 5+2, BAB-III = 1+6, BAB-IV = 4.
+- **Page totals are not checked.** The supervisor's totals are sometimes wrong; the app shows the sum of the rows and never flags the written total.
+- **Group names on Anil farm:** "Main flocks" and "Young flocks" (Yash farm's "(big eggs)" / "(small eggs)" would be wrong: on Anil farm a flock's eggs go to the big or the small ledger by the page it is written on, and a flock can move between the pages; V22c corrected V22b's "every Anil flock row has eggs I and eggs II"). Eggs sold are kept for the whole farm, not per group.
+- **Current views show active flocks only** (`status = 'active'`): the sold "BAB-I (old, sold Sep 2026)" is not on Today or in the current group cards; Analytics lists it once under "Flocks no longer on the register". History (past days, month views) still has its rows.
+- **Chick deaths are counted by batch, never by the written name.** The register writes a batch's deaths on a line whose name changes as the birds grow ("Chicks" until 16 Nov, "Grower" from 17 Nov for the batch that arrived 14 Sep), and the same name can belong to another batch (an older "Grower" batch with no card). So:
+  - New column `chick_daily_mortality.chick_batch_id` (**migration 0055, additive**: one nullable column and an index). A row counts for a batch only when it is linked to it.
+  - Flocks → Chick batches suggests a batch for each stretch of a line **only when the rows point to one batch**, says why, and counts nothing until the owner taps Link (or "Link all as suggested"). Unlink undoes it. Only rows not yet linked are ever changed, and only to a batch of the same farm.
+  - What points to one batch: a new row that starts up to 3 days after a batch arrived (and that batch has no line yet); the same written name a few days earlier; the same row the day before under another name; or the only batch in the chick shed that day.
+  - When more than one batch could fit (Yash farm in July – September: the 23 May and 6 Jun batches were in the shed together, and only the margin notes say which row was which), nothing is preselected: the line is under "Choose the batch" and never in "Link all". The app does not read the margin notes to decide.
+  - Rows with no batch are fine: they stay in the farm's chick deaths and are listed as "Deaths with no batch card".
+  - The death numbers are always the register's own (owner decision). Linking never changes them and no other source replaces them.
+  - Enter a day by hand keeps a line's batch link when the line goes on (from the latest earlier row with the same written name within 7 days, while the batch is still in the shed). The note (`chick_batch_note`) is kept only when the same day is saved again: a note is that day's own register text (on Yash farm often a reading remark like "Second row, read as 202."), so it is never copied to another day.
+  - Before 0055 is applied, every page works: suggestions show, and Link says the database needs 0055 first.
+- **Chick feed per batch only through a link:** a batch shows Chick / Grower feed only from feed boxes linked to the batch's flock (`resulting_flock_id` or `flocks.chick_batch_id`), from its arrival. Otherwise it says "Chick feed: not linked", with nothing guessed.
+- **Ledger categories:** `labour_take` (named people and "Lever gay") and `cross_farm_adjustment` ("Yash (+)" / "Yash (-)") are read as stored. The month / week views split "labour take, gifts and other" into labour took N, eggs moved between the farms (out to / in from the other farm, net) and gifts and other. The egg move shows on both farms' books (Sales → "Eggs moved between …"; Egg stock for the day). It is display only: the totals stay as before, so Yash farm's numbers do not move.
+- **Anil farm's sales: the stored type is read, never re-derived** (`localSaleMaxEggs: null`). A ledger line's category decides: `sale` = Farmfresh (rate − ₹0.03), `local_sale` = local (rate + ₹0.01). The owner's rule (up to 15,000 eggs local, above Farmfresh; Javed is Farmfresh, everyone else local) is already in the stored rows (Javed's 14,400 stays Farmfresh). This replaces V22's 500-tray rule for Anil farm; it can be put back by setting `localSaleMaxEggs` in `lib/farm.ts`. (Replaced in V22c: new Anil sales use the owner's size rule; stored sales still stay as stored.)
+- **Sales rows only from the big-egg ledger on Anil farm** (`saleLedgers: ["big"]`), as in its books. Saving a rate (which makes missing sales for both farms) never creates a sales row for an Anil small-ledger sale line. Yash farm: both ledgers, as before. (Replaced in V22c: small-egg sales are revenue on both farms.)
+- **The shared rate is used as stored.** For Anil farm the stored rate is already the net rate; no subsidy or other maths is added for it.
+
+## V22c — two corrections for Anil farm (4 Dec 2026)
+Same branch and PR as V22 (draft). No migration; the stored data is not changed.
+- **Eggs on an Anil flock row (owner, checked on the real 20 Nov 2026 page):** each row has one egg figure, `daily_production.eggs_total`, the flock's total for the day. Its eggs go to the big or the small egg ledger by the page the flock is written on: right page = big (on 20 Nov BAB-I + BAB-II + BAB-III = 5,370 + 11,550 + 11,850 = 28,770), left page = small (BAB-IV, 6,450, until 1 Dec; from 2 Dec BAB-IV is on the right page and in the big ledger). The check is: the sum of the flock totals = big laid + small laid. V22b wrote "eggs I = big ledger, eggs II = small ledger"; that was wrong, and every such word (screens, comments, docs, PR) is corrected. The check and the stored data were already right, so only words changed. Yash farm's photo reader keeps its own `eggs_ii` (the "II" column of Yash farm's register), which is a different thing.
+- **Small-egg sales are revenue (owner, 4 Dec 2026)** on both farms, with the same price rule as the big ledger. Every revenue figure (Today, Month, Analytics, Records, downloads) already read all of a farm's sales rows with no grade filter, so the stored grade-small rows were counted; the "small-egg ledger sales add no revenue" rule (`saleLedgers`) and its notes are removed, and a new sale line in either ledger gets its sales row (Egg stock, Enter a day by hand, saving a rate, the Flagged one-tap).
+- **Anil farm's rule for a new sales row** (`saleRule: "size"`, `farmfreshBuyers`, `localSaleType` in `lib/farm.ts`), big and small ledger alike: a named Farmfresh buyer (Javed, whole word only) or a label naming Farmfresh is Farmfresh (`sale_farmfresh`, rate − ₹0.03) at any size; anyone else up to 15,000 eggs (500 trays) is local (`local`, rate + ₹0.01), more is Farmfresh. The ledger line's category is not used on Anil farm. Yash farm's rule is unchanged (`saleRule: "category"`, 150 eggs, type `other`).
+- **A stored sales row is never re-typed or re-priced by this rule:** the live rows stay as they are.
+- **No rate:** the rate of up to 3 days before is used ("rate not updated"), as for the big ledger. With none, the row is saved with no price, Egg stock says so in plain words, and no price is made up. Saving the rate later does not price it (as before, on both farms); the owner re-prices the day (Sales → Re-price; Egg stock links to it).
+- **Sales on Anil farm** shows big and small eggs sold apart (eggs and ₹), both counted as revenue (whole farm = big + small).

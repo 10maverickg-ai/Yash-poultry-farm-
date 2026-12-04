@@ -1,6 +1,7 @@
+import { housedDayWords } from "@/lib/analytics/henHoused";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import Link from "next/link";
-import { watchList, lastDayOfData, SEGMENTS, SEGMENT_NAME, type AlertKind, type Ctx, type Segment } from "@/lib/analytics/engine";
+import { watchList, lastDayOfData, SEGMENTS, segmentName, type AlertKind, type Ctx, type Segment } from "@/lib/analytics/engine";
 import {
   compare,
   lastYearRange,
@@ -176,7 +177,7 @@ function FlockTable({ s }: { s: PeriodSummary }) {
         </tbody>
       </table>
       {s.flocks.some((f) => f.fcrEstimated != null) && <p className="muted an-foot">FCR (est.) = feed kg ÷ egg kg, eggs counted at the BV300 standard weight for each flock&apos;s age (the farm does not weigh eggs yet); lower is better; the book for the same days in brackets. Feed g per egg needs no egg weight, so it is exact.</p>}
-      {s.flocks.some((f) => f.housedSource === "standin") && <p className="muted an-foot">Hen-housed % = eggs ÷ hens housed (birds moved in or out counted; deaths, culls and sales not). * against the birds on 2 Jul 2026 (a stand-in): the number housed is not known for those flocks.</p>}
+      {s.flocks.some((f) => f.housedSource === "standin") && <p className="muted an-foot">Hen-housed % = eggs ÷ hens housed (birds moved in or out counted; deaths, culls and sales not). * against the birds on {housedDayWords(s.flocks.find((f) => f.housedSource === "standin")?.housedDate ?? "")} (a stand-in): the number housed is not known for those flocks.</p>}
     </div>
   );
 }
@@ -241,6 +242,11 @@ function Money({ s, month }: { s: PeriodSummary; month?: string }) {
       {m.feedPriceChanges.length > 0 && <p className="an-note pv-pricenote">{priceChangeWords(m)} Each day uses its own price. <Link href="/feed-formulas">Feed formulas →</Link></p>}
       {partialMonthWords(m.sources, todayIST()).map((w) => <p key={w} className="an-note pv-pricenote">{w}</p>)}
       {m.unpricedEggs > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>{n0(m.unpricedEggs)} eggs sold have no rate, so they are left out of revenue. <Link href="/sales/rates">Enter the rates</Link></div>}
+      {m.neverEntered.length > 0 && (
+        <div className="flag-banner" style={{ marginTop: "0.6rem" }}>
+          Profit is left blank: {m.neverEntered.join(", ")} {m.neverEntered.length === 1 ? "has" : "have"} never been entered for this farm. <Link href="/purchases">Enter the costs</Link>
+        </div>
+      )}
       {m.missing.length > 0 && (
         <div className="flag-banner" style={{ marginTop: "0.6rem" }}>
           Cost is missing: {m.missing.join(", ")}. These are <b>missing, not zero</b>, so cost is understated and profit is overstated. <Link href="/purchases">Enter them</Link>
@@ -368,9 +374,9 @@ function Headline({ s, c }: { s: PeriodSummary; c: Change[] }) {
       <details style={{ marginTop: "0.6rem" }}>
         <summary>More numbers</summary>
         <ul className="an-list">
-          <li>Birds: opening {s.birds.opening != null ? n0(s.birds.opening) : "–"}, closing {s.birds.closing != null ? n0(s.birds.closing) : "–"}. Moved out: {n0(s.birds.soldOut)} sold, {n0(s.birds.anilOut)} to Anil farm; in: {n0(s.birds.anilIn)} from Anil farm. These are movements, not deaths.</li>
+          <li>Birds: opening {s.birds.opening != null ? n0(s.birds.opening) : "–"}, closing {s.birds.closing != null ? n0(s.birds.closing) : "–"}. Moved out: {n0(s.birds.soldOut)} sold, {n0(s.birds.anilOut)} to {s.birds.otherFarm}; in: {n0(s.birds.anilIn)} from {s.birds.otherFarm}. These are movements, not deaths.</li>
           {s.farmLevel ? (
-            <li>Breakage {n0(s.eggs.breakage)} eggs{s.eggs.breakagePct != null ? ` (${s.eggs.breakagePct.toFixed(2)}% of eggs laid)` : ""}; labour take, gifts and other {n0(s.eggs.otherOut)} eggs{s.eggs.otherOutPct != null ? ` (${s.eggs.otherOutPct.toFixed(2)}%)` : ""}.</li>
+            <li>Breakage {n0(s.eggs.breakage)} eggs{s.eggs.breakagePct != null ? ` (${s.eggs.breakagePct.toFixed(2)}% of eggs laid)` : ""}; labour take, gifts and other {n0(s.eggs.otherOut)} eggs{s.eggs.otherOutPct != null ? ` (${s.eggs.otherOutPct.toFixed(2)}%)` : ""}{s.eggs.labourTake || s.eggs.crossFarmOut ? `: labour took ${n0(s.eggs.labourTake)}${s.eggs.crossFarmOut ? `, eggs moved between the farms ${s.eggs.crossFarmOut > 0 ? `${n0(s.eggs.crossFarmOut)} out to` : `${n0(-s.eggs.crossFarmOut)} in from`} ${s.birds.otherFarm} (net)` : ""}, gifts and other ${n0(s.eggs.otherOut - s.eggs.labourTake - s.eggs.crossFarmOut)}` : ""}.</li>
           ) : (
             <li>Breakage and labour take: written in the egg ledger for the whole page, not split by flock.</li>
           )}
@@ -578,8 +584,8 @@ function SegmentBlock({ ctx, input, kind, range, prevR, seg, title, sum, prev, S
   const what = custom ? "range" : kind;
   const prevLabel = custom ? `the ${prevR.days} day${prevR.days === 1 ? "" : "s"} before (${prevR.label})` : prev.daysWithData > 0 ? prevR.label : `the previous ${kind}`;
   return (
-    <section aria-label={title ?? (seg ? SEGMENT_NAME[seg] : "Chosen flocks")} className={`seg-block seg-block-${seg ?? "chosen"}`}>
-      <h2 className="seg-h">{title ?? (seg ? SEGMENT_NAME[seg] : "Chosen flocks")}</h2>
+    <section aria-label={title ?? (seg ? segmentName(ctx, seg) : "Chosen flocks")} className={`seg-block seg-block-${seg ?? "chosen"}`}>
+      <h2 className="seg-h">{title ?? (seg ? segmentName(ctx, seg) : "Chosen flocks")}</h2>
       {sum.daysWithData === 0 ? (
         <p className="card muted">No rows for {seg ? "this group" : "these flocks"} in this {what}.</p>
       ) : (

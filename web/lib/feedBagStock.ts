@@ -1,6 +1,7 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { sortByLabel } from "@/lib/naturalSort";
+import { sortByFeedStock } from "@/lib/feedStocks";
 
 export interface FeedBagGroupRow {
   id: number;
@@ -40,7 +41,7 @@ export interface FeedBagStockDay {
   knownGroupNames: string[];
 }
 
-export async function getFeedBagStockDay(date: string): Promise<FeedBagStockDay> {
+export async function getFeedBagStockDay(farm: FarmCode, date: string): Promise<FeedBagStockDay> {
   const [groupsRes, flocksRes, namesRes] = await Promise.all([
     pool.query(
       `SELECT g.id, g.flock_group,
@@ -61,7 +62,7 @@ export async function getFeedBagStockDay(date: string): Promise<FeedBagStockDay>
         WHERE g.farm_code = $1 AND g.date = $2 AND g.deleted_at IS NULL
         GROUP BY g.id
         ORDER BY g.flock_group`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
     pool.query(
       `SELECT h.display_label, f.flock_internal_id, dp.feed_bags
@@ -73,18 +74,19 @@ export async function getFeedBagStockDay(date: string): Promise<FeedBagStockDay>
         WHERE f.farm_code = $1
           AND h.effective_from <= $2
           AND (h.effective_to IS NULL OR h.effective_to >= $2)`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
     pool.query(
       `SELECT DISTINCT flock_group FROM daily_feed_bag_stock
         WHERE farm_code = $1 AND deleted_at IS NULL ORDER BY flock_group`,
-      [ACTIVE_FARM]
+      [farm]
     ),
   ]);
 
   return {
-    groups: groupsRes.rows,
+    // V22b: the register's order (Layer | New bird | Grower | Chick), any other group after them by name
+    groups: sortByFeedStock(groupsRes.rows as FeedBagGroupRow[], (g) => g.flock_group),
     activeFlocks: sortByLabel(flocksRes.rows, (r) => r.display_label),
-    knownGroupNames: namesRes.rows.map((r) => r.flock_group),
+    knownGroupNames: sortByFeedStock(namesRes.rows.map((r) => String(r.flock_group)), (g) => g),
   };
 }

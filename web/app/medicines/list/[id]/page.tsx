@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getItem } from "@/lib/medicines/catalogueStore";
@@ -11,16 +13,19 @@ import { itemRuleIds, listRules } from "@/lib/medicines/boosterStore";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const item = await getItem(Number((await params).id)).catch(() => null);
+  const farm = await getFarm();
+  const item = farm ? await getItem(farm, Number((await params).id)).catch(() => null) : null;
   return { title: item ? item.name : "Medicines list" };
 }
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title="Medicines list" back="/medicines/list" />;
   const n = Number((await params).id);
   if (!Number.isInteger(n)) notFound();
-  const item = await getItem(n);
+  const item = await getItem(farm, n);
   if (!item) notFound();
-  const [rules, mine] = item.kind === "vaccine" ? await Promise.all([listRules(), itemRuleIds(item.id)]) : [[], [] as number[]];
+  const [rules, mine] = item.kind === "vaccine" ? await Promise.all([listRules(farm), itemRuleIds(item.id)]) : [[], [] as number[]];
   return (
     <>
       <h1>{item.name}</h1>

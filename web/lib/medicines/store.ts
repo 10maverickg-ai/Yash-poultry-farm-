@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { matchOldLines } from "./catalogueStore";
 import { lineKey } from "./import";
 import { type LineInput, type LineRow, type Kind, type ScheduleItem, type Scope } from "./lines";
@@ -39,55 +39,55 @@ function toRow(r: Record<string, unknown>): LineRow {
   };
 }
 
-export async function listLines(): Promise<LineRow[]> {
-  const { rows } = await pool.query(`${SELECT} ORDER BY m.date DESC, m.id DESC`, [ACTIVE_FARM]);
+export async function listLines(farm: FarmCode): Promise<LineRow[]> {
+  const { rows } = await pool.query(`${SELECT} ORDER BY m.date DESC, m.id DESC`, [farm]);
   return rows.map(toRow);
 }
-export async function getLine(id: number): Promise<LineRow | null> {
-  const { rows } = await pool.query(`${SELECT} AND m.id = $2`, [ACTIVE_FARM, id]);
+export async function getLine(farm: FarmCode, id: number): Promise<LineRow | null> {
+  const { rows } = await pool.query(`${SELECT} AND m.id = $2`, [farm, id]);
   return rows[0] ? toRow(rows[0]) : null;
 }
 
-export async function listTargets(): Promise<{ flocks: { id: string; label: string; active: boolean }[]; sheds: string[] }> {
+export async function listTargets(farm: FarmCode): Promise<{ flocks: { id: string; label: string; active: boolean }[]; sheds: string[] }> {
   const [f, s] = await Promise.all([
-    pool.query(`SELECT flock_internal_id, display_label, status FROM flocks WHERE farm_code = $1 ORDER BY (status = 'active') DESC, display_label`, [ACTIVE_FARM]),
-    pool.query(`SELECT shed_code FROM sheds WHERE farm_code = $1 ORDER BY shed_code`, [ACTIVE_FARM]),
+    pool.query(`SELECT flock_internal_id, display_label, status FROM flocks WHERE farm_code = $1 ORDER BY (status = 'active') DESC, display_label`, [farm]),
+    pool.query(`SELECT shed_code FROM sheds WHERE farm_code = $1 ORDER BY shed_code`, [farm]),
   ]);
   return { flocks: f.rows.map((r) => ({ id: r.flock_internal_id, label: r.display_label, active: r.status === "active" })), sheds: s.rows.map((r) => r.shed_code) };
 }
 
 /** Names used before (for the suggestion list when typing a name or a supplier). */
-export async function listSuggestions(): Promise<{ items: string[]; suppliers: string[] }> {
-  const { rows } = await pool.query(`SELECT item, supplier, count(*) c FROM medicine_lines WHERE farm_code = $1 GROUP BY item, supplier ORDER BY c DESC LIMIT 200`, [ACTIVE_FARM]);
+export async function listSuggestions(farm: FarmCode): Promise<{ items: string[]; suppliers: string[] }> {
+  const { rows } = await pool.query(`SELECT item, supplier, count(*) c FROM medicine_lines WHERE farm_code = $1 GROUP BY item, supplier ORDER BY c DESC LIMIT 200`, [farm]);
   return { items: [...new Set(rows.map((r) => r.item as string))].slice(0, 60), suppliers: [...new Set(rows.map((r) => r.supplier as string).filter(Boolean))].slice(0, 30) };
 }
 
-export async function insertLine(db: Pick<PoolClient, "query">, l: LineInput, photoUrl: string | null, tag: string): Promise<number> {
+export async function insertLine(farm: FarmCode, db: Pick<PoolClient, "query">, l: LineInput, photoUrl: string | null, tag: string): Promise<number> {
   const { rows } = await db.query(
     `INSERT INTO medicine_lines (farm_code, date, kind, item, scope, flock_internal_id, shed_code, quantity, unit, amount_inr, supplier, note, source_photo_url, source_tag,
                                  catalogue_id, entry_group, cost_total_inr, quantity_total, split_basis)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
-    [ACTIVE_FARM, l.date, l.kind, l.item, l.scope, l.flockId, l.shedCode, l.quantity, l.unit, l.cost, l.supplier, l.note, photoUrl, tag,
+    [farm, l.date, l.kind, l.item, l.scope, l.flockId, l.shedCode, l.quantity, l.unit, l.cost, l.supplier, l.note, photoUrl, tag,
      l.catalogueId ?? null, l.entryGroup ?? null, l.costTotal ?? null, l.quantityTotal ?? null, l.splitBasis ?? null]
   );
   return Number(rows[0].id);
 }
-export async function updateLine(id: number, l: LineInput, photoUrl: string | null | undefined): Promise<boolean> {
+export async function updateLine(farm: FarmCode, id: number, l: LineInput, photoUrl: string | null | undefined): Promise<boolean> {
   const { rowCount } = await pool.query(
     `UPDATE medicine_lines SET date=$3, kind=$4, item=$5, scope=$6, flock_internal_id=$7, shed_code=$8, quantity=$9, unit=$10, amount_inr=$11, supplier=$12, note=$13,
             source_photo_url = COALESCE($14, source_photo_url), catalogue_id = $15, updated_at = now()
       WHERE id = $1 AND farm_code = $2`,
-    [id, ACTIVE_FARM, l.date, l.kind, l.item, l.scope, l.flockId, l.shedCode, l.quantity, l.unit, l.cost, l.supplier, l.note, photoUrl ?? null, l.catalogueId ?? null]
+    [id, farm, l.date, l.kind, l.item, l.scope, l.flockId, l.shedCode, l.quantity, l.unit, l.cost, l.supplier, l.note, photoUrl ?? null, l.catalogueId ?? null]
   );
   return (rowCount ?? 0) > 0;
 }
-export async function deleteLine(id: number): Promise<boolean> {
-  const { rowCount } = await pool.query(`DELETE FROM medicine_lines WHERE id = $1 AND farm_code = $2`, [id, ACTIVE_FARM]);
+export async function deleteLine(farm: FarmCode, id: number): Promise<boolean> {
+  const { rowCount } = await pool.query(`DELETE FROM medicine_lines WHERE id = $1 AND farm_code = $2`, [id, farm]);
   return (rowCount ?? 0) > 0;
 }
 /** lineKey() of every line already in the register (date + list item + flock), so an import never doubles a line. */
-export async function existingKeys(): Promise<Set<string>> {
-  const rows = await listLines();
+export async function existingKeys(farm: FarmCode): Promise<Set<string>> {
+  const rows = await listLines(farm);
   return new Set(rows.map((r) => lineKey(r.date, r.catalogueId, r.item, r.flockId)));
 }
 
@@ -107,21 +107,21 @@ export async function birdsForDates(dates: string[], flockIds: string[]): Promis
 }
 
 /** "None this month" for medicines (monthly_input_status key 'medicines'), and taking it back. */
-export async function monthStatus(month: string): Promise<"none" | "confirmed" | null> {
-  const { rows } = await pool.query(`SELECT status FROM monthly_input_status WHERE farm_code = $1 AND month = $2 AND input_key = 'medicines'`, [ACTIVE_FARM, month]);
+export async function monthStatus(farm: FarmCode, month: string): Promise<"none" | "confirmed" | null> {
+  const { rows } = await pool.query(`SELECT status FROM monthly_input_status WHERE farm_code = $1 AND month = $2 AND input_key = 'medicines'`, [farm, month]);
   return (rows[0]?.status as "none" | "confirmed") ?? null;
 }
-export async function setMonthNone(month: string, none: boolean): Promise<void> {
-  if (none) await pool.query(`INSERT INTO monthly_input_status (farm_code, month, input_key, status) VALUES ($1,$2,'medicines','none') ON CONFLICT (farm_code, month, input_key) DO UPDATE SET status = 'none'`, [ACTIVE_FARM, month]);
-  else await pool.query(`DELETE FROM monthly_input_status WHERE farm_code = $1 AND month = $2 AND input_key = 'medicines'`, [ACTIVE_FARM, month]);
+export async function setMonthNone(farm: FarmCode, month: string, none: boolean): Promise<void> {
+  if (none) await pool.query(`INSERT INTO monthly_input_status (farm_code, month, input_key, status) VALUES ($1,$2,'medicines','none') ON CONFLICT (farm_code, month, input_key) DO UPDATE SET status = 'none'`, [farm, month]);
+  else await pool.query(`DELETE FROM monthly_input_status WHERE farm_code = $1 AND month = $2 AND input_key = 'medicines'`, [farm, month]);
 }
 
-export async function listSchedule(): Promise<ScheduleItem[]> {
+export async function listSchedule(farm: FarmCode): Promise<ScheduleItem[]> {
   const { rows } = await pool.query(
     `SELECT v.id, v.vaccine, v.due_date, v.given_date, v.route, v.note, f.display_label, b.arrival_date
        FROM vaccination_schedule v LEFT JOIN flocks f ON f.flock_internal_id = v.flock_internal_id LEFT JOIN chick_batches b ON b.id = v.chick_batch_id
       WHERE v.farm_code = $1 ORDER BY v.due_date`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return rows.map((v) => ({ id: Number(v.id), vaccine: v.vaccine, dueDate: D(v.due_date), givenDate: v.given_date ? D(v.given_date) : null, target: v.display_label ? `flock ${v.display_label}` : `chick batch ${D(v.arrival_date)}`, route: v.route, note: v.note }));
 }
@@ -129,7 +129,7 @@ export async function listSchedule(): Promise<ScheduleItem[]> {
 // ---- V14: entries for several flocks, birds, unmatched lines -----------------------------------------------------------------------
 
 /** Birds in each flock on a date: the last register figure on or before that date, else the flock's current count, else null. */
-export async function birdsOn(date: string, flockIds: string[]): Promise<Map<string, number | null>> {
+export async function birdsOn(farm: FarmCode, date: string, flockIds: string[]): Promise<Map<string, number | null>> {
   const out = new Map<string, number | null>(flockIds.map((id) => [id, null]));
   if (flockIds.length === 0) return out;
   const [dp, fl] = await Promise.all([
@@ -137,9 +137,9 @@ export async function birdsOn(date: string, flockIds: string[]): Promise<Map<str
       `SELECT DISTINCT ON (flock_internal_id) flock_internal_id, bird_population FROM daily_production
         WHERE farm_code = $1 AND flock_internal_id = ANY($2::uuid[]) AND date <= $3::date AND deleted_at IS NULL AND bird_population IS NOT NULL
         ORDER BY flock_internal_id, date DESC`,
-      [ACTIVE_FARM, flockIds, date]
+      [farm, flockIds, date]
     ),
-    pool.query(`SELECT flock_internal_id, current_bird_count FROM flocks WHERE farm_code = $1 AND flock_internal_id = ANY($2::uuid[])`, [ACTIVE_FARM, flockIds]),
+    pool.query(`SELECT flock_internal_id, current_bird_count FROM flocks WHERE farm_code = $1 AND flock_internal_id = ANY($2::uuid[])`, [farm, flockIds]),
   ]);
   for (const r of fl.rows) out.set(r.flock_internal_id, r.current_bird_count == null ? null : Number(r.current_bird_count));
   for (const r of dp.rows) out.set(r.flock_internal_id, Number(r.bird_population));
@@ -147,12 +147,12 @@ export async function birdsOn(date: string, flockIds: string[]): Promise<Map<str
 }
 
 /** The flocks the entry form offers: active flocks, with the latest known bird count and their group (main / young). */
-export async function listEntryFlocks(): Promise<{ id: string; label: string; birds: number | null; segment: "main" | "young" | null }[]> {
+export async function listEntryFlocks(farm: FarmCode): Promise<{ id: string; label: string; birds: number | null; segment: "main" | "young" | null }[]> {
   const { rows } = await pool.query(
     `SELECT f.flock_internal_id, f.display_label, f.segment, f.current_bird_count,
             (SELECT bird_population FROM daily_production d WHERE d.flock_internal_id = f.flock_internal_id AND d.deleted_at IS NULL AND d.bird_population IS NOT NULL ORDER BY d.date DESC LIMIT 1) AS latest
        FROM flocks f WHERE f.farm_code = $1 AND f.status = 'active'`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return rows
     .map((r) => ({ id: r.flock_internal_id as string, label: r.display_label as string, birds: r.latest != null ? Number(r.latest) : r.current_bird_count != null ? Number(r.current_bird_count) : null, segment: (r.segment as "main" | "young") ?? null }))
@@ -160,32 +160,32 @@ export async function listEntryFlocks(): Promise<{ id: string; label: string; bi
 }
 
 /** Old lines whose typed name is not in the list, grouped by what was typed (newest first). */
-export async function listUnmatched(): Promise<{ item: string; kind: string; lines: number; cost: number; withoutCost: number; latest: string }[]> {
+export async function listUnmatched(farm: FarmCode): Promise<{ item: string; kind: string; lines: number; cost: number; withoutCost: number; latest: string }[]> {
   await matchOldLines(pool); // a line whose name exactly matches an item or its other spelling is matched by itself; only the rest is listed
   const { rows } = await pool.query(
     `SELECT btrim(item) AS item, kind, count(*)::int AS lines, coalesce(sum(amount_inr),0) AS cost, count(*) FILTER (WHERE amount_inr IS NULL)::int AS no_cost, max(date) AS latest
        FROM medicine_lines WHERE farm_code = $1 AND catalogue_id IS NULL GROUP BY lower(btrim(item)), btrim(item), kind ORDER BY max(date) DESC`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return rows.map((r) => ({ item: String(r.item), kind: String(r.kind), lines: Number(r.lines), cost: Number(r.cost), withoutCost: Number(r.no_cost), latest: String(r.latest).slice(0, 10) }));
 }
 
 /** One-tap match: every unmatched line typed with this name gets the list item (and the item's type, which decides medicine / vaccine cost). */
-export async function matchLinesByName(itemText: string, catalogueId: number, db: Pick<PoolClient, "query"> = pool): Promise<number> {
+export async function matchLinesByName(farm: FarmCode, itemText: string, catalogueId: number, db: Pick<PoolClient, "query"> = pool): Promise<number> {
   const { rowCount } = await db.query(
     `UPDATE medicine_lines m SET catalogue_id = c.id, kind = c.kind, updated_at = now()
        FROM medicine_catalogue c
       WHERE c.id = $3 AND c.farm_code = $1 AND c.kind IN ('medicine','vaccine') AND m.farm_code = $1 AND m.catalogue_id IS NULL AND lower(btrim(m.item)) = lower(btrim($2))`,
-    [ACTIVE_FARM, itemText, catalogueId]
+    [farm, itemText, catalogueId]
   );
   return rowCount ?? 0;
 }
 
-export async function deleteEntryGroup(group: string): Promise<number> {
-  const { rowCount } = await pool.query(`DELETE FROM medicine_lines WHERE entry_group = $1 AND farm_code = $2`, [group, ACTIVE_FARM]);
+export async function deleteEntryGroup(farm: FarmCode, group: string): Promise<number> {
+  const { rowCount } = await pool.query(`DELETE FROM medicine_lines WHERE entry_group = $1 AND farm_code = $2`, [group, farm]);
   return rowCount ?? 0;
 }
-export async function groupLines(group: string): Promise<LineRow[]> {
-  const { rows } = await pool.query(`${SELECT} AND m.entry_group = $2 ORDER BY f.display_label`, [ACTIVE_FARM, group]);
+export async function groupLines(farm: FarmCode, group: string): Promise<LineRow[]> {
+  const { rows } = await pool.query(`${SELECT} AND m.entry_group = $2 ORDER BY f.display_label`, [farm, group]);
   return rows.map(toRow);
 }

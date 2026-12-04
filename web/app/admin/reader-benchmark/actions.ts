@@ -1,8 +1,10 @@
 "use server";
 
+import { getFarm } from "@/lib/farmRequest";
+import { CHOOSE_FARM_FIRST } from "@/lib/farm";
+
 import { revalidatePath } from "next/cache";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { uploadBenchmarkPhoto } from "@/lib/storage";
 
 export interface UploadBenchmarkPhotoOutcome {
@@ -22,6 +24,8 @@ export async function uploadBenchmarkPhotoAction(
   _prev: UploadBenchmarkPhotoOutcome | null,
   formData: FormData
 ): Promise<UploadBenchmarkPhotoOutcome> {
+  const farm = await getFarm();
+  if (!farm) return { error: `${CHOOSE_FARM_FIRST}.`, success: false };
   const key = formData.get("key");
   const configured = process.env.READER_BENCHMARK_KEY;
   if (!configured || typeof key !== "string" || key !== configured) {
@@ -53,7 +57,7 @@ export async function uploadBenchmarkPhotoAction(
        ON CONFLICT (farm_code, date) DO UPDATE SET
            photo_url = EXCLUDED.photo_url,
            uploaded_at = now()`,
-      [ACTIVE_FARM, date, photoUrl]
+      [farm, date, photoUrl]
     );
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);

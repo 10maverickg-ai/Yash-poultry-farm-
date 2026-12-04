@@ -1,3 +1,4 @@
+import { FarmTag } from "@/components/FarmTag";
 import { after } from "next/server";
 import { slipItems } from "@/lib/analytics/realistic";
 import { forecastAlerts } from "@/lib/analytics/heat";
@@ -12,8 +13,9 @@ import {
   alertsFor,
   breedName,
   SEGMENTS,
-  SEGMENT_NAME,
+  segmentName,
   flockCards,
+  isActiveFlock,
   lastDayOfData,
   monthView,
   watchList,
@@ -24,7 +26,9 @@ import {
 } from "@/lib/analytics/engine";
 import { markAlertReviewed, saveAlertFeedback } from "./actions";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
+import { getFarmChoice } from "@/lib/farmRequest";
+import { BothAnalytics } from "./BothAnalytics";
 import { loadCostInput } from "@/lib/costs/load";
 import { loadPeriodExtras } from "@/lib/analytics/periodLoad";
 import { PeriodView, RangeView, ViewSwitch } from "@/components/PeriodView";
@@ -40,7 +44,7 @@ import { feedEfficiency, flockEff, effOn, type FeedEff } from "@/lib/analytics/f
 import { flockHenHoused } from "@/lib/analytics/henHoused";
 import { fcrOf, fcrOn, flockFcr, type FcrResult } from "@/lib/analytics/fcr";
 import { FarmLine, SegmentPanelView } from "@/components/SegmentPanels";
-import { BAG_KG, dayEconomics, monthEconomics, rangeEconomics, flockMonthEconomics } from "@/lib/costs/engine";
+import { BAG_KG, dayEconomics, monthEconomics, rangeEconomics, flockMonthEconomics, costsNeverEntered } from "@/lib/costs/engine";
 
 export const dynamic = "force-dynamic";
 
@@ -90,18 +94,21 @@ const SPARK_COLOR: Record<CardStatus, string> = {
 
 export const metadata = { title: "Analytics" };
 
-export default async function AnalyticsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ date?: string; month?: string; view?: string; p?: string; from?: string | string[]; to?: string | string[]; f?: string | string[] }>;
-}) {
+type AnalyticsParams = { date?: string; month?: string; view?: string; p?: string; from?: string | string[]; to?: string | string[]; f?: string | string[] };
+
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<AnalyticsParams> }) {
   const sp = await searchParams;
+  const choice = await getFarmChoice();
+  return choice === "ALL" ? <BothAnalytics sp={sp} /> : <FarmAnalytics farm={choice} sp={sp} />;
+}
+
+async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams }) {
   // one wave of parallel reads (every extra round trip to the database costs a second on a slow connection)
   const [engineInput, costInput, extras, feedbackRows] = await Promise.all([
-    loadEngineInput(),
-    loadCostInput(),
-    loadPeriodExtras(),
-    pool.query(`SELECT alert_key, verdict FROM alert_feedback WHERE farm_code = $1`, [ACTIVE_FARM]),
+    loadEngineInput(farm),
+    loadCostInput(farm),
+    loadPeriodExtras(farm),
+    pool.query(`SELECT alert_key, verdict FROM alert_feedback WHERE farm_code = $1`, [farm]),
   ]);
   const { ctx } = buildFarmCtx(engineInput);
   const slips = slipItems(ctx);
@@ -112,7 +119,7 @@ export default async function AnalyticsPage({
   if (sp.view === "custom" && ctx.dates.length > 0) {
     return (
       <>
-        <h1>Analytics</h1>
+        <h1>Analytics <FarmTag farm={farm} /></h1>
         <DataStamp latest={lastDayOfData(ctx)} today={new Date().toISOString().slice(0, 10)} />
         <RangeView input={engineInput} cost={costInput} extras={extras} sp={sp} today={todayIST()} />
       </>
@@ -122,7 +129,7 @@ export default async function AnalyticsPage({
   if (view !== "day" && ctx.dates.length > 0) {
     return (
       <>
-        <h1>Analytics</h1>
+        <h1>Analytics <FarmTag farm={farm} /></h1>
         <DataStamp latest={lastDayOfData(ctx)} today={new Date().toISOString().slice(0, 10)} />
         <PeriodView input={engineInput} cost={costInput} extras={extras} kind={view} p={sp.p} />
       </>
@@ -132,8 +139,8 @@ export default async function AnalyticsPage({
   if (ctx.dates.length === 0) {
     return (
       <>
-        <h1>Analytics</h1>
-        <p className="card muted">No Daily Production rows yet.</p>
+        <h1>Analytics <FarmTag farm={farm} /></h1>
+        <p className="card muted">No days have been entered for this farm yet. <Link href="/upload">Upload the first register photo</Link>, or <Link href="/day/enter">enter a day by hand</Link>.</p>
       </>
     );
   }
@@ -156,12 +163,15 @@ export default async function AnalyticsPage({
     feedbackRows.rows.map((r) => [r.alert_key, r.verdict])
   );
   const cards = flockCards(ctx, asOf);
-  const live = cards.filter((c) => c.status !== "left");
-  const gone = cards.filter((c) => c.status === "left");
+  // V22b: on the latest day (the current view) a flock that is no longer active counts as gone; an earlier day keeps it
+  const isLive = (c: (typeof cards)[number]) => c.status !== "left" && (asOf < lastDayOfData(ctx) || isActiveFlock(ctx, c.flockId));
+  const live = cards.filter(isLive);
+  const gone = cards.filter((c) => !isLive(c));
   const watchBySeg = { main: watchList(ctx, asOf, "main"), young: watchList(ctx, asOf, "young") };
   const watch: ReturnType<typeof watchList> = [];
   const watchFarm = watch;
   const money = dayEconomics(costInput, asOf);
+  const noProfit = costsNeverEntered(costInput); // V22 A6: a cost never entered for this farm leaves profit blank
   const week = rangeEconomics(costInput, addDays(asOf, -6), asOf);
   const monthMoney = monthEconomics(costInput, month);
   const flockMoney = new Map(flockMonthEconomics(costInput, month).map((f) => [f.flockId, f]));
@@ -182,7 +192,7 @@ export default async function AnalyticsPage({
 
   return (
     <>
-      <h1>Analytics</h1>
+      <h1>Analytics <FarmTag farm={farm} /></h1>
       <DataStamp latest={latest} today={new Date().toISOString().slice(0, 10)} />
       <p className="muted an-sub">
         HD % means <b>eggs per 100 birds</b>. The <b>breeder&apos;s target</b> is the book (perfect conditions). <b>Our realistic target</b> is learned from this farm&apos;s own good weeks. <Link href="/analytics/targets">How is this learned? →</Link> <Link href="/flagged">Review flags →</Link>
@@ -218,11 +228,12 @@ export default async function AnalyticsPage({
         <div className="an-grid">
           <div className="an-metric"><div className="an-metric-title">Egg revenue</div><div className="an-metric-value">{money.revenue ? `₹${n0(money.revenue)}` : "—"}</div><div className="an-metric-cmp">{n0(money.eggsSold)} eggs sold</div></div>
           <div className="an-metric"><div className="an-metric-title">Cost</div><div className="an-metric-value">₹{n0(money.cost.total)}</div><div className="an-metric-cmp">feed ₹{n0(money.cost.feed)}</div></div>
-          <div className="an-metric"><div className="an-metric-title">Profit</div><div className="an-metric-value">{money.revenue ? `₹${n0(money.profit)}` : "—"}</div></div>
+          <div className="an-metric"><div className="an-metric-title">Profit</div><div className="an-metric-value">{noProfit.length ? "not entered" : money.revenue ? `₹${n0(money.profit)}` : "—"}</div></div>
           <div className="an-metric"><div className="an-metric-title">Revenue / egg</div><div className="an-metric-value">{money.revenuePerEgg != null ? `₹${money.revenuePerEgg.toFixed(2)}` : "—"}</div></div>
           <div className="an-metric"><div className="an-metric-title">Cost / egg</div><div className="an-metric-value">{money.costPerEgg != null ? `₹${money.costPerEgg.toFixed(2)}` : "—"}</div></div>
         </div>
         {money.unpricedEggsSold > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>{n0(money.unpricedEggsSold)} eggs were sold this day with no BAFTA rate entered, so revenue and profit are left out rather than guessed. <Link href="/sales/rates">Enter the rates</Link></div>}
+        {noProfit.length > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>Profit is left blank: {noProfit.join(", ")} {noProfit.length === 1 ? "has" : "have"} never been entered for this farm. <Link href="/purchases">Enter the costs</Link></div>}
         {money.missing.length > 0 && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>Cost is missing: {money.missing.join(", ")}.</div>}
         <p className="muted an-foot">Feed is exact: each shed&apos;s bags × {BAG_KG} kg × its own price that day ({money.feedBy.length ? money.feedBy.map((g) => `${g.label.startsWith("Formula: ") ? g.label.slice(9) : "farm default"} ₹${g.perKg.toFixed(2)}/kg on ${n0(g.bags)} bags`).join("; ") : "no feed that day"}{money.feedNotPriced.length ? `; ${money.feedNotPriced.join(", ")}: price not entered` : ""}; <Link href="/feed-formulas">Feed formulas</Link>). Overheads that day: labour ₹{n0(money.cost.labour)} · electricity {money.sources.electricity.source === "missing" ? "not entered" : `₹${n0(money.cost.electricity)}${money.sources.electricity.source === "average" ? " (average)" : " (bill)"}`} · diesel {money.sources.diesel.source === "average" ? `₹${n0(money.cost.diesel)} (average)` : money.sources.diesel.source === "missing" ? "not entered" : `₹${n0(money.cost.diesel)}`} · miscellaneous {money.sources.miscellaneous.source === "average" ? `₹${n0(money.cost.miscellaneous)} (average)` : "not entered"} · medicines {money.sources.medicine.source === "in_feed" ? "included in feed price" : money.sources.medicine.source === "missing" ? "not entered" : `₹${n0(money.cost.medicine)}`} · packing ₹{n0(money.cost.packing)} (per tray sold) — each monthly amount ÷ the days of the month. Interest and top dressing: not entered. Revenue is eggs <em>sold</em> that day, not laid.</p>
       </section>
@@ -230,7 +241,7 @@ export default async function AnalyticsPage({
       {/* ---- Alerts ---- */}
       <section aria-labelledby="an-alerts-h" id="alerts">
         <h2 id="an-alerts-h">
-          Alerts <span className="badge badge-flagged">{alertsToday.length}</span>
+          Alerts <FarmTag farm={farm} /><span className="badge badge-flagged">{alertsToday.length}</span>
         </h2>
         {alertsToday.length === 0 && <p className="card muted">Nothing to alert on for {pretty(asOf)}.</p>}
         {[...SEGMENTS, null].map((g) => {
@@ -238,8 +249,8 @@ export default async function AnalyticsPage({
           if (list.length === 0) return null;
           return (
             <div key={g ?? "none"}>
-              <h3 className="an-daystamp">{g ? SEGMENT_NAME[g] : "Flocks with no segment set"} · {list.length}</h3>
-              {list.map((a) => <AlertCard key={a.key} a={a} returnTo={returnTo} verdict={verdicts.get(a.key)} />)}
+              <h3 className="an-daystamp">{g ? segmentName(ctx, g) : "Flocks with no segment set"} · {list.length}</h3>
+              {list.map((a) => <AlertCard key={a.key} a={a} farm={farm} returnTo={returnTo} verdict={verdicts.get(a.key)} />)}
             </div>
           );
         })}
@@ -252,7 +263,7 @@ export default async function AnalyticsPage({
               <div key={e.date}>
                 <h3 className="an-daystamp">{pretty(e.date)}</h3>
                 {e.alerts.map((a, i) => (
-                  <AlertCard key={i} a={a} returnTo={returnTo} compact verdict={verdicts.get(a.key)} />
+                  <AlertCard key={i} a={a} farm={farm} returnTo={returnTo} compact verdict={verdicts.get(a.key)} />
                 ))}
               </div>
             ))}
@@ -270,7 +281,7 @@ export default async function AnalyticsPage({
           const w = watchBySeg[g];
           return (
             <div className="card" key={g}>
-              <h3 style={{ marginTop: 0 }}>{SEGMENT_NAME[g]}</h3>
+              <h3 style={{ marginTop: 0 }}>{segmentName(ctx, g)}</h3>
               {slips.filter((x) => x.group === g).map((x) => (
                 <p key={x.id} className="an-note" style={{ borderLeft: "4px solid #b7791f", paddingLeft: "0.5rem" }}>
                   <strong>⚠ {x.title}</strong> {x.detail} <Link href="/analytics/targets">See how it moved →</Link>
@@ -323,7 +334,7 @@ export default async function AnalyticsPage({
           if (list.length === 0) return null;
           return (
             <div key={g ?? "none"}>
-              <h3 className="an-daystamp">{g ? SEGMENT_NAME[g] : "Segment not set"} · {list.length}</h3>
+              <h3 className="an-daystamp">{g ? segmentName(ctx, g) : "Segment not set"} · {list.length}</h3>
               <div className="an-cards">
                 {list.map((c) => <FlockCardView key={c.flockId} c={c} eff={flockEff(ctx, c.flockId, asOf)} hh={flockHenHoused(ctx, c.flockId, asOf)} fcr={flockFcr(ctx, c.flockId, asOf)} feed={{ price: feedPriceFor(costInput.settings, costInput.formulations ?? [], c.label, asOf), next: nextFormulationFor(costInput.formulations ?? [], c.label, asOf) }} />)}
               </div>
@@ -360,16 +371,16 @@ export default async function AnalyticsPage({
           if (m.rows.length === 0) return null;
           return (
             <div key={g}>
-              <h3 className="an-daystamp">{SEGMENT_NAME[g]}</h3>
-              <MonthTable mv={m} monthMoney={monthMoney} flockMoney={flockMoney} effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} />
+              <h3 className="an-daystamp">{segmentName(ctx, g)}</h3>
+              <MonthTable mv={m} monthMoney={monthMoney} flockMoney={flockMoney} effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), g)} noProfit={noProfit.length > 0} />
             </div>
           );
         })}
         <h3 className="an-daystamp">Whole farm (sum of the groups; mixes mature and young birds)</h3>
-        <MonthTable mv={mv} monthMoney={monthMoney} flockMoney={flockMoney} totalOnly effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), "all")} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), "all")} />
+        <MonthTable mv={mv} monthMoney={monthMoney} flockMoney={flockMoney} totalOnly effByFlock={monthEff} effTotal={effOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), "all")} fcrByFlock={monthFcr} fcrTotal={fcrOn(ctx, ctx.dates.filter((d) => d.startsWith(month)), "all")} noProfit={noProfit.length > 0} />
         <p className="muted an-foot">
           Deaths % = deaths ÷ birds at the start of the flock&apos;s first day in the month. Chick-shed deaths this month: {n0(mv.chickDeaths)} (not in the table).
-          {monthMoney.revenue ? ` Farm: revenue ₹${n0(monthMoney.revenue)}, cost ₹${n0(monthMoney.cost.total)}, estimated profit ₹${n0(monthMoney.profit)}${monthMoney.revenuePerEgg != null && monthMoney.costPerEgg != null ? `; revenue per egg ₹${monthMoney.revenuePerEgg.toFixed(2)} vs cost per egg ₹${monthMoney.costPerEgg.toFixed(2)}` : ""}. Per-flock profit is an estimate (feed exact, other costs by bird count, revenue by eggs laid).` : " Revenue and profit are left out for this month: no BAFTA rates have been entered, so nothing is priced."}
+          {monthMoney.revenue ? ` Farm: revenue ₹${n0(monthMoney.revenue)}, cost ₹${n0(monthMoney.cost.total)}, ${noProfit.length ? `profit left blank (never entered: ${noProfit.join(", ")})` : `estimated profit ₹${n0(monthMoney.profit)}`}${monthMoney.revenuePerEgg != null && monthMoney.costPerEgg != null ? `; revenue per egg ₹${monthMoney.revenuePerEgg.toFixed(2)} vs cost per egg ₹${monthMoney.costPerEgg.toFixed(2)}` : ""}. Per-flock profit is an estimate (feed exact, other costs by bird count, revenue by eggs laid).` : " Revenue and profit are left out for this month: no BAFTA rates have been entered, so nothing is priced."}
           {monthMoney.birdSaleRevenue > 0 ? ` Bird sales this month ₹${n0(monthMoney.birdSaleRevenue)} (not in egg revenue).` : ""}
         </p>
       </section>
@@ -389,7 +400,7 @@ function MonthFcr({ f }: { f: FcrResult | undefined }) {
   return <>{n2(f.fcr)}{f.standardFcr != null ? <span className="muted an-tiny"> (book {n2(f.standardFcr)})</span> : null}</>;
 }
 
-function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTotal, fcrByFlock, fcrTotal }: { mv: ReturnType<typeof monthView>; monthMoney: ReturnType<typeof monthEconomics>; flockMoney: Map<string, { profit: number; feed: number; feedMissing: boolean }>; totalOnly?: boolean; effByFlock: Map<string, FeedEff>; effTotal: FeedEff; fcrByFlock: Map<string, FcrResult>; fcrTotal: FcrResult }) {
+function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTotal, fcrByFlock, fcrTotal, noProfit }: { noProfit?: boolean; mv: ReturnType<typeof monthView>; monthMoney: ReturnType<typeof monthEconomics>; flockMoney: Map<string, { profit: number; feed: number; feedMissing: boolean }>; totalOnly?: boolean; effByFlock: Map<string, FeedEff>; effTotal: FeedEff; fcrByFlock: Map<string, FcrResult>; fcrTotal: FcrResult }) {
   return (
         <div className="card an-scroll">
           <table className="an-table">
@@ -423,7 +434,7 @@ function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTota
                   <td className="num">{(() => { const fm = r.flockId ? flockMoney.get(r.flockId) : undefined; return r.feedDays === 0 || !fm ? "–" : fm.feedMissing ? <span className="badge badge-flagged">not entered</span> : n0(fm.feed); })()}</td>
                   <td className="num">{n0(r.mort)}</td>
                   <td className="num">{r.mortPct != null ? r.mortPct.toFixed(2) : "–"}</td>
-                  <td className="num">{r.flockId && monthMoney.revenue && flockMoney.get(r.flockId) ? n0(flockMoney.get(r.flockId)!.profit) : "–"}</td>
+                  <td className="num">{!noProfit && r.flockId && monthMoney.revenue && flockMoney.get(r.flockId) ? n0(flockMoney.get(r.flockId)!.profit) : "–"}</td>
                   <td className="num"><MonthEff e={r.flockId ? effByFlock.get(r.flockId) : undefined} /></td>
                   <td className="num"><MonthFcr f={r.flockId ? fcrByFlock.get(r.flockId) : undefined} /></td>
                 </tr>
@@ -445,7 +456,7 @@ function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTota
                 })()}</th>
                 <th className="num">{n0(mv.total.mort)}</th>
                 <th className="num">–</th>
-                <th className="num">{monthMoney.revenue && mv.total.label === "Farm total" ? n0(monthMoney.profit) : "–"}</th>
+                <th className="num">{!noProfit && monthMoney.revenue && mv.total.label === "Farm total" ? n0(monthMoney.profit) : "–"}</th>
                 <th className="num"><MonthEff e={effTotal} /></th>
                 <th className="num"><MonthFcr f={fcrTotal} /></th>
               </tr>
@@ -455,10 +466,11 @@ function MonthTable({ mv, monthMoney, flockMoney, totalOnly, effByFlock, effTota
   );
 }
 
-function AlertCard({ a, returnTo, compact, verdict }: { a: Alert; returnTo: string; compact?: boolean; verdict?: string }) {
+function AlertCard({ a, farm, returnTo, compact, verdict }: { a: Alert; farm: FarmCode; returnTo: string; compact?: boolean; verdict?: string }) {
   return (
     <div className={`card an-alert an-alert-${a.kind}`}>
       <div className="an-alert-head">
+        <FarmTag farm={farm} />
         <span className="badge badge-flagged">{KIND_LABEL[a.kind]}</span>
         {a.flockLabel && (
           <strong>

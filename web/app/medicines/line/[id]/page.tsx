@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLine, groupLines, listSuggestions, listTargets } from "@/lib/medicines/store";
@@ -13,12 +15,14 @@ export const metadata = { title: "Change a medicine line" };
 export const dynamic = "force-dynamic";
 
 export default async function LinePage({ params }: { params: Promise<{ id: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/medicines/line" />;
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
-  const [line, targets, suggestions, catalogue] = await Promise.all([getLine(n), listTargets(), listSuggestions(), listCatalogue()]);
+  const [line, targets, suggestions, catalogue] = await Promise.all([getLine(farm, n), listTargets(farm), listSuggestions(farm), listCatalogue(farm)]);
   if (!line) notFound();
-  const together = line.entryGroup ? await groupLines(line.entryGroup) : [];
+  const together = line.entryGroup ? await groupLines(farm, line.entryGroup) : [];
   const options = catalogue.filter((i) => i.kind !== "management" && (i.active || i.id === line.catalogueId)).map((i) => ({ id: i.id, name: i.name, kind: i.kind }));
   return (
     <>

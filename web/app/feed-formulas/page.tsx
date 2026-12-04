@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { loadCostInput } from "@/lib/costs/load";
 import { BAG_KG, flockFeedPrice } from "@/lib/costs/engine";
@@ -73,8 +75,10 @@ function FormulaCard({ f, open, now }: { f: Formulation; open: boolean; now: str
 }
 
 export default async function FeedFormulasPage({ searchParams }: { searchParams: Promise<{ open?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/feed-formulas" />;
   const { open } = await searchParams;
-  const input = await loadCostInput();
+  const input = await loadCostInput(farm);
   const formulations = input.formulations ?? [];
   const now = todayIST();
   const dates = [...new Set(input.prod.map((p) => p.date))].sort();

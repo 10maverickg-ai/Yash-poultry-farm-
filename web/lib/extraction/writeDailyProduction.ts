@@ -1,3 +1,5 @@
+import { assertFlocksOnFarm } from "@/lib/flocks";
+import type { FarmCode } from "../farm";
 import type { PoolClient } from "pg";
 
 // Thin persistence layer — every piece of extraction business logic (digit
@@ -74,11 +76,12 @@ export interface DailyProductionRowInput {
  */
 export async function insertDailyProductionRow(
   client: PoolClient,
-  farmCode: string,
+  farmCode: FarmCode,
   date: string,
   flockInternalId: string,
   data: DailyProductionRowInput
 ): Promise<{ rowId: number; reasons: string[]; hdPercentNote: string | null; stableReasons: string[] }> {
+  await assertFlocksOnFarm(client, farmCode, [flockInternalId]); // V22: never a row for a flock of the other farm
   const { rows } = await client.query(
     `INSERT INTO daily_production
          (date, farm_code, flock_internal_id, display_label_as_written,

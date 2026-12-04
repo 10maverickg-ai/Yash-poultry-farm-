@@ -46,3 +46,29 @@ export function partialMonthWords(sum: CostSourceSummary, today: string | null |
   }
   return out;
 }
+
+/** V22: one farm's averages, from ITS OWN cost settings in force on `day` ("₹40,000 a month", or "not entered"). */
+export function farmAverages(settings: readonly { type: string; value: number; effectiveFrom: string; month: string | null }[], day: string) {
+  const at = (t: string) => settings.filter((x) => x.type === t && !x.month && x.effectiveFrom <= day).sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0] ?? null;
+  const amount = (t: string) => {
+    const v = at(t);
+    return v ? `${rs(v.value)} a month` : "not entered";
+  };
+  const inFeed = at("medicine_vaccine_in_feed");
+  return {
+    electricity: amount("electricity_month_default"),
+    diesel: amount("diesel_month_default"),
+    miscellaneous: amount("miscellaneous_month_default"),
+    medicinesInFeedFrom: inFeed ? `${dm(inFeed.effectiveFrom)} ${inFeed.effectiveFrom.slice(0, 4)}` : null,
+  };
+}
+
+/** V22: the averages sentence of a download, from the farm's own settings (never another farm's numbers). */
+export function overheadNote(settings: Parameters<typeof farmAverages>[0], day: string): string {
+  const a = farmAverages(settings, day);
+  return `Averages, used where there is no real figure and marked "average": electricity ${a.electricity} for a month without a bill, diesel ${a.diesel} for a month without a diesel entry, miscellaneous ${a.miscellaneous} (vaccines, repairs, transport, vet, anything else). Monthly costs are spread over the days of the month; a month still running counts its days so far.${a.medicinesInFeedFrom ? ` Medicines and vaccines are inside the feed price from ${a.medicinesInFeedFrom}.` : ""} Interest and top dressing: not entered. There is no rent line.`;
+}
+
+/** V22 A6: why a download leaves the profit blank, in the owner's words (a cost never entered for this farm). */
+export const neverEnteredNote = (never: string[]) =>
+  `PROFIT LEFT BLANK: ${never.join(", ")} ${never.length === 1 ? "has" : "have"} never been entered for this farm, so any profit would be a made-up number. Enter ${never.length === 1 ? "it" : "them"} on Buy → Purchases & costs.`;

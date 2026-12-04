@@ -1,8 +1,11 @@
+import { FarmTag } from "@/components/FarmTag";
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listProductionDates, loadDay, hdOf } from "@/lib/day/load";
 import { ExportLinks } from "@/components/ExportLinks";
 import { dmy } from "@/lib/format";
-import { SEGMENT_NAME, buildCtx } from "@/lib/analytics/engine";
+import { buildCtx, segmentName } from "@/lib/analytics/engine";
 import { loadEngineInput } from "@/lib/analytics/load";
 import { flockFeed, segmentFeed } from "@/lib/analytics/feed";
 import { FeedCells } from "@/components/SegmentPanels";
@@ -43,12 +46,14 @@ function FlockWeekFeed({ w }: { w: ReturnType<typeof flockFeed>["week"] | undefi
 }
 
 export default async function DayPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/day" />;
   const sp = await searchParams;
-  const dates = await listProductionDates();
-  if (dates.length === 0) return (<><h1>Daily production</h1><p className="card muted">No days saved yet. Upload a register photo first.</p></>);
+  const dates = await listProductionDates(farm);
+  if (dates.length === 0) return (<><h1>Daily production <FarmTag farm={farm} /></h1><p className="card muted">No days saved yet. Upload a register photo first.</p></>);
   const date = iso.test(sp.date ?? "") ? sp.date! : dates[dates.length - 1];
   // V16: feed on the day AND over the last 7 days, from the same engine as Analytics (one read of the rows)
-  const [d, engineInput, pricing] = await Promise.all([loadDay(date), loadEngineInput(), loadFeedPricing()]);
+  const [d, engineInput, pricing] = await Promise.all([loadDay(farm, date), loadEngineInput(farm), loadFeedPricing(farm)]);
   // V19: each flock's feed cost that day = its bags × BAG_KG × its own price (the formula for its shed, else the farm default)
   const feedCost = (flockName: string, bags: number | null) => {
     const price = feedPriceFor(pricing.settings, pricing.formulations, flockName, date);
@@ -76,7 +81,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
 
   return (
     <>
-      <h1>Daily production</h1>
+      <h1>Daily production <FarmTag farm={farm} /></h1>
       <div className="day-nav">
         {d.prevDate ? <Link className="btn btn-secondary" href={`/day?date=${d.prevDate}`}>← {d.prevDate.slice(5)}</Link> : <span />}
         <form method="get" className="day-pick">
@@ -100,7 +105,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
           <>
             {groups.map((x) => (
               <div key={x.g ?? "none"} style={{ marginBottom: "0.8rem" }}>
-                <h3 className="an-daystamp" style={{ marginTop: 0 }}>{x.g ? SEGMENT_NAME[x.g] : "Segment not set"} · {x.rs.length} flock{x.rs.length === 1 ? "" : "s"}</h3>
+                <h3 className="an-daystamp" style={{ marginTop: 0 }}>{x.g ? segmentName(ctx, x.g) : "Segment not set"} · {x.rs.length} flock{x.rs.length === 1 ? "" : "s"}</h3>
                 <div className="an-grid">
                   <div className="an-metric"><div className="an-metric-title">HD % (eggs ÷ birds)</div><div className="an-metric-value">{x.hd != null ? `${x.hd.toFixed(1)}%` : "–"}</div></div>
                   <div className="an-metric"><div className="an-metric-title">Eggs</div><div className="an-metric-value">{n0(x.eggs)}</div><div className="an-metric-cmp">{n0(Math.round(x.eggs / 30))} trays</div></div>
@@ -112,7 +117,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
               </div>
             ))}
             <p className="muted an-sub" style={{ marginBottom: 0 }}>
-              <b>Whole farm</b> (sum of the groups; it mixes mature and young birds, so its HD % describes neither): {n0(eggs)} eggs · {n0(birds)} birds · {n0(mort)} deaths · {groups.some((x) => x.fed) ? `feed ${n0(feed)} bags that day${groups.some((x) => !x.fed) ? ` (groups that record feed: ${groups.filter((x) => x.fed).map((x) => (x.g ? SEGMENT_NAME[x.g].split(" (")[0].toLowerCase() : "segment not set")).join(", ")})` : ""}` : "feed not recorded"} · HD {hd != null ? `${hd.toFixed(1)}%` : "–"}.{(() => {
+              <b>Whole farm</b> (sum of the groups; it mixes mature and young birds, so its HD % describes neither): {n0(eggs)} eggs · {n0(birds)} birds · {n0(mort)} deaths · {groups.some((x) => x.fed) ? `feed ${n0(feed)} bags that day${groups.some((x) => !x.fed) ? ` (groups that record feed: ${groups.filter((x) => x.fed).map((x) => (x.g ? segmentName(ctx, x.g).split(" (")[0].toLowerCase() : "segment not set")).join(", ")})` : ""}` : "feed not recorded"} · HD {hd != null ? `${hd.toFixed(1)}%` : "–"}.{(() => {
                 const cs = d.rows.filter((r) => r.feed != null && r.feed > 0).map((r) => feedCost(r.flockName, r.feed));
                 if (cs.length === 0) return null;
                 return cs.some((c) => c.cost == null) ? " Feed cost: a price is not entered for some flocks." : ` Feed cost ₹${n0(Math.round(cs.reduce((t, c) => t + c.cost!, 0)))} (each flock's bags × ${BAG_KG} kg × its own price).`;
@@ -128,7 +133,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
 
       {groups.map((x) => (
         <div key={x.g ?? "none"}>
-          <h2 className="an-daystamp">{x.g ? SEGMENT_NAME[x.g] : "Segment not set"}</h2>
+          <h2 className="an-daystamp">{x.g ? segmentName(ctx, x.g) : "Segment not set"}</h2>
           {x.rs.map((r) => (
         <div key={r.id} className={`card day-flock${r.flagged && !r.reviewed ? " day-flagged" : ""}`}>
           <div className="day-flock-head">
@@ -136,7 +141,9 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
               <strong className="an-flock-name"><Link href={`/flocks/${r.flockId}`} className="plain-link">{r.flockName}</Link></strong>
               <div className="muted an-tiny">
                 {r.registerLabel && r.registerLabel !== r.flockName ? `written in the register as ${r.registerLabel}` : ""}
+                {r.sheds ? `${r.registerLabel && r.registerLabel !== r.flockName ? " · " : ""}one row for sheds ${r.sheds}` : ""}
               </div>
+              {r.shedNote && <div className="muted an-tiny">{r.shedNote}</div>}
             </div>
             <div className="day-hd">
               <div className="hd-calc-value">{r.hdCalc != null ? `${r.hdCalc.toFixed(1)}%` : "–"}</div>
@@ -164,7 +171,7 @@ export default async function DayPage({ searchParams }: { searchParams: Promise<
         <h3 style={{ marginTop: 0 }}>Chick shed deaths</h3>
         {d.chick.length === 0 ? <p className="muted" style={{ margin: 0 }}>None recorded.</p> : (
           <ul className="an-list">
-            {d.chick.map((c) => (<li key={c.position}>{c.label}: <b>{c.deaths}</b>{c.note ? <span className="muted"> — {c.note}</span> : null}</li>))}
+            {d.chick.map((c) => (<li key={c.position}>{c.label}: <b>{c.deaths}</b>{c.batch ? <span className="muted"> (batch that arrived {c.batch})</span> : null}{c.note ? <span className="muted"> — {c.note}</span> : null}</li>))}
             <li className="muted">Total {chickDeaths}</li>
           </ul>
         )}

@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 
 // One slot per raw material for the chosen date, left-joined with any saved
 // row. Values stored in kg (schema-normalized); the form displays the
@@ -17,7 +17,7 @@ export interface FeedStockSlot {
   };
 }
 
-export async function getFeedStockSheet(date: string): Promise<FeedStockSlot[]> {
+export async function getFeedStockSheet(farm: FarmCode, date: string): Promise<FeedStockSlot[]> {
   const { rows } = await pool.query(
     `SELECT m.material_name,
             fs.opening_balance_kg, fs.purchase_kg, fs.consumed_kg,
@@ -36,7 +36,7 @@ export async function getFeedStockSheet(date: string): Promise<FeedStockSlot[]> 
              ORDER BY p.date DESC LIMIT 1
        ) prev ON true
       ORDER BY m.material_name`,
-    [ACTIVE_FARM, date]
+    [farm, date]
   );
   return rows.map((r) => ({
     material_name: r.material_name,
@@ -66,7 +66,7 @@ export interface FormulationVersion {
   line_count: number;
 }
 
-export async function listFormulationVersions(): Promise<FormulationVersion[]> {
+export async function listFormulationVersions(farm: FarmCode): Promise<FormulationVersion[]> {
   const { rows } = await pool.query(
     `SELECT formulation_group, effective_date,
             trim_scale(max(batch_total_kg)) AS batch_total_kg,
@@ -78,7 +78,7 @@ export async function listFormulationVersions(): Promise<FormulationVersion[]> {
       WHERE farm_code = $1
       GROUP BY formulation_group, effective_date
       ORDER BY effective_date DESC, formulation_group`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return rows;
 }

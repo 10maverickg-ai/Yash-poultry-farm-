@@ -40,7 +40,8 @@ import {
   type RefReason,
   type SegFilter,
 } from "./engine";
-import { BAG_KG, periodEconomics, sumCosts, summarizeSources, type CostInput, type CostSourceSummary, type DayEconomics } from "../costs/engine";
+import { farmShort, otherFarm } from "../farm";
+import { BAG_KG, costsNeverEntered, periodEconomics, sumCosts, summarizeSources, type CostInput, type CostSourceSummary, type DayEconomics } from "../costs/engine";
 import { feedPriceChanges } from "../costs/feedPrice";
 import { feedEfficiency } from "./feedEfficiency";
 import { henHousedFor, type HousedSource } from "./henHoused";
@@ -221,7 +222,8 @@ export interface FlockPeriod {
   henHousedPct: number | null;
   eggsPerHenHoused: number | null; // eggs per hen housed laid in the period
   hensHoused: number | null; // hens housed, average over the period's days (= the number housed when no birds were moved)
-  housedSource: HousedSource | null; // "register" / "owner" = real; "standin" = the 2 Jul count, labelled
+  housedSource: HousedSource | null; // "register" / "owner" = real; "standin" = the count on the farm's first day in the app, labelled
+  housedDate: string | null; // V22: the day the number housed is counted on (for a stand-in: the farm's first day in the app)
   bookHenHousedPct: number | null; // the breeder's hen-housed % for the same days (only when the number housed is real)
   /** V18 FCR over the flock's days with feed: feed kg ÷ egg kg (egg weight from the BV300 standard unless an actual weight is stored). */
   fcrEstimated: number | null;
@@ -259,6 +261,9 @@ export interface PeriodSummary {
     breakagePct: number | null; // of eggs laid
     otherOut: number; // labour take, gifts, other (not sales, not breakage)
     otherOutPct: number | null;
+    /** V22b: two parts of otherOut, shown so the total is not a mystery (the total itself is unchanged) */
+    labourTake: number; // category labour_take (named people, "Lever gay")
+    crossFarmOut: number; // category cross_farm_adjustment, net: + went to the other farm, − came in from it
   };
   birds: {
     opening: number | null;
@@ -270,6 +275,7 @@ export interface PeriodSummary {
     anilOut: number;
     anilIn: number;
     otherAdjust: number;
+    otherFarm: string; // V22b: "Anil farm" seen from Yash farm, "Yash farm" seen from Anil farm
   };
   feed: {
     bags: number;
@@ -320,6 +326,8 @@ export interface PeriodSummary {
     feedNotPriced: string[];
     costSplit: boolean; // false for one segment: shared costs are not split between segments, so cost and profit are shown for the whole farm only
     missing: string[]; // inputs not entered; the cost total is "so far", not complete
+    /** V22 A6: costs this farm has never entered (profit is then blank, never worked out with them as 0) */
+    neverEntered: string[];
     costComplete: boolean;
     profit: number | null; // an ESTIMATE; null when no priced sales
     revenuePerEgg: number | null;
@@ -383,6 +391,8 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
   const ded = farmLevel ? extras.deductions.filter((d) => d.date >= from && d.date <= to && (seg === "all" || ledgerSegment(ctx, d.section ?? "big", d.date) === seg)) : [];
   const breakage = sum(ded.filter((d) => d.category === "breakage").map((d) => d.eggs));
   const otherOut = sum(ded.filter((d) => d.category !== "breakage").map((d) => d.eggs));
+  const labourTake = sum(ded.filter((d) => d.category === "labour_take").map((d) => d.eggs));
+  const crossFarmOut = sum(ded.filter((d) => d.category === "cross_farm_adjustment").map((d) => d.eggs));
 
   // birds: opening = day-before closing when known, else first day's end count rebuilt
   const popOn = (d: string) => sum(ctx.input.prod.filter((r) => r.date === d && inScope(r)).map((r) => r.pop ?? 0));
@@ -423,6 +433,7 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
     return o;
   };
   const missing = [...new Set(econ.flatMap((e) => e.missing))];
+  const neverEntered = costsNeverEntered(cost);
   const pricedEggs = sum(priced.map((s) => s.eggs));
   const money: PeriodSummary["money"] = {
     eggsSold,
@@ -450,6 +461,7 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
     cost: costObj,
     chickPurchases: cs((e) => e.chickPurchases),
     missing,
+    neverEntered,
     feedBy: (() => {
       const m = new Map<string, PeriodSummary["money"]["feedBy"][number]>();
       for (const e of econ) for (const g of e.feedBy) {
@@ -467,10 +479,10 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
     sources: summarizeSources(econ),
     costDays: econ.length,
     costComplete: missing.length === 0,
-    profit: split && revenue > 0 ? revenue - costObj.total : null,
+    profit: split && revenue > 0 && !neverEntered.length ? revenue - costObj.total : null,
     revenuePerEgg: eggsSold > 0 && revenue > 0 && unpricedEggs === 0 ? revenue / eggsSold : null,
     costPerEgg: split && eggsTotal > 0 ? costObj.total / eggsTotal : null,
-    profitPerTray: split && revenue > 0 && eggsSold > 0 ? (revenue - costObj.total) / (eggsSold / 30) : null,
+    profitPerTray: split && revenue > 0 && eggsSold > 0 && !neverEntered.length ? (revenue - costObj.total) / (eggsSold / 30) : null,
   };
 
   // per flock
@@ -540,8 +552,8 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
       ...(() => {
         const h = henHousedFor(ctx, flockId, rs[rs.length - 1].date, rs[0].date);
         return h
-          ? { henHousedPct: h.hhPct, eggsPerHenHoused: h.perHen, hensHoused: Math.round(h.henDays / h.days), housedSource: h.housed.source, bookHenHousedPct: h.book.hhPct }
-          : { henHousedPct: null, eggsPerHenHoused: null, hensHoused: null, housedSource: null, bookHenHousedPct: null };
+          ? { henHousedPct: h.hhPct, eggsPerHenHoused: h.perHen, hensHoused: Math.round(h.henDays / h.days), housedSource: h.housed.source, housedDate: h.housed.date, bookHenHousedPct: h.book.hhPct }
+          : { henHousedPct: null, eggsPerHenHoused: null, hensHoused: null, housedSource: null, housedDate: null, bookHenHousedPct: null };
       })(),
       ...(() => {
         const f = fcrOf(ctx, rs);
@@ -588,6 +600,8 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
       breakagePct: farmLevel ? pct(breakage, eggsTotal) : null,
       otherOut,
       otherOutPct: farmLevel ? pct(otherOut, eggsTotal) : null,
+      labourTake,
+      crossFarmOut,
     },
     birds: {
       opening,
@@ -595,10 +609,11 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
       deaths,
       deathsPct: opening ? pct(deaths, opening) : null,
       deathsPer1000: opening ? (deaths / opening) * 1000 : null,
-      soldOut: -sum(mv.filter((m) => m.type === "sale").map((m) => m.change)),
-      anilOut: -sum(mv.filter((m) => m.type === "transfer_out").map((m) => m.change)),
+      soldOut: -sum(mv.filter((m) => m.type === "sale").map((m) => m.change)) || 0, // || 0: never "-0" on screen
+      anilOut: -sum(mv.filter((m) => m.type === "transfer_out").map((m) => m.change)) || 0,
       anilIn: sum(mv.filter((m) => m.type === "transfer_in").map((m) => m.change)),
       otherAdjust: sum(mv.filter((m) => !isAnil(m) && m.type !== "sale").map((m) => m.change)),
+      otherFarm: ctx.input.farm ? farmShort(otherFarm(ctx.input.farm)) : "the other farm",
     },
     feed: {
       bags,

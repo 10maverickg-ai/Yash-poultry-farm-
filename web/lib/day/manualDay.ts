@@ -12,17 +12,19 @@ export const LEFT_ANSWERS = [
   { key: "local_sale", label: "Local sale", category: "local_sale" },
   { key: "breakage", label: "Breakage", category: "breakage" },
   { key: "labour_take", label: "Labour took them", category: "labour_take" },
-  { key: "anil_out", label: "Given to Anil farm", category: "cross_farm_adjustment" },
+  { key: "anil_out", label: "Given to the other farm", category: "cross_farm_adjustment" },
   { key: "gift", label: "Gift", category: "gift" },
   { key: "other_out", label: "Something else", category: "other" },
 ] as const;
 export const ADDED_ANSWERS = [
   { key: "late", label: "Late eggs of our own flocks", category: "production_addition" },
-  { key: "anil_in", label: "Eggs from Anil farm", category: "cross_farm_adjustment" },
+  { key: "anil_in", label: "Eggs from the other farm", category: "cross_farm_adjustment" },
   { key: "other_in", label: "Something else", category: "other" },
 ] as const;
 export type AnswerKey = (typeof LEFT_ANSWERS)[number]["key"] | (typeof ADDED_ANSWERS)[number]["key"];
 export const answerCategory = (k: string): string | null => [...LEFT_ANSWERS, ...ADDED_ANSWERS].find((a) => a.key === k)?.category ?? null;
+/** V22: "Given to the other farm" → "Given to Anil farm" on Yash farm, "Given to Yash farm" on Anil farm. */
+export const otherFarmWords = (label: string, other: string): string => label.replace("the other farm", other);
 export const answerLabel = (k: string): string => [...LEFT_ANSWERS, ...ADDED_ANSWERS].find((a) => a.key === k)?.label ?? "";
 
 export interface LedgerLine { answer: AnswerKey; eggs: number; label: string } // eggs is a positive count; the answer says whether they left or were added
@@ -45,7 +47,20 @@ export interface LedgerDay {
   opening: number | null;
   closing: number | null; // as written; null = use the worked-out figure
   lines: LedgerLine[];
+  /** V22b, whole-farm ledgers only (Anil farm): eggs laid today as written in this ledger (V22c: big = the eggs of the flocks
+   *  written on the right page, small = those on the left page; each flock row has one egg figure, its total) */
+  laid?: number | null;
 }
+/**
+ * V22b: how this farm's register is laid out (set by the server from lib/farm.ts, never trusted from the form).
+ * wholeFarmLedgers: each flock row has one egg figure (the flock's total for the day); its eggs go to the ledger of the page
+ *   the flock is written on (right page = big, left page = small), and a flock can move between the pages, so the rows are
+ *   one list, each ledger's laid figure is typed, big + small is checked against the sum of all rows, and the page totals
+ *   written by the supervisor are not checked (the rows are added up). (V22c: corrected; the rows are not split into
+ *   "eggs I / eggs II".)
+ * feedStocks: the feed box is kept per stock on the Feed bag stock screen, so this page has no feed box to check.
+ */
+export interface DayLayout { wholeFarmLedgers: boolean; feedStocks: boolean }
 export interface FeedBoxDay {
   prevClosing: number | null;
   opening: number | null;
@@ -57,6 +72,7 @@ export interface PageTotals { rightDeaths: number | null; rightFeed: number | nu
 export interface ChickRow { label: string; deaths: number | null }
 export interface ManualDay {
   date: string;
+  layout?: DayLayout;
   flocks: FlockDay[];
   pages: PageTotals;
   feed: FeedBoxDay;
@@ -78,12 +94,14 @@ export interface Derived {
   feedTotal: number | null; feedConsumed: number; feedClosing: number | null; feedShedMill: number | null;
   big: { produced: number; totalLine: number | null; linesSum: number; closing: number | null };
   small: { produced: number; totalLine: number | null; linesSum: number; closing: number | null };
+  allEggs: number; allDeaths: number; allFeed: number; // V22b: every flock row added up (whole-farm ledgers show these instead of page totals)
 }
 export function derive(d: ManualDay): Derived {
   const main = d.flocks.filter((f) => f.group === "main");
   const young = d.flocks.filter((f) => f.group === "young");
+  const whole = !!d.layout?.wholeFarmLedgers;
   const feedTotal = d.feed.opening != null && d.feed.produced != null ? d.feed.opening + d.feed.produced : null;
-  const feedConsumed = sum(main.map((f) => f.feed));
+  const feedConsumed = whole ? sum(d.flocks.map((f) => f.feed)) : sum(main.map((f) => f.feed));
   const led = (l: LedgerDay, produced: number) => {
     const totalLine = l.opening != null ? l.opening + produced : null;
     const linesSum = sum(l.lines.map(signedEggs));
@@ -94,8 +112,11 @@ export function derive(d: ManualDay): Derived {
     leftEggs: sum(young.map((f) => f.eggs)), leftDeaths: sum(young.map((f) => f.mortality)),
     feedTotal, feedConsumed, feedClosing: feedTotal != null ? feedTotal - feedConsumed : null,
     feedShedMill: d.feed.mill != null || d.feed.shed != null ? sum([d.feed.mill, d.feed.shed]) : null,
-    big: led(d.big, sum(main.map((f) => f.eggs))),
-    small: led(d.small, sum(young.map((f) => f.eggs))),
+    // V22b: whole-farm ledgers: each ledger's laid figure is the one typed from the ledger (V22c: big = the right page's
+    // flocks, small = the left page's; together they equal the sum of all the flock totals)
+    big: led(d.big, whole ? d.big.laid ?? 0 : sum(main.map((f) => f.eggs))),
+    small: led(d.small, whole ? d.small.laid ?? 0 : sum(young.map((f) => f.eggs))),
+    allEggs: sum(d.flocks.map((f) => f.eggs)), allDeaths: sum(d.flocks.map((f) => f.mortality)), allFeed: sum(d.flocks.map((f) => f.feed)),
   };
 }
 
@@ -119,7 +140,9 @@ export function checkDay(d: ManualDay, today = new Date(Date.now() + 5.5 * 3600 
     if (!touched) continue;
     if (f.eggs == null) add(`eggs-${f.flockId}`, false, "", `${f.label}: eggs are missing.`, "warn", f.flockId);
     if (f.mortality == null) add(`mort-${f.flockId}`, false, "", `${f.label}: deaths are missing (write 0 if none).`, "warn", f.flockId);
-    if (f.group === "main" && f.feed == null) add(`feed-${f.flockId}`, false, "", `${f.label}: feed bags are missing.`, "warn", f.flockId);
+    // V22b: on a whole-farm register (Anil farm) a row's feed may be blank (the grower flock's often is); the feed is checked
+    // per stock on the Feed bag stock screen instead
+    if (f.group === "main" && f.feed == null && !d.layout?.wholeFarmLedgers) add(`feed-${f.flockId}`, false, "", `${f.label}: feed bags are missing.`, "warn", f.flockId);
     if (f.birds == null) add(`birds-${f.flockId}`, false, "", `${f.label}: birds left is missing.`, "warn", f.flockId);
     if (f.eggs != null) add(`e30-${f.flockId}`, f.eggs % 30 === 0, `${f.label}: eggs are a whole number of trays of 30.`, `${f.label}: ${fmt(f.eggs)} eggs is not a multiple of 30 (eggs are counted in trays of 30). Check the figure.`, "warn", f.flockId);
     if (f.eggs != null && f.birds != null && f.eggs > f.birds) add(`eb-${f.flockId}`, false, "", `${f.label}: ${fmt(f.eggs)} eggs from ${fmt(f.birds)} birds is more than one egg a bird. Check both figures.`, "warn", f.flockId);
@@ -127,8 +150,9 @@ export function checkDay(d: ManualDay, today = new Date(Date.now() + 5.5 * 3600 
     if (exp != null && f.birds != null) add(`chain-${f.flockId}`, f.birds === exp, `${f.label}: birds left follow yesterday's ${fmt(f.prevBirds!)} less ${f.mortality ?? 0} deaths${f.moved ? ` ${f.moved > 0 ? "plus" : "less"} ${fmt(Math.abs(f.moved))} moved` : ""}.`, `${f.label}: birds left ${fmt(f.birds)} but yesterday's ${fmt(f.prevBirds!)} less ${f.mortality ?? 0} deaths${f.moved ? ` ${f.moved > 0 ? "plus" : "less"} ${fmt(Math.abs(f.moved))} moved` : ""} is ${fmt(exp)} (difference ${f.birds - exp > 0 ? "+" : "−"}${fmt(Math.abs(f.birds - exp))}). If birds were moved or sold, record it on the Flocks screen.`, "warn", f.flockId);
   }
 
-  // page totals as written at the bottom of each page
-  const p = d.pages;
+  // page totals as written at the bottom of each page (not on a whole-farm register: the supervisor's own page totals are
+  // sometimes wrong while the rows are right, so the rows are added up and shown instead; nothing is flagged)
+  const p = d.layout?.wholeFarmLedgers ? { rightDeaths: null, rightFeed: null, rightEggs: null, leftDeaths: null, leftEggs: null } : d.pages;
   const pg = (id: string, label: string, written: number | null, calc: number) => {
     if (written == null) return;
     add(id, written === calc, `${label}: the rows add up to ${fmt(calc)}, as the page says.`, `${label}: the rows add up to ${fmt(calc)} but the page says ${fmt(written)} (difference ${calc - written > 0 ? "+" : "−"}${fmt(Math.abs(calc - written))}). One row is probably mistyped.`);
@@ -139,11 +163,13 @@ export function checkDay(d: ManualDay, today = new Date(Date.now() + 5.5 * 3600 
   pg("pg-ld", "Left page deaths", p.leftDeaths, x.leftDeaths);
   pg("pg-le", "Left page eggs", p.leftEggs, x.leftEggs);
 
-  // feed box
+  // feed box (a farm with separate feed stocks enters them on the Feed bag stock screen: nothing to check here)
   const fb = d.feed;
-  if (fb.opening != null && fb.prevClosing != null) add("fb-open", fb.opening === fb.prevClosing, `Feed box opens at yesterday's closing (${fmt(fb.prevClosing)} bags).`, `Feed box opens at ${fmt(fb.opening)} bags but yesterday closed at ${fmt(fb.prevClosing)}.`);
-  if (fb.opening == null || fb.produced == null) add("fb-fill", false, "", "Feed box: opening stock and the bags made today are needed.");
-  if (x.feedClosing != null && x.feedShedMill != null) add("fb-close", x.feedClosing === x.feedShedMill, `Feed box ties: ${fmt(x.feedTotal!)} − ${fmt(x.feedConsumed)} fed = ${fmt(x.feedClosing)} bags = mill + shed.`, `Feed box: ${fmt(x.feedTotal!)} − ${fmt(x.feedConsumed)} fed leaves ${fmt(x.feedClosing)} bags, but mill + shed is ${fmt(x.feedShedMill)} (difference ${x.feedShedMill - x.feedClosing > 0 ? "+" : "−"}${fmt(Math.abs(x.feedShedMill - x.feedClosing))}).`);
+  if (d.layout?.feedStocks) { /* no feed box on this page */ }
+  else if (fb.opening != null && fb.prevClosing != null) add("fb-open", fb.opening === fb.prevClosing, `Feed box opens at yesterday's closing (${fmt(fb.prevClosing)} bags).`, `Feed box opens at ${fmt(fb.opening)} bags but yesterday closed at ${fmt(fb.prevClosing)}.`);
+  if (!d.layout?.feedStocks && (fb.opening == null || fb.produced == null)) add("fb-fill", false, "", "Feed box: opening stock and the bags made today are needed.");
+  if (d.layout?.feedStocks) { /* no feed box on this page */ }
+  else if (x.feedClosing != null && x.feedShedMill != null) add("fb-close", x.feedClosing === x.feedShedMill, `Feed box ties: ${fmt(x.feedTotal!)} − ${fmt(x.feedConsumed)} fed = ${fmt(x.feedClosing)} bags = mill + shed.`, `Feed box: ${fmt(x.feedTotal!)} − ${fmt(x.feedConsumed)} fed leaves ${fmt(x.feedClosing)} bags, but mill + shed is ${fmt(x.feedShedMill)} (difference ${x.feedShedMill - x.feedClosing > 0 ? "+" : "−"}${fmt(Math.abs(x.feedShedMill - x.feedClosing))}).`);
   else if (x.feedClosing != null) add("fb-close", false, "", `Feed box: ${fmt(x.feedClosing)} bags should be left. Write the bags left at the mill and in the shed.`);
 
   // ledgers
@@ -158,6 +184,16 @@ export function checkDay(d: ManualDay, today = new Date(Date.now() + 5.5 * 3600 
   };
   led("big", "Big egg", d.big, x.big);
   led("small", "Small egg", d.small, x.small);
+  // V22b: whole-farm ledgers: each ledger's laid figure is typed; big + small must equal the eggs on all the flock rows
+  if (d.layout?.wholeFarmLedgers) {
+    const touchedRows = d.flocks.some((f) => f.eggs != null);
+    if (d.big.laid == null) add("big-laid", false, "", "Big egg ledger: type the eggs laid today as written in the ledger (the eggs of the flocks on the right page).");
+    if (d.small.laid == null) add("small-laid", false, "", "Small egg ledger: type the eggs laid today as written in the ledger (the eggs of the flocks on the left page; 0 if none).");
+    if (d.big.laid != null && d.small.laid != null && touchedRows) {
+      const both = d.big.laid + d.small.laid;
+      add("both-laid", both === x.allEggs, `Big ${fmt(d.big.laid)} + small ${fmt(d.small.laid)} = ${fmt(both)} eggs laid, the same as the flock rows.`, `Big ${fmt(d.big.laid)} + small ${fmt(d.small.laid)} = ${fmt(both)} eggs laid, but the flock rows add up to ${fmt(x.allEggs)} (difference ${both - x.allEggs > 0 ? "+" : "−"}${fmt(Math.abs(both - x.allEggs))}). One figure is probably mistyped.`);
+    }
+  }
   return out;
 }
 
@@ -175,6 +211,7 @@ export function parseDay(json: string): ManualDay | null {
     const led = (l: LedgerDay): LedgerDay => ({
       prevClosing: num(l?.prevClosing), opening: num(l?.opening), closing: num(l?.closing),
       lines: (Array.isArray(l?.lines) ? l.lines : []).filter((x) => x && answerCategory(String(x.answer)) && Number(x.eggs) > 0).map((x) => ({ answer: x.answer, eggs: Math.round(Number(x.eggs)), label: String(x.label ?? "").slice(0, 120) })),
+      laid: num(l?.laid),
     });
     return {
       date: o.date,

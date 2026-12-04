@@ -1,8 +1,14 @@
+import { SavedBanner } from "@/components/SavedBanner";
+import { getFarm } from "@/lib/farmRequest";
+import { FARMS, farmShort, otherFarm } from "@/lib/farm";
+import { listEggsBetweenFarms } from "@/lib/eggsBetweenFarms";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { Fragment } from "react";
 import { listSales } from "@/lib/eggstock";
 import type { SaleRow } from "@/lib/eggstock-types";
-import { listUnpricedLedgerSales, listBirdSales, listAnilMovements, youngStartDate } from "@/lib/salesExtra";
+import { listUnpricedLedgerSales, listBirdSales, listCrossFarmMoves, youngStartDate } from "@/lib/salesExtra";
+import { classifySale, sizeRuleWords } from "@/lib/rates/parse";
 import { setBirdSaleBuyer } from "./actions";
 import { ExportLinks } from "@/components/ExportLinks";
 import { dmy } from "@/lib/format";
@@ -57,10 +63,15 @@ export default async function SalesPage({
 }: {
   searchParams: Promise<{ saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/sales" />;
   const { saved } = await searchParams;
-  const [sales, unpriced, birdSales, anil, youngFrom] = await Promise.all([listSales(5000), listUnpricedLedgerSales(), listBirdSales(), listAnilMovements(), youngStartDate()]);
+  const [sales, unpriced, birdSales, anil, youngFrom, eggMoves] = await Promise.all([listSales(farm, 5000), listUnpricedLedgerSales(farm), listBirdSales(farm), listCrossFarmMoves(farm), youngStartDate(farm), listEggsBetweenFarms(farm, "2000-01-01", "2999-12-31")]);
+  // V22b: a farm whose flocks can move between the pages (Anil farm) does not split its sales into main and young
+  const whole = FARMS[farm].eggLedgers === "farm";
+  const sizeRule = sizeRuleWords(farm); // V22c: Anil farm's rule for a new sales row (null on Yash farm)
   // big eggs = main flocks; small eggs = young flocks from the day they start, before that the main flocks' graded small eggs
-  const groupOf = (s: SaleRow): "main" | "young" => (s.grade === "small" && youngFrom != null && s.date >= youngFrom ? "young" : "main");
+  const groupOf = (s: SaleRow): "main" | "young" => (!whole && s.grade === "small" && youngFrom != null && s.date >= youngFrom ? "young" : "main");
   const localByMonth = new Map<string, { eggs: number; amount: number }>();
   for (const s of sales) {
     if (s.transaction_type === "sale_farmfresh") continue;
@@ -77,8 +88,18 @@ export default async function SalesPage({
     g.amount += num(s.amount);
     byMonthGroup.set(monthKey(s.date), m);
   }
+  // V22c: a whole-farm register (Anil farm) shows big and small eggs sold apart (both are revenue), not main / young
+  const byMonthGrade = new Map<string, { big: { eggs: number; amount: number }; small: { eggs: number; amount: number } }>();
+  for (const s of sales) {
+    const m = byMonthGrade.get(monthKey(s.date)) ?? { big: { eggs: 0, amount: 0 }, small: { eggs: 0, amount: 0 } };
+    const g = m[s.grade === "small" ? "small" : "big"];
+    g.eggs += s.eggs_quantity ?? 0;
+    g.amount += num(s.amount);
+    byMonthGrade.set(monthKey(s.date), m);
+  }
   const anilOut = anil.filter((m) => m.birds < 0).reduce((t, m) => t - m.birds, 0);
   const anilIn = anil.filter((m) => m.birds > 0).reduce((t, m) => t + m.birds, 0);
+  const other = farmShort(otherFarm(farm));
   const { byDay, byMonth } = groupTotals(sales);
   const unpricedByMonth = new Map<string, number>();
   for (const u of unpriced) unpricedByMonth.set(monthKey(u.date), (unpricedByMonth.get(monthKey(u.date)) ?? 0) + u.eggs);
@@ -93,7 +114,7 @@ export default async function SalesPage({
         there is no separate sales register. Open a row to set type, grade, or the optional price (never
         on paper).
       </p>
-      {saved && <div className="saved-banner">Sale details saved.</div>}
+      {saved && <SavedBanner farm={farm}>Sale details saved.</SavedBanner>}
 
       {months.length > 0 && (
         <div className="card">
@@ -119,10 +140,22 @@ export default async function SalesPage({
               <thead>
                 <tr>
                   <th>Month</th>
-                  <th>Main: big eggs</th>
-                  <th>Main: INR</th>
-                  <th>Young: small eggs</th>
-                  <th>Young: INR</th>
+                  {whole && (
+                    <>
+                      <th>Big eggs</th>
+                      <th>Big: INR</th>
+                      <th>Small eggs</th>
+                      <th>Small: INR</th>
+                    </>
+                  )}
+                  {!whole && (
+                    <>
+                      <th>Main: big eggs</th>
+                      <th>Main: INR</th>
+                      <th>Young: small eggs</th>
+                      <th>Young: INR</th>
+                    </>
+                  )}
                   <th>Whole farm: eggs</th>
                   <th>Whole farm: INR</th>
                   <th>of which local: eggs</th>
@@ -139,10 +172,25 @@ export default async function SalesPage({
                   return (
                     <tr key={mk}>
                       <td>{monthLabel(mk)}</td>
-                      <td>{g.main.eggs.toLocaleString("en-IN")}</td>
-                      <td>{g.main.amount ? inr(g.main.amount) : "—"}</td>
-                      <td>{g.young.eggs ? g.young.eggs.toLocaleString("en-IN") : "—"}</td>
-                      <td>{g.young.amount ? inr(g.young.amount) : "—"}</td>
+                      {whole && (() => {
+                        const gr = byMonthGrade.get(mk) ?? { big: { eggs: 0, amount: 0 }, small: { eggs: 0, amount: 0 } };
+                        return (
+                          <>
+                            <td>{gr.big.eggs ? gr.big.eggs.toLocaleString("en-IN") : "—"}</td>
+                            <td>{gr.big.amount ? inr(gr.big.amount) : "—"}</td>
+                            <td>{gr.small.eggs ? gr.small.eggs.toLocaleString("en-IN") : "—"}</td>
+                            <td>{gr.small.amount ? inr(gr.small.amount) : "—"}</td>
+                          </>
+                        );
+                      })()}
+                      {!whole && (
+                        <>
+                          <td>{g.main.eggs.toLocaleString("en-IN")}</td>
+                          <td>{g.main.amount ? inr(g.main.amount) : "—"}</td>
+                          <td>{g.young.eggs ? g.young.eggs.toLocaleString("en-IN") : "—"}</td>
+                          <td>{g.young.amount ? inr(g.young.amount) : "—"}</td>
+                        </>
+                      )}
                       <td>{t.eggs.toLocaleString("en-IN")}{same ? "" : " ⚠"}</td>
                       <td>{t.amount ? inr(t.amount) : "—"}</td>
                       <td>{localByMonth.get(mk)?.eggs ? localByMonth.get(mk)!.eggs.toLocaleString("en-IN") : "—"}</td>
@@ -155,9 +203,15 @@ export default async function SalesPage({
             </table>
           </div>
 
+          {whole ? (
+            <p className="muted an-sub">
+              On this farm a flock&apos;s eggs go to the big or the small egg ledger by the page it is written on, and a flock can move between the pages, so sales are not split into main and young flocks. Big and small eggs sold are shown apart, and both are revenue (whole farm = big + small).
+            </p>
+          ) : (
           <p className="muted an-sub">
             Big eggs are sold from the main flocks, small eggs from the young flocks (from {youngFrom ?? "the day a young flock starts"}; before that the small eggs were the main flocks&apos; graded small eggs). Check: main + young = whole farm in every month{months.every((mk) => { const t = byMonth.get(mk) ?? { eggs: 0, amount: 0 }; const g = byMonthGroup.get(mk); return !g || (g.main.eggs + g.young.eggs === t.eggs && Math.abs(g.main.amount + g.young.amount - t.amount) < 0.5); }) ? " ✓" : " — ⚠ a month does not add up"}.
           </p>
+          )}
 
           <h2>Who got the eggs</h2>
           <div className="table-wrap">
@@ -179,7 +233,7 @@ export default async function SalesPage({
               </tbody>
             </table>
           </div>
-          <p className="muted an-sub">The recipient never changes a price. A sale to a Yash P.F. farm is priced like a Farmfresh sale: the day&apos;s selling price. If the day&apos;s rate changes later (for example when a subsidy arrives), use <Link href="/sales/reprice">Re-price a day</Link>.</p>
+          <p className="muted an-sub">The recipient never changes a price. {sizeRule ? `A saved sale keeps the kind and price stored with it. ${sizeRule}` : whole ? "Each sale's kind (Farmfresh or local) is the one stored with it; Farmfresh = the day's rate − ₹0.03 an egg, local = the rate + ₹0.01." : <>A sale to a Yash P.F. farm is priced like a Farmfresh sale: the day&apos;s selling price.</>} If the day&apos;s rate changes later (for example when a subsidy arrives), use <Link href="/sales/reprice">Re-price a day</Link>.</p>
 
           <h2>Sales</h2>
           <div className="table-wrap">
@@ -257,7 +311,7 @@ export default async function SalesPage({
                   <tr key={u.entryId}>
                     <td>{dmy(u.date)}</td>
                     <td>{u.label}</td>
-                    <td>{u.category === "local_sale" ? "local" : "Farmfresh / wholesaler"}</td>
+                    <td>{sizeRule ? (classifySale({ category: u.category, label: u.label, eggs: u.eggs, farm }) === "local" ? "local" : "Farmfresh") : u.category === "local_sale" ? "local" : "Farmfresh / wholesaler"}</td>
                     <td>{u.section}</td>
                     <td>{u.eggs.toLocaleString("en-IN")}</td>
                     <td>{u.hasRate ? "entered — open Rates to create the row" : "not entered"}</td>
@@ -314,17 +368,17 @@ export default async function SalesPage({
           </table>
         </div>
       )}
-      <h2>Shifted to Anil farm</h2>
+      <h2>Moved between {farmShort(farm)} and {other}</h2>
       <p className="muted an-sub">
-        Birds that moved between Yash farm and Anil farm (the family farm next door). These are <b>transfers</b> — not sales and not losses — so they are not in the sales or revenue figures above.
+        Birds that moved between Yash farm and Anil farm (the family farms next door). These are <b>transfers</b> — not sales and not losses — so they are not in the sales or revenue figures above. A move is written once, on the farm whose register shows it, and appears on both farms (out of one, into the other).
       </p>
       {anil.length === 0 ? (
-        <p className="card muted">No movements to or from Anil farm recorded.</p>
+        <p className="card muted">No movements to or from {other} recorded.</p>
       ) : (
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Date</th><th>Flock</th><th>Birds</th><th>Direction</th></tr>
+              <tr><th>Date</th><th>Flock</th><th>Birds</th><th>Direction</th><th>Written on</th></tr>
             </thead>
             <tbody>
               {anil.map((m) => (
@@ -332,18 +386,26 @@ export default async function SalesPage({
                   <td>{dmy(m.date)}</td>
                   <td>{m.flockName}</td>
                   <td>{Math.abs(m.birds).toLocaleString("en-IN")}</td>
-                  <td>{m.birds < 0 ? "to Anil farm" : "from Anil farm"}</td>
+                  <td>{m.birds < 0 ? `to ${other}` : `from ${other}`}</td>
+                  <td>{m.recordedOn === farm ? "this farm's register" : `${farmShort(m.recordedOn)}'s register`}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
                 <th colSpan={2}>Total</th>
-                <th colSpan={2}>{anilOut.toLocaleString("en-IN")} to Anil farm{anilIn ? ` · ${anilIn.toLocaleString("en-IN")} from Anil farm` : ""}</th>
+                <th colSpan={3}>{anilOut.toLocaleString("en-IN")} to {other}{anilIn ? ` · ${anilIn.toLocaleString("en-IN")} from ${other}` : ""}</th>
               </tr>
             </tfoot>
           </table>
         </div>
+      )}
+      {eggMoves.length > 0 && (
+        <details className="card" style={{ marginTop: "0.8rem" }}>
+          <summary>Eggs moved between {farmShort(farm)} and {other} ({eggMoves.length} ledger line{eggMoves.length === 1 ? "" : "s"})</summary>
+          <p className="muted an-tiny">A move is written once, in the egg ledger of the farm that wrote it, and is shown in both farms&apos; books. It is a transfer, not a sale: it is not in the sales or revenue figures above, and a line in {other}&apos;s ledger is not added to this farm&apos;s ledger.</p>
+          <ul className="an-list">{eggMoves.map((m) => (<li key={m.entryId}>{m.text}</li>))}</ul>
+        </details>
       )}
     </>
   );

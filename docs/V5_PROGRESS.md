@@ -866,3 +866,203 @@ Branch `claude/v20` from main (V19 #31 merged; the no-rent follow-up #32 is a se
 |---|---|---|
 | No rent line | built | `overhead-check` now has 37 checks: no rent cost, source or line in the engine; no Rent column, no "Cost: Rent" row and no cell or note about rent in the share file; interest and top dressing still "not entered". `tsc`, `eslint`, `next build`, `run-all` (40 scripts) and a browser check (see the PR) were run again. |
 
+
+
+# V21 — the app's alerts on WhatsApp (28 Nov 2026)
+
+Branch `claude/v21` from main (V20 #33 merged). No RLS, auth, password or `READER_V2_ENABLED` change. **No environment variable or secret was set.** The code reads four, which the owner adds in Vercel: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ALERTS_ENABLED`, `CRON_SECRET`. **No real WhatsApp message was sent:** there are no credentials yet. Every send in the tests went to a fake WhatsApp server on this machine. Migration 0054 is live (applied by the owner's side, reported 29 Nov 2026, **with RLS on both tables**), and applied to the local copy.
+
+| Item | Status | What / how checked |
+|---|---|---|
+| A1 `alert_recipients` | built, **live** | `db/migrations/0054_whatsapp_alerts.sql`: id, name, phone_e164 (checked `+` and 8–15 digits), language en / hi / both, active, created_at, plus `farm_code` and one row per number. Additive, IF NOT EXISTS (ran twice locally: no change). **Live check (read-only, 29 Nov):** columns, checks, the one-row-per-number rule, the link to people and both indexes match this file; both tables empty; **RLS on, not forced, no policies** (the lock): the public key reads nothing. The table owner `postgres` has "bypass RLS", so the app's server connection is not blocked. |
+| A2 `alert_deliveries` | built, **live** | id, alert_key, recipient_id, sent_at, status (`sent` / `counted` / `failed` / `dry_run`), provider_message_id, error_text, batch_id, **plus `severity`** (needed for "unless it got worse"), `kind` and `alert_date` (for the list), `farm_code`. Two indexes. |
+| A3 Settings → WhatsApp alerts | built | `/settings/whatsapp`, linked from Settings. People: add / change / switch off. Number checked with plain words ("Add the country code in front: for India write +91 and then the 10 digits"); +91 must be 10 digits starting 6–9. Language English / Hindi / Both (Both is the default). On / off: explains the Vercel flag and shows whether each of the 4 settings is set (never its value). **Send a test message** to one chosen person; says what is missing; at most one a minute and 20 a day (no login yet). **Last 50 deliveries** with status. Only "•••• 1234" is ever shown. A changed person's number box is empty (empty = keep). Numbers inside an error text show as "[number hidden]". A refused save keeps what was typed. Works without the tables (says migration 0054 is needed). |
+| B1 job + schedule | built | `GET /api/cron/whatsapp-alerts` (`app/api/cron/whatsapp-alerts/route.ts`). Refuses with 503 while `CRON_SECRET` is not set, and with 401 for a missing or wrong secret. `web/vercel.json`: `0 3 * * *` and `0 15 * * *` UTC = 08:30 and 20:30 India time (worked out and printed); the weather job is kept. |
+| B2 what is sent | built | `lib/whatsapp/runner.ts`: the engine's alerts for the latest day with figures (today or yesterday only). Alerts already sent to that person are left out unless worse. One message per person with template `farm_alerts_summary`. Nothing new = nothing sent. |
+| B3 no-figures reminder | built | Evening run only. No Daily Production rows and no photo waiting for today → `farm_no_entry_reminder` once per date per person. |
+| B4 dry run | built | `WHATSAPP_ALERTS_ENABLED` not exactly `true` → nothing sent; rows `dry_run`; the log says "dry run: would send N alerts to M recipients" (no numbers). |
+| B5 failures | built, **changed** | The error is written (numbers hidden) and the message is retried **once after 30 seconds**, not 10 minutes: a Vercel job cannot wait 10 minutes (`maxDuration` 60). Then `failed`; the next run includes those alerts. Never throws. |
+| B6 words, Both, Hindi | built, **changed** | Short plain lines in English and Hindi for every alert type and check (`lib/whatsapp/lines.ts`); Hindi missing → English. **Both = "English / Hindi" in the same item, the list on one line**: WhatsApp refuses a new line inside a template variable. Trimmed by dropping the oldest alerts whole, "and N more in the app". |
+| C1 tests | built | `scripts/whatsapp-check.mts` (in `run-all`): fake WhatsApp server, made-up numbers. Grouping, trimming at 900 characters (English, Hindi, Both), dedupe, worse = resend, dry run, retry, always failing, not reachable, missing settings, switched off, old figures, the reminder (morning / evening / once), the test message, tables missing. Hand-worked texts for 16 Nov (BAB-4 deaths), 18 Nov (low feed), 22 Nov and 25 Nov. |
+| C2 no number anywhere | built | The same script checks: none in the job's log lines, its answers, the stored error texts, the script's own output; and `git grep` finds no phone number in the repository. `scripts/whatsapp-screen-check.mts` checks the page HTML at every step (only the last 4 digits). |
+| C3 checks and browser | done | See the checks below. Settings screen at 360, 390 and 820 px (Chromium): no sideways scroll, fields 16 px or more, buttons and folds 44 px or more. `/settings/whatsapp` is added to `layout-check`. |
+| C4 docs | done | `docs/WHATSAPP_SETUP.md` (owner guide, numbered steps, both templates in English and Hindi ready to paste), DECISIONS, What changed, this section. |
+
+**Checks run (29 Nov 2026, local copy refreshed from live, data up to 28 Nov):**
+- `tsc` clean, `eslint` 0 problems.
+- `next build` passes (the usual first-run notice, then the retry).
+- `whatsapp-check` 96/96.
+- `whatsapp-screen-check` 26/26 in Chromium and 26/26 in WebKit (iPhone Safari's engine). It covers the job's address: 503 without `CRON_SECRET`; 401 for none or wrong; a dry run with the right one, on a second copy of the app with a made-up secret.
+- `layout-check` 106/106, every page incl. `/settings/whatsapp` at 360 and 390 px.
+- `run-all` with today's data: 39 of 43 pass.
+- **The 4 that fail also fail the same way on `main` with the same data, so they are not from V21:** `fcr-check` 1, `share-check` 1, `feedprice-check` 8, `overhead-check` 5.
+  - They were written against the data up to 27 Nov and today's date. Live data now has real 28 Nov rows, and `feedprice-check` adds its own TEST rows for 28 Nov on top, so its totals double. Today is 29 Nov.
+  - With the 27 Nov copy all four pass on this branch: 41/41, 69/69, 46/46, 37/37.
+  - Updating them to the new data is left for a later version.
+
+**The three real days, worked by hand (the expected texts are in `whatsapp-check`):**
+- **16 Nov, BAB-4 deaths.** 21 deaths. Its 7 days before (9–15 Nov) = 4+4+3+26+13+6+8 = 64 ÷ 7 = 9.1 a day. 21 is more than 2 × 9.1, at least 5, and more than 0.1 % of 9,546 birds → alert. "BAB-4: 21 birds died on 16 Nov (usual 9)" / "BAB-4: 16 नवंबर को 21 मुर्गियाँ मरीं (आम तौर पर 9)".
+- **18 Nov, low feed stock.** 27 bags closing. Used over 12–18 Nov = 1,095 ÷ 7 = 156.4 a day → 0.17 days, under the 0.5-day line. "Feed is very low on 18 Nov: 27 bags left, 156 bags used a day".
+- **22 Nov, BAB-4, and 25 Nov, BAB-6: the engine raises no deaths alert.**
+  - BAB-4 on 22 Nov: 15 deaths against its usual 81 ÷ 7 = 11.6 a day, under 2×.
+  - BAB-6 on 25 Nov: 6 deaths, 2.8× its usual 2.1, but only 0.093 % of 6,454 birds, under 0.1 %.
+  - Their messages hold the day's other alerts: egg build-up on 22 Nov; low feed and egg build-up on 25 Nov.
+  - The rules were not changed (owner's call).
+
+## V21 Needs owner
+- **After deploying, add Papa on the live screen.** If it says "Added Papa", the app's login gets past the lock (as expected: it signs in as `postgres`). If it says "Not saved just now", the app's connection is a different login that the lock blocks; tell me.
+- Meta set-up, the two templates, the four Vercel settings: follow `docs/WHATSAPP_SETUP.md`, then press "Send a test message", then set `WHATSAPP_ALERTS_ENABLED=true`.
+- Whether 22 Nov (BAB-4) and 25 Nov (BAB-6) should have been deaths alerts: that would be a rule change, not done here.
+- **This screen has no login, like every screen today.** Anyone with the app's address could add a number. The test button is limited to one a minute and 20 a day; the alerts themselves go only to the people in the list.
+
+## V21 Could not test
+- **No real WhatsApp message**: no credentials. Not run against Meta: the real template approval, the real Graph API answers, and that Meta accepts "en" / "hi" for these templates.
+- Vercel's cron itself (it runs only on a deployment), and Vercel's current cron limits for the plan (vercel.com was not reachable from here).
+- The live app against the locked tables: no app connection was open to see which login it uses (its connection string is in Vercel, not visible here). The tables, the lock and the `postgres` role were checked live, read-only; nothing was written live.
+
+
+
+# V22 — Anil farm as a second farm (3 Dec 2026)
+
+Branch `claude/v22` from main. It also carries the V21 commits (V21 #34 was not merged yet). **No migration, no RLS / auth / password change, `READER_V2_ENABLED` not touched, no environment variable or secret set.** Every test ran on the local copy of the database; a temporary Anil farm dataset was loaded there, used and deleted. The live database was read once, read-only (Anil farm's cost rows), and never written.
+
+| Item | Status | What / how checked |
+|---|---|---|
+| A1 farm per request | built | Cookie `farm` = `YPF`, `APF` or `ALL` (400 days, read on every request by `lib/farmRequest.ts`; nothing shared between requests). `lib/farm.ts` is the only file that spells a farm code. `getFarm()` is null in Both; `writeFarm()` refuses in Both. |
+| A2 farm switch | built | Three big buttons (Yash farm · Anil farm · Both) in the top bar, each 44 px or more, all three fit at 360 px. A slim strip in the farm's colour with its name stays at the top while scrolling (Yash green, Anil blue, Both grey). `layout-check` tests the buttons, the pressed one, the strip's words and that it stays at the top, for every page × 3 choices × 360/390/820 px. |
+| A3 no single farm left | built | Every loader in `lib/` takes the farm as a required argument; every page and save action takes it from the request. All 64 files that used `ACTIVE_FARM` are listed in the PR with what was done to each. Alerts and WhatsApp lines say which farm ("Anil farm: …"); the twice-a-day job runs every farm that has figures and sends **one message per person with a part per farm**. New `scripts/farm-code-check.mts` fails if a farm code is written anywhere outside `lib/farm.ts`. |
+| A4 Both = look only | built | Today, Analytics and Records show the two farms side by side and a total; a blank stays blank (never 0). Every other screen says "Choose Yash farm or Anil farm first" with the two buttons; every save refuses in Both with the same words, and downloads refuse too. A save message names the farm ("Anil farm: Batch logged."). |
+| A5 shared egg rate | built | The daily egg rate has no farm and serves both farms; saving a rate makes the missing sales for both farms. |
+| A6 per-farm costs | built | Buy → Purchases & costs shows each farm's own costs in force, with "not entered" for a cost the farm never entered. A cost a farm never entered leaves profit blank (never 0, never Yash's number), on the screens **and in every download** (Share workbook, week / month / year files, Costs and profit): no profit on any row or total, no formula that would bring one back in Excel, and a note saying what was never entered and where to enter it. Nothing is copied from Yash in code. Anil farm keeps ₹33.33 a kg and has no formulas; Yash farm's costs and formulas are as before. |
+| A7 moves between the farms | built | A move is recorded once, on the farm where it was seen, and shows on both: birds on Sales (Yash farm: "from Anil farm"; Anil farm: "to Yash farm"), chicks on Flocks → Batches ("500 chicks of Anil farm's batch"). Never a death, never a sale, unless the owner says so. Both directions. |
+| B1 Roman labels | built | Labels are kept as written (BAB-I … BAB-IV); they sort by value (I, II, III, IV, … not alphabetically). Two flocks with the same label show their shed: "BAB-II (Shed 5)", "BAB-II (Shed 2)". Flock screens show the shed and the farm. **Add a flock** now allows the same label in another shed (a flock kept in two sheds is two rows) and still refuses it in the same shed or without a shed. |
+| B2 Anil farm sale rule | built | Up to 500 trays (15,000 eggs) = local at rate + ₹0.01; more than 500 trays = Farmfresh at rate − ₹0.03. Yash farm's rule (150 eggs) unchanged. `rates-check`: 300, 400, 450 and 500 trays local; 501 and 600 Farmfresh; at rate ₹5.70: ₹5.71 and ₹5.67. |
+| B3 four feed stocks | built | Anil farm's feed box is four stocks (Layer, New bird, Chick, Grower) in `daily_feed_bag_stock.flock_group`, closing split into mill (F) and shed (S). Feed bag stock screen starts an Anil day with one card per stock; Enter a day by hand points to it. Consumed-vs-flock-rows check, days left, the low-feed alert and FCR work per stock; days left on the board is the lowest stock and names it ("Layer feed stock is 0.8 days"). Yash farm's one box is unchanged. `feed-check` has per-stock tests. |
+| C1 flocks and chick batches | built | Add / edit / move / moult a flock and log a chick batch for Anil farm; a save refuses a flock of the other farm. |
+| C2 segments | built | Segment panels work with Roman labels and with a flock that moved from the young to the main segment (history kept per day). |
+| C3 breed | built | BV300 comparison uses the flock's own breed. A flock with no breed says "breed not set" and is never compared with a book. |
+| Tests and checks | done | See below. |
+| Docs | done | This section, DECISIONS, What changed, `WHATSAPP_SETUP.md` (each farm has its own list). |
+
+**The temporary Anil farm dataset (local copy only, deleted afterwards):** 5 sheds; flocks BAB-I (Shed 1, 6,000), BAB-II twice (Shed 5, 5,000 and Shed 2, 3,000), BAB-III (young → main on 24 Nov), BAB-IV (no breed); 10 days 19–28 Nov with production, deaths (30 on 27 Nov for BAB-I), the four feed stocks (Layer used 2 bags more than the flock rows on 26 Nov), big and small egg ledgers and sales; Anil farm's cost rows as they are live; a 200-bird move to Yash farm and a chick batch of 3,000 with 500 to Yash farm. After the tests: every Anil farm row and its child rows deleted, count 0 in every table.
+
+**Yash farm's numbers did not change:**
+- The text of 74 Yash farm pages (every page, every fold opened) on the branch was compared with the same pages on main (a second copy of the app at the commit before V22) on the same data. Every money figure, egg, bird and feed number is the same.
+- The only differences are new words: the shed in flock headings, the Purchases & costs screen's "costs in force" panel, and the move between the farms (Sales: "200 from Anil farm"; Batches: "500 chicks of Anil farm's batch"), which exist only because the test data had them. And the weather screen's last-try time.
+- The branch with and without the Anil farm data: 74 / 74 Yash farm pages show the same numbers.
+
+**Checks run (3 Dec 2026, local copy, data up to 28 Nov):**
+- `tsc` clean, `eslint` 0 problems, `next build` passes (the usual first-run notice, then the retry).
+- `farm-code-check` (new): 341 code files, no farm code outside `lib/farm.ts`.
+- `layout-check`, with the temporary Anil farm data: every page × Yash farm / Anil farm / Both × 360 / 390 / 820 px. Chromium 450 / 450 and WebKit (iPhone Safari's engine) 450 / 450.
+  - The first Chromium pass reported 6 pages (Targets, an Anil flock page) "under the bar". The cause was a table header row hidden on purpose for screen readers (clipped to nothing), which the check measured. The check now leaves such parts out; the 6 passed again.
+  - Again with Anil farm empty, as it will be live right after deploy: 441 / 441 in Chromium (inside `run-all`).
+- One-off browser tests on the local copy (not kept in the repository, because they need the temporary data):
+  - Anil farm, Yash farm and Both screens: 47 / 47 in Chromium and in WebKit.
+  - Add a flock, a second shed, a chick batch, the other farm's flock refused, a Yash → Anil move, saving a rate: 15 / 15 in Chromium and in WebKit.
+  - Downloads with a cost never entered: 13 / 13.
+- `whatsapp-check` 105 / 105. `whatsapp-screen-check` 30 / 30 in Chromium and 30 / 30 in WebKit (each farm's own list, and Both).
+- `rates-check` 31 / 31 (Anil farm's 500-tray rule); `feed-check` 31 / 31 (four stocks); `period-check` 54 / 54 and `share-check` (a cost never entered: profit blank everywhere in the file).
+- **Yash farm's numbers:** 74 pages compared with main on the same data: the same, apart from the new words listed above. The same 74 pages before the Anil data was loaded, while it was there, and after it was deleted: the same numbers (only the weather screen's times move).
+- `run-all`, Anil data deleted, app running: **40 of 44 pass.**
+  - The 4 that fail are the older ones: `fcr-check` 1, `share-check` 1, `feedprice-check` 8, `overhead-check` 5.
+  - Run on main with the same data, they fail with **the same test names**, so they are not from V22. They were not changed (as asked).
+- **Found and fixed by the last `run-all`:**
+  - Three checks still called the loaders without the farm. Scripts are not type-checked, so `tsc` did not catch it.
+  - The downloads still worked out a profit per day when a cost was never entered.
+  - The made-up farm in three checks had never "entered" diesel or miscellaneous, so it now got no profit. It now has every cost, with new tests for the blank profit.
+
+## V22 Needs owner
+- **Anil farm's first real register photos.** The temporary test data guessed the register's layout.
+  - The egg-stock check still expects a big-egg and a small-egg page every day, as Yash farm's register has. If Anil farm's register is different, tell me and the check will follow it.
+- **The WhatsApp list for Anil farm:** choose Anil farm at the top, open Settings → WhatsApp alerts, add Papa (same number). Papa still gets one message, with a part for each farm.
+- **Anil farm's medicine list** starts empty. Add the items it uses, on Anil farm.
+- **Words still from Yash farm**, to change if wanted:
+  - "right page / left page" for the two groups;
+  - the sale recipients "Yash P.F. 12 / 13 / 14 farm";
+  - "(BAB-9, 10, 11)" in a download note.
+- The Chick and Grower feed stocks' alerts are filed under the main group.
+
+## V22 Could not test
+- **Real phones** (iPhone Safari, Android Chrome, iPad): only Chromium and WebKit with iPhone 13 and iPad (gen 7) sizes.
+- **Vercel**: the preview build and the twice-a-day job on Vercel. **Real WhatsApp** (no credentials yet).
+- **Anil farm's real data**: only a temporary local dataset, deleted afterwards. The live database was read once (Anil farm's cost rows) and not written.
+
+# V22b — Anil farm as its real register is written (3 Dec 2026)
+
+Same branch `claude/v22`, PR #35 (draft, not merged). The points come from the real Anil farm register (1 Sep – 2 Dec 2026), which was entered by hand into the live database.
+- **One new migration, `0055_chick_death_batch_link.sql`**: additive (one nullable column `chick_daily_mortality.chick_batch_id` and an index). Applied to the local copy only; the SQL is in the PR for the live database.
+- No RLS / auth / password change. `READER_V2_ENABLED` not touched. No environment variable or secret set.
+- The live database was only read (how the real register was entered: categories, links, the chick batch), never written. Every test ran on the local copy with a temporary Anil farm dataset in the real layout, which was deleted afterwards.
+
+| Item | Built | Tested | Not tested |
+|---|---|---|---|
+| 1 Feed box order | One list (`FEED_STOCKS`): Layer \| New bird \| Grower \| Chick on Feed bag stock, Analytics → Feed stocks, the board, alerts and WhatsApp lines, Records. Stored values unchanged. | Screen test: the cards' order on Feed bag stock and the order of Analytics → Feed stocks. | Downloads: the Analytics workbook has no per-stock list (only the lowest stock's days left); the backup is a raw copy of the tables. |
+| 2 Register layout | Anil's two ledgers checked together (big laid + small laid = all flock rows, wherever a flock is written). A two-shed flock is one row ("one row for sheds 5+2"), its note shown. The page a flock is on is only a note (BAB-IV left page until 1 Dec, right page 2 Dec). Page totals never flagged; the rows are added up. Egg stock: big eggs = the flocks written on the right page, small eggs = the flocks on the left page, no flock checklist (words corrected in V22c; V22b said "eggs I / eggs II", which was wrong). | Screen test: Day 1 Dec "left page", 2 Dec "right page"; 5+2 and 1+6 one row each with the shed detail; egg check ✓ on 20 Nov; no checklist. | The photo reader: it reads Yash farm's register only. |
+| 3 Feed stocks | Flocks of a stock only from `daily_feed_bag_stock_flocks`. Anil check: Layer + New bird used vs the flock rows linked to them; Grower and Chick "not compared", said plainly. Days left, low-feed alert and FCR per stock. | 25 Nov: ✗ 62 vs 59 (3 bags) on Feed bag stock and as an Analytics alert; 24 Nov ✓. Feed stocks: each stock with its flocks, days left, FCR; Chick "no flock linked", no FCR. `feed-check`. | The live link rows (the local dataset has the same links). |
+| 4 Chick batches | Migration 0055. Flocks → Chick batches: a suggestion per stretch of a line only when the rows point to one batch, with the reason; when several batches could fit, "Choose the batch" with nothing preselected. Link, "Link all as suggested", Unlink. Nothing counted until linked; rows with no batch listed apart. A typed new day keeps a line's batch link (never copies a note to another day). Chick feed per batch only through a link, else "not linked". Works before 0055. | `chickbatch-check` 26 / 26 (Anil's pattern and Yash farm's real one). Screen test: 453 suggested (413 "Chicks" + 40 "Grower" with a note), 132 with no card; Link all → 80 rows linked, 453 on the card, written as "Chicks" then "Grower"; register deaths still 585; Unlink → 64; Link one → 80; Day shows the batch; typed 3 Dec keeps the link and copies no note; saving 3 Dec again keeps its own note; chick feed with a link (temporary). Before-0055 test 11 / 11 (column dropped on the local copy, then put back with the migration file, run twice). | 0055 on the live database, and the owner's confirmation of the real lines. |
+| 5 Other facts | `labour_take` and `cross_farm_adjustment` read as stored and shown apart (week / month views, Sales, Egg stock). Stored Anil sales read as stored, never re-typed. V22b made new sales rows only from the big ledger (V22c changes this: small-egg sales are revenue too). Current views: active flocks only. Group names "Main flocks" / "Young flocks". Rate used as stored (net for Anil). | Month views: "labour took …", Nov "out to Yash farm", Oct "in from Yash farm". Sales: Javed 14,400 Farmfresh, Sharma 3,000 local, eggs moved listed. A rate save made 0 sales rows for Anil's small-ledger lines (V22b; V22c changes this). Old BAB-I not on Today; once under "no longer on the register". `rates-check`. | Money totals on the real data. |
+| 6 Tests | Temporary dataset (below); screen tests; all checks; Yash vs main. | See below. | Real phones; Vercel. |
+
+**The temporary Anil farm dataset (local copy only, deleted afterwards):**
+- Sheds "3", "5+2", "1+6", "4", "Chicks shed". Flocks BAB-I (shed 3), BAB-II (5+2, one row), BAB-III (1+6, one row), BAB-IV (shed 4, young), all BV300 with the confirmed placement dates. The old BAB-I: rows 1–10 Sep, sold 10 Sep, depleted.
+- 1 Sep – 2 Dec: 379 flock rows, each with its eggs and notes. (V22b's dataset also wrote an "eggs I + eggs II" split in each row's note. That split was wrong and is gone in V22c: a row has one egg figure, the flock's total. The app never used the split.) BAB-IV: "left page" until 1 Dec, "right page" 2 Dec, no row on a few days, feed mostly blank.
+- The four stocks a day, linked as live (Layer = BAB-I + BAB-II, New bird = BAB-III, Grower = BAB-IV, Chick = none); Layer written 3 bags over the rows on 25 Nov.
+- Big and small ledgers: breakage, labour take (named people and "Lever gay"), "Yash (+)" on 15 Oct and "Yash (-)" on 20 Nov. 103 stored big-ledger sales (Javed Farmfresh, including 14,400 on 18 Nov; Sharma local). Three small-ledger "Small sale (-)" lines with no sales row (V22c's dataset has small-ledger sales with sales rows, as the live data does).
+- The chick batch of 14 Sep (10,000, "Chicks shed"). 146 chick rows: an older "Grower" with no card (1 Sep – 5 Nov), "Chicks" (14 Sep – 16 Nov), "Grower" with a note (17 Nov – 2 Dec).
+
+**Checks run (3 Dec 2026, local copy):**
+- `tsc` clean, `eslint` 0 problems, `next build` passes. The build stopped twice on Next.js's notice that this Next.js version has a known security advisory, and passed on retry. The upgrade it suggests was not run (outside this task).
+- `farm-code-check`: no farm code outside `lib/farm.ts`.
+- `chickbatch-check` (new, in `run-all`): 26 / 26.
+- Screen test on the temporary Anil data (not kept in the repository, because it needs that data): **61 / 61 in Chromium and 61 / 61 in WebKit**, for Anil farm, Yash farm and Both.
+  - WebKit also reported a few link prefetches cut off when the test moved to the next page ("… due to access control checks"). This is WebKit's wording for a cancelled request; they land on different pages each run and are not page errors.
+- Before-0055 test (the app as on the live database today): 11 / 11.
+- `layout-check`, with the temporary Anil data, every page × Yash farm / Anil farm / Both × 360 / 390 / 820 px: **Chromium 450 / 450 and WebKit 450 / 450.** After the last change to the Chick batches screen, Chromium ran again on the changed screens (Chick batches, Day, Feed bag stock, Egg stock, Sales, Analytics, Today): 63 / 63. The last two changes after that were save actions only (no layout).
+- `run-all` (every check script, Anil data deleted, app running): **41 of 45 pass.** The 4 that fail are the same old ones as before V22b, left as they are as asked: `fcr-check` (1), `share-check` (1), `feedprice-check` (8) and `overhead-check` (5). The new `chickbatch-check` passes 26 / 26. The layout run inside it (Anil farm empty, as it will be live) passes 441 / 441 in Chromium.
+- **Yash farm's numbers:** the text of 74 Yash farm pages (every fold opened) on this branch was compared with **main** on the same local data, with and without the Anil data.
+  - **No Yash number changed.** Every total is the same.
+  - The differences are new words only:
+    - the week / month / year views break "labour take, gifts and other" into labour took / eggs moved between the farms / gifts and other (the three add up to the same total), and "-0 sold" now reads "0 sold";
+    - Egg stock and Sales list the egg moves between the farms;
+    - Chick batches has the new "Chick deaths by batch" section (Yash's own per-batch lines are unchanged; the 18 Sep batch's suggested 2,710 matches its "row 4 since 19 Sep" 2,710);
+    - V22's shed in flock headings and the "costs in force" panel, and V21's WhatsApp screen;
+    - the weather screen's last-try time.
+  - On this branch, Yash pages with and without the Anil data: 73 / 74 the same. The one difference is Sales, which lists the two egg moves written in Anil farm's ledger ("Yash (+)", "Yash (-)"), as asked.
+
+**The table the owner asked for is above** (item, built, tested, not tested).
+
+## V22b Needs owner
+- **Apply migration 0055 on the live database** (SQL in the PR). Then on Anil farm open Flocks → Chick batches and confirm the suggested lines (or "Link all as suggested"). On the live data the batch of 14 Sep is batch id 5.
+- **Yash farm's chick lines from July to early October** are under "Choose the batch". The 23 May and 6 Jun batches were in the shed together, and only the margin notes say which row was which. Link them only if you want those batches' deaths counted by batch; Yash's old per-batch lines stay as before until you do.
+- **Answered (owner, 4 Dec 2026), see V22c:** small-egg sales are revenue, with the same price rule as the big ledger. (V22b wrongly gave Anil farm's small-egg ledger sale lines no sales row.)
+- **Answered (owner, checked on 20 Nov 2026), see V22c:** each Anil flock row has one egg figure, the flock's total. Its eggs go to the big or the small egg ledger by the page the flock is written on. (V22b's words here, "eggs I = big, eggs II = small", were wrong; the app never split a row's eggs.)
+- **The photo reader reads Yash farm's register only.** Anil farm's days are typed (Enter a day by hand, Feed bag stock, Egg stock).
+- **Answered (owner, 4 Dec 2026), see V22c:** a new Anil sale is typed by the owner's rule (Javed always Farmfresh; anyone else up to 15,000 eggs local, more Farmfresh). Stored sales stay as stored.
+- If both farms write the same egg move in their own ledgers, the "Eggs moved between the farms" list shows both lines. This is display only: no total counts it twice.
+
+## V22b Could not test
+- **The live database:** nothing was written there. 0055 is not applied there, and the real Anil lines are not linked.
+- **Real phones** (iPhone Safari, iPad): only Chromium and WebKit at iPhone and iPad sizes.
+- **Vercel:** the preview build.
+- **Money totals on the real Anil data:** only the temporary local dataset (made-up numbers in the real layout).
+
+# V22c — two corrections for Anil farm (4 Dec 2026)
+
+Same branch `claude/v22`, PR #35 (draft, not merged). **No migration.** No RLS / auth / password change, `READER_V2_ENABLED` not touched, no environment variable or secret set. The live database was not touched and no stored sale is changed. Tests ran on the local copy with the temporary Anil dataset, rebuilt for V22c (one egg figure per flock row, small sales as the live data has them), and deleted afterwards.
+
+| Item | Built | Tested | Not tested |
+|---|---|---|---|
+| 1 Eggs I / eggs II words | Corrected everywhere (screens, comments, docs, PR): an Anil flock row has one egg figure, the flock's total; it goes to the big or the small ledger by the page the flock is written on. The egg check was already right (sum of flock totals = big laid + small laid), so only words changed. Egg stock and Enter a day by hand name the ledgers "Big eggs — the flocks written on the right page" and "Small eggs — the flocks written on the left page". No screen, check or download splits a row's eggs. | 9 Anil pages: no "eggs I" / "eggs II". 20 Nov: 5,370 + 11,550 + 11,850 = 28,770 big, BAB-IV 6,450 small, check ✓. 2 Dec: BAB-IV in the big ledger, check ✓. | — |
+| 2 Small-egg sales are revenue | Revenue already counted grade-small rows (no grade filter); the "no revenue" rule and notes are removed. A new sale line in either ledger gets its sales row on Anil farm (Egg stock, Enter a day by hand, saving a rate, Flagged one-tap): Javed always Farmfresh; anyone else up to 15,000 eggs local (`local`, rate + ₹0.01), more Farmfresh (`sale_farmfresh`, rate − ₹0.03). No rate: saved with no price and said plainly; nothing made up. Sales shows big and small eggs apart, both revenue. | `rates-check` 34 / 34 (12,000 → local ₹5.71 and 20,000 → Farmfresh ₹5.67 at rate ₹5.70; 15,000 local, 15,030 Farmfresh; Javed at any size; "Javedbhai" is not Javed). Screen test: 3 Dec small sales of 12,000 and 20,000 with no rate → two rows, no price, plain note; rate ₹5.60 → Re-price → ₹67,320 local (₹5.61) and ₹1,11,400 Farmfresh (₹5.57); saved after the rate → priced at once. Today 2 Dec ₹1,23,359 incl. small eggs ₹16,530; Month and Sales for Nov; Records Both; sales download (14 small rows); Share workbook. Saving a rate gives the small lines of 6 Oct and 5 Nov a local row at rate + ₹0.01 (rolled back). | Money totals on the live data. |
+| 3 Yash farm unchanged | — | 74 Yash pages vs **main** on the same local data, Anil data loaded: no number changed. The only new V22c words are one sentence on the Rates page ("With no rate at all, a sale is saved with no price (nothing is guessed) and listed below."). The other differences are V22 / V22b's, as before. | — |
+
+**Checks run (4 Dec 2026, local copy):** `tsc` clean, `eslint` 0 problems, `next build` passes (it stopped once on Next.js's security-advisory notice and passed on retry; the upgrade it suggests was not run). `farm-code-check`, `rates-check` 34 / 34, `chickbatch-check` 26 / 26. Screen test (not kept, needs the temporary data): 89 / 89 in Chromium and 89 / 89 in WebKit. `layout-check` on the changed pages × 3 farms × 360 / 390 / 820 px with the Anil data: 99 / 99 in Chromium and in WebKit; the full `layout-check` (Anil farm empty): 441 / 441. `run-all`: 41 of 45 pass; the same 4 old failures (`fcr-check`, `share-check`, `feedprice-check`, `overhead-check`) are left as they are.
+
+## V22c Needs owner
+- A sale saved before the day's rate (and with no rate in the 3 days before) has no price. Saving the rate later does not price it; open Sales → Re-price for that day (Egg stock links to it). This could be made automatic if wanted.
+- A label naming Farmfresh is treated as Farmfresh at any size (as Javed).
+- Stored sales stay as stored, even where the new rule would type them otherwise.
+
+## V22c Could not test
+- The live database (not touched), real phones, Vercel, and money totals on the live data.

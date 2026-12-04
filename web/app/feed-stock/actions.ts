@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import {
   type ActionState,
   errorMessage,
@@ -25,6 +26,7 @@ export async function saveFeedStock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid date");
     const count = optInt(formData, "material_count") ?? 0;
 
@@ -61,7 +63,7 @@ export async function saveFeedStock(
            RETURNING id`,
           [
             date,
-            ACTIVE_FARM,
+            farm,
             material,
             openingQ === null ? null : openingQ * 100,
             purchaseQ === null ? null : purchaseQ * 100,

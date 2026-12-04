@@ -4,6 +4,7 @@
 // goes in the file (everything ticked by default). The choice lives in the address (?from=…&to=…&inc=production,feed),
 // not in the browser's storage, so a link or a bookmark gives the same file. No typing: date pickers, chips and ticks.
 import { useEffect, useMemo, useState } from "react";
+import type { FarmCode } from "@/lib/farm";
 import { BLOCK_LABEL, BLOCKS, cannotShare, MONEY, shareFileStem, shareQuery, sheetsFor, VIEW_LABEL, type Block, type ShareView } from "@/lib/export/shareOptions";
 import { ShareAction } from "./ShareAction";
 
@@ -22,6 +23,7 @@ const pretty = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5,
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 
 export function SharePanel(p: {
+  farm: FarmCode;
   view: ShareView;
   from: string;
   to: string;
@@ -152,7 +154,7 @@ export function SharePanel(p: {
         )}
       </div>
       <p className="muted an-tiny" style={{ marginBottom: 0 }}>
-        File name: {shareFileStem(p.view, isCompare ? p.from : lo, isCompare ? p.to : hi)}.xlsx · Read-only: the numbers are the ones on the screen for these dates and flocks. Missing figures stay empty with the reason beside them, never 0.
+        File name: {shareFileStem(p.view, isCompare ? p.from : lo, isCompare ? p.to : hi, p.farm)}.xlsx · Read-only: the numbers are the ones on the screen for these dates and flocks. Missing figures stay empty with the reason beside them, never 0.
       </p>
     </section>
   );

@@ -1,9 +1,11 @@
 "use server";
 
+import { assertFlocksOnFarm } from "@/lib/flocks";
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import { pool, withTransaction } from "@/lib/db";
 import {
   type ActionState,
   errorMessage,
@@ -30,6 +32,7 @@ export async function saveProduction(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid date");
 
     // Collect flock ids present on the sheet from the hidden label fields.
@@ -38,6 +41,7 @@ export async function saveProduction(
       if (key.startsWith("label_")) flockIds.push(key.slice("label_".length));
     }
     if (flockIds.length === 0) throw new Error("No flocks on this sheet");
+    await assertFlocksOnFarm(pool, farm, flockIds);
 
     let savedCount = 0;
     await withTransaction(async (client) => {
@@ -150,7 +154,7 @@ export async function saveProduction(
            RETURNING id`,
           [
             date,
-            ACTIVE_FARM,
+            farm,
             flockId,
             optStr(formData, `label_${flockId}`),
             optStr(formData, `shed_${flockId}`),

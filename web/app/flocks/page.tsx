@@ -1,3 +1,6 @@
+import { getFarm } from "@/lib/farmRequest";
+import { FarmTag } from "@/components/FarmTag";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listFlocks } from "@/lib/flocks";
 import { weeksSince, isPlaceholderDate } from "@/lib/ageWeeks";
@@ -11,13 +14,15 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Flocks" };
 
 export default async function FlocksPage() {
-  const flocks = await listFlocks();
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/flocks" />;
+  const flocks = await listFlocks(farm);
   const active = flocks.filter((f) => f.status === "active").sort((a, b) => compareLabels(a.display_label, b.display_label));
   const depleted = flocks.filter((f) => f.status === "depleted");
 
   return (
     <>
-      <h1>Flock Register</h1>
+      <h1>Flock Register <FarmTag farm={farm} /></h1>
       <div className="actions-bar">
         <Link href="/flocks/new" className="btn">
           + New flock
@@ -55,7 +60,7 @@ export default async function FlocksPage() {
                   <div><dt>Birds</dt><dd>{f.current_bird_count?.toLocaleString("en-IN") ?? "—"}</dd></div>
                   <div><dt>Age</dt><dd>{noAge ? <span className="badge badge-flagged">age unknown</span> : `${weeksSince(f.placement_date!)} weeks`}</dd></div>
                   <div><dt>{f.placement_is_chick_date ? "Chicks arrived" : "Placed"}</dt><dd>{f.placement_date ? dmy(String(f.placement_date)) : <span className="badge badge-flagged">not set</span>}{f.placement_date && isPlaceholderDate(f.placement_date, f.placement_date_confirmed) ? " (placeholder)" : ""}</dd></div>
-                  <div><dt>Breed</dt><dd>{f.breed ?? "—"}</dd></div>
+                  <div><dt>Breed</dt><dd>{f.breed ?? <span className="badge badge-flagged">breed not set</span>}</dd></div>
                   <div><dt>Shed</dt><dd>{f.current_shed ?? "—"}</dd></div>
                 </dl>
                 <p className="flock-compare"><Link href={`/analytics/compare?a=${encodeURIComponent(f.display_label)}`} className="btn btn-secondary">Compare flocks</Link></p>

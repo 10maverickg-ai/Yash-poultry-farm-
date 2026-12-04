@@ -1,17 +1,21 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listRates } from "@/lib/rates/store";
 import { RatesForm } from "@/components/RatesForm";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { datesNeedingReprice } from "@/lib/rates/repriceStore";
 import { dmy } from "@/lib/format";
+import { sizeRuleWords } from "@/lib/rates/parse";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Egg rates" };
 
 export default async function RatesPage() {
-  const [rates, mismatched] = await Promise.all([listRates(45), datesNeedingReprice(10)]);
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/sales/rates" />;
+  const [rates, mismatched] = await Promise.all([listRates(45), datesNeedingReprice(farm, 10)]);
   // Days that have ledger sale lines but no rate of their own.
   const { rows: missing } = await pool.query(
     `SELECT s.date, count(*)::int AS lines
@@ -20,14 +24,15 @@ export default async function RatesPage() {
       WHERE s.farm_code = $1 AND s.deleted_at IS NULL AND e.category IN ('sale','local_sale')
         AND NOT EXISTS (SELECT 1 FROM daily_egg_rates r WHERE r.date = s.date)
       GROUP BY s.date ORDER BY s.date`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return (
     <>
       <h1>BAFTA egg rate</h1>
       <p className="muted">
-        Paste the daily SMS. The number after RS. is the price per 100 eggs (560 → ₹5.60 per egg). Farmfresh pays the rate − ₹0.03 for big and small eggs;
-        local sales go at the rate + ₹0.01 (a person&apos;s name, “local”, or any lot up to about 150 eggs). A day without its own rate reuses the previous day&apos;s for up to 3 days and says “rate not updated”.
+        Paste the daily SMS. The number after RS. is the price per 100 eggs (560 → ₹5.60 per egg).{" "}
+        {sizeRuleWords(farm) ?? <>Farmfresh pays the rate − ₹0.03 for big and small eggs; local sales go at the rate + ₹0.01 (a person&apos;s name, “local”, or any lot up to about 150 eggs).</>}{" "}
+        A day without its own rate reuses the previous day&apos;s for up to 3 days and says “rate not updated”. With no rate at all, a sale is saved with no price (nothing is guessed) and listed below.
       </p>
       <RatesForm />
 

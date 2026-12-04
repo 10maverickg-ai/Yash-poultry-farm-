@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { type ActionState, errorMessage, formValues, optDate, optInt, optStr } from "@/lib/forms";
 
 // Holding place only — nothing here links to flocks. Once a batch gets a
@@ -14,6 +15,7 @@ export async function createChickBatch(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const date = optDate(formData, "date");
     const shedCode = optStr(formData, "shed_code");
     if (!date) throw new Error("Date is required");
@@ -25,7 +27,7 @@ export async function createChickBatch(
        VALUES ($1,$2,$3,$4,$5,$6)
        RETURNING id`,
       [
-        ACTIVE_FARM,
+        farm,
         date,
         shedCode,
         optInt(formData, "total_birds"),

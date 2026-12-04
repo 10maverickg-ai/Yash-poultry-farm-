@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { listCatalogue } from "@/lib/medicines/catalogueStore";
 import { ITEM_KINDS, TO_CONFIRM_LINE, itemSummary, kindPlural, searchItems, type CatalogueItem } from "@/lib/medicines/catalogue";
@@ -33,8 +35,10 @@ function Card({ i }: { i: CatalogueItem }) {
 }
 
 export default async function MedicinesListPage({ searchParams }: { searchParams: Promise<{ q?: string; confirm?: string }> }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/medicines/list" />;
   const sp = await searchParams;
-  const all = await listCatalogue();
+  const all = await listCatalogue(farm);
   const q = (sp.q ?? "").slice(0, 60);
   const onlyConfirm = sp.confirm === "1";
   const shown = searchItems(all, q).filter((i) => !onlyConfirm || i.needsConfirmation);

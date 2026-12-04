@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { sortByLabel } from "@/lib/naturalSort";
 
 import type {
@@ -13,7 +13,7 @@ import { EGG_STOCK_SECTIONS } from "@/lib/eggstock-types";
 
 export type { EggStockDay, EggStockEntry, SaleRow };
 
-export async function getEggStockDay(date: string): Promise<EggStockDay> {
+export async function getEggStockDay(farm: FarmCode, date: string): Promise<EggStockDay> {
   const [summaryRes, flocksRes] = await Promise.all([
     pool.query(
       `SELECT s.*,
@@ -25,7 +25,7 @@ export async function getEggStockDay(date: string): Promise<EggStockDay> {
          LEFT JOIN daily_egg_stock_summary_flocks l ON l.egg_stock_summary_id = s.id
         WHERE s.farm_code = $1 AND s.date = $2 AND s.deleted_at IS NULL
         GROUP BY s.id`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
     pool.query(
       `SELECT h.display_label, f.flock_internal_id, dp.eggs_total
@@ -37,7 +37,7 @@ export async function getEggStockDay(date: string): Promise<EggStockDay> {
         WHERE f.farm_code = $1
           AND h.effective_from <= $2
           AND (h.effective_to IS NULL OR h.effective_to >= $2)`,
-      [ACTIVE_FARM, date]
+      [farm, date]
     ),
   ]);
 
@@ -80,7 +80,7 @@ export async function getEggStockDay(date: string): Promise<EggStockDay> {
           WHERE farm_code = $1 AND section = $2 AND date < $3
             AND closing_balance_eggs IS NOT NULL AND deleted_at IS NULL
           ORDER BY date DESC LIMIT 1`,
-        [ACTIVE_FARM, section, date]
+        [farm, section, date]
       );
 
       return {
@@ -119,7 +119,7 @@ export async function getEggStockDay(date: string): Promise<EggStockDay> {
   };
 }
 
-export async function listSales(limit = 60): Promise<SaleRow[]> {
+export async function listSales(farm: FarmCode, limit = 60): Promise<SaleRow[]> {
   const { rows } = await pool.query(
     `SELECT id, date, transaction_type, buyer_or_recipient, grade,
             eggs_quantity, trays_quantity, price_per_unit, amount, recipient
@@ -127,18 +127,18 @@ export async function listSales(limit = 60): Promise<SaleRow[]> {
       WHERE farm_code = $1
       ORDER BY date DESC, id DESC
       LIMIT $2`,
-    [ACTIVE_FARM, limit]
+    [farm, limit]
   );
   return rows;
 }
 
-export async function getSale(id: number): Promise<SaleRow | null> {
+export async function getSale(farm: FarmCode, id: number): Promise<SaleRow | null> {
   const { rows } = await pool.query(
     `SELECT id, date, transaction_type, buyer_or_recipient, grade,
             eggs_quantity, trays_quantity, price_per_unit, amount, recipient
        FROM sales
       WHERE id = $1 AND farm_code = $2`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
   return rows[0] ?? null;
 }

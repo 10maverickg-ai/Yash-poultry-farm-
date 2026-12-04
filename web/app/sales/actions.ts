@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import {
   type ActionState,
   errorMessage,
@@ -31,6 +32,7 @@ export async function updateSale(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const ttype = optStr(formData, "transaction_type");
     if (ttype && !TRANSACTION_TYPES.includes(ttype))
       throw new Error("Invalid transaction type");
@@ -47,7 +49,7 @@ export async function updateSale(
         optStr(formData, "grade"),
         optNum(formData, "price_per_unit"),
         optNum(formData, "amount"),
-        ACTIVE_FARM,
+        farm,
         recipient,
       ]
     );
@@ -63,10 +65,11 @@ export async function updateSale(
 // Left empty it stays empty (nothing is guessed). Only movements of type 'sale'
 // can be changed through this.
 export async function setBirdSaleBuyer(id: number, formData: FormData) {
+  const farm = await writeFarm();
   const buyer = String(formData.get("buyer") ?? "").trim().slice(0, 80);
   await pool.query(
     `UPDATE flock_movements SET buyer = $2 WHERE id = $1 AND farm_code = $3 AND movement_type = 'sale'`,
-    [id, buyer === "" ? null : buyer, ACTIVE_FARM]
+    [id, buyer === "" ? null : buyer, farm]
   );
   revalidatePath("/sales");
   redirect("/sales");
@@ -74,9 +77,10 @@ export async function setBirdSaleBuyer(id: number, formData: FormData) {
 
 // Quick change of who got the eggs, straight from the Sales list. Never touches the price or the amount.
 export async function setSaleRecipient(saleId: number, formData: FormData) {
+  const farm = await writeFarm();
   const recipient = String(formData.get("recipient") ?? "");
   if (!isRecipient(recipient)) redirect("/sales?error=" + encodeURIComponent("Choose who got the eggs from the list."));
-  await pool.query(`UPDATE sales SET recipient = $2 WHERE id = $1 AND farm_code = $3`, [saleId, recipient, ACTIVE_FARM]);
+  await pool.query(`UPDATE sales SET recipient = $2 WHERE id = $1 AND farm_code = $3`, [saleId, recipient, farm]);
   revalidatePath("/sales");
   redirect("/sales?saved=1");
 }

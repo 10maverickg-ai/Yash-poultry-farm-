@@ -17,7 +17,8 @@ function todayISO() {
 // raw "Body exceeded"-style error.
 const MAX_UPLOAD_BYTES = 7 * 1024 * 1024;
 
-export function UploadForm() {
+/** `farmLabel` is the farm the photo is saved to ("Anil farm"); the result names it (V22). */
+export function UploadForm({ farmLabel }: { farmLabel: string }) {
   const [result, formAction, pending] = useActionState(
     uploadAndExtractDailyProduction,
     null
@@ -131,7 +132,7 @@ export function UploadForm() {
       {result && !result.error && (
         <div className="card stack">
           <h2 style={{ margin: 0 }}>
-            Extracted {result.written.length} flock
+            {farmLabel}: extracted {result.written.length} flock
             {result.written.length === 1 ? "" : "s"} for {result.date}
           </h2>
 

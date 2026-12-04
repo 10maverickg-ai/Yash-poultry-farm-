@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import { farmShort, otherFarm, type FarmCode } from "@/lib/farm";
 
 // Bird movements the day-to-day count chain (or a margin note the reader
 // found) couldn't explain on its own, open for the owner's one-tap review —
@@ -20,7 +20,7 @@ export interface OpenFlockMovement {
   source: string;
 }
 
-export async function listOpenFlockMovements(): Promise<OpenFlockMovement[]> {
+export async function listOpenFlockMovements(farm: FarmCode): Promise<OpenFlockMovement[]> {
   const { rows } = await pool.query<OpenFlockMovement>(
     `SELECT fm.id, fm.date, fm.flock_internal_id, f.display_label AS flock_label,
             fm.birds_change, fm.movement_type, fm.register_note, fm.source
@@ -28,7 +28,7 @@ export async function listOpenFlockMovements(): Promise<OpenFlockMovement[]> {
        JOIN flocks f ON f.flock_internal_id = fm.flock_internal_id
       WHERE fm.farm_code = $1 AND fm.needs_review = true AND fm.reviewed_by_owner = false
       ORDER BY fm.date DESC, fm.id`,
-    [ACTIVE_FARM]
+    [farm]
   );
   return rows;
 }
@@ -41,6 +41,7 @@ export async function listOpenFlockMovements(): Promise<OpenFlockMovement[]> {
 // own open movement, the owner resolves that separately, the same way.
 
 export async function resolveFlockMovementAsTransfer(
+  farm: FarmCode,
   id: number,
   counterpartFlockId: string
 ): Promise<void> {
@@ -52,31 +53,32 @@ export async function resolveFlockMovementAsTransfer(
             needs_review = false,
             reviewed_by_owner = true
       WHERE id = $1 AND farm_code = $3`,
-    [id, counterpartFlockId, ACTIVE_FARM]
+    [id, counterpartFlockId, farm]
   );
 }
 
-// "Anil farm" is a sister farm, not a row in `flocks` — named in `buyer`
-// (reused generically here for "the counterpart's name when it isn't a
-// flock", regardless of direction) rather than modeled as one, per the
-// ground rules: never treat it as a loss, and never invent a flock row for
-// it.
-export async function resolveFlockMovementAsAnilFarm(id: number): Promise<void> {
+// The other farm (Anil farm seen from Yash farm, Yash farm seen from Anil farm) is a sister farm, not a flock row — named in
+// `buyer` (reused generically for "the counterpart's name when it isn't a flock", whichever the direction), per the ground
+// rules: never a loss, never a sale, never an invented flock row. V22: it works both ways, and the move is recorded ONCE: the
+// other farm's screens show it from this row (lib/salesExtra.ts listCrossFarmMoves).
+export async function resolveFlockMovementAsOtherFarm(farm: FarmCode, id: number): Promise<void> {
+  const other = farmShort(otherFarm(farm));
   await pool.query(
     `UPDATE flock_movements
         SET movement_type = CASE WHEN birds_change < 0 THEN 'transfer_out' ELSE 'transfer_in' END,
-            buyer = 'Anil farm',
-            reason = 'Shifted to/from Anil farm (owner confirmed)',
+            buyer = $3,
+            reason = 'Shifted to/from ' || $3 || ' (owner confirmed)',
             needs_review = false,
             reviewed_by_owner = true
       WHERE id = $1 AND farm_code = $2`,
-    [id, ACTIVE_FARM]
+    [id, farm, other]
   );
 }
 
 // A sale is always an outflow — guarded by birds_change < 0 so this can
 // never silently "sell in" birds that arrived.
 export async function resolveFlockMovementAsSale(
+  farm: FarmCode,
   id: number,
   pricePerBird: number | null
 ): Promise<void> {
@@ -88,7 +90,7 @@ export async function resolveFlockMovementAsSale(
             needs_review = false,
             reviewed_by_owner = true
       WHERE id = $1 AND farm_code = $3 AND birds_change < 0`,
-    [id, pricePerBird, ACTIVE_FARM]
+    [id, pricePerBird, farm]
   );
 }
 
@@ -97,7 +99,7 @@ export async function resolveFlockMovementAsSale(
 // BAB-4's own +800 case (2026-08-17), one of the one-tap choices alongside
 // "another flock" and "Anil farm". Guarded by birds_change > 0, the mirror
 // of the sale/cull guard below.
-export async function resolveFlockMovementAsPurchased(id: number): Promise<void> {
+export async function resolveFlockMovementAsPurchased(farm: FarmCode, id: number): Promise<void> {
   await pool.query(
     `UPDATE flock_movements
         SET movement_type = 'unexplained_in',
@@ -106,12 +108,12 @@ export async function resolveFlockMovementAsPurchased(id: number): Promise<void>
             needs_review = false,
             reviewed_by_owner = true
       WHERE id = $1 AND farm_code = $2 AND birds_change > 0`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
 }
 
 // Culling is always an outflow too — same guard as a sale.
-export async function resolveFlockMovementAsCull(id: number): Promise<void> {
+export async function resolveFlockMovementAsCull(farm: FarmCode, id: number): Promise<void> {
   await pool.query(
     `UPDATE flock_movements
         SET movement_type = 'cull',
@@ -119,7 +121,7 @@ export async function resolveFlockMovementAsCull(id: number): Promise<void> {
             needs_review = false,
             reviewed_by_owner = true
       WHERE id = $1 AND farm_code = $2 AND birds_change < 0`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
 }
 
@@ -130,7 +132,7 @@ export async function resolveFlockMovementAsCull(id: number): Promise<void> {
 // just how the numbers landed, not evidence of a real bird movement. Never
 // auto-applied; only ever a human's explicit answer, same as every other
 // resolution here.
-export async function resolveFlockMovementAsCountAdjustment(id: number): Promise<void> {
+export async function resolveFlockMovementAsCountAdjustment(farm: FarmCode, id: number): Promise<void> {
   await pool.query(
     `UPDATE flock_movements
         SET movement_type = 'count_adjustment',
@@ -138,6 +140,6 @@ export async function resolveFlockMovementAsCountAdjustment(id: number): Promise
             needs_review = false,
             reviewed_by_owner = true
       WHERE id = $1 AND farm_code = $2`,
-    [id, ACTIVE_FARM]
+    [id, farm]
   );
 }

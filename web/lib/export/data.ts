@@ -1,13 +1,13 @@
 import { recipientLabel } from "@/lib/sales/recipients";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import { compareLabels } from "@/lib/naturalSort";
 import { loadCostInput } from "@/lib/costs/load";
-import { BAG_KG, monthEconomics, periodEconomics } from "@/lib/costs/engine";
-import { partialMonthWords } from "@/lib/costs/costWords";
+import { BAG_KG, costsNeverEntered, monthEconomics, periodEconomics } from "@/lib/costs/engine";
+import { farmAverages, neverEnteredNote, partialMonthWords } from "@/lib/costs/costWords";
 import { loadEngineInput } from "@/lib/analytics/load";
 import { buildCtx } from "@/lib/analytics/engine";
-import { hensHoused, housedOn } from "@/lib/analytics/henHoused";
+import { hensHoused, housedDayWords, housedOn } from "@/lib/analytics/henHoused";
 import { fcrOf } from "@/lib/analytics/fcr";
 import type { Dataset } from "./types";
 
@@ -21,7 +21,7 @@ const bounds = (month: string) => {
 };
 export const validMonth = (m: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
 
-export async function productionDataset(month: string): Promise<Dataset> {
+export async function productionDataset(farm: FarmCode, month: string): Promise<Dataset> {
   const { from, to } = bounds(month);
   const { rows } = await pool.query(
     `SELECT dp.date, dp.flock_internal_id AS fid, f.display_label AS flock, f.segment, dp.display_label_as_written AS reg, dp.bird_population AS birds,
@@ -29,16 +29,16 @@ export async function productionDataset(month: string): Promise<Dataset> {
        FROM daily_production dp JOIN flocks f USING (flock_internal_id)
       WHERE dp.farm_code = $1 AND dp.deleted_at IS NULL AND dp.date BETWEEN $2 AND $3
       ORDER BY dp.date`,
-    [ACTIVE_FARM, from, to]
+    [farm, from, to]
   );
   rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : compareLabels(a.flock, b.flock)));
   // V17: hens housed per flock-day (the breeder's definition; birds moved in or out counted, deaths, culls and sales not)
-  const ctx = buildCtx(await loadEngineInput());
+  const ctx = buildCtx(await loadEngineInput(farm));
   const housed = new Map<string, ReturnType<typeof hensHoused>>();
   const housedFor = (fid: string, d: string) => {
     if (!housed.has(fid)) housed.set(fid, hensHoused(ctx, fid));
     const h = housed.get(fid);
-    return h && d >= h.date ? { n: housedOn(ctx, h, d), standin: h.source === "standin" } : null;
+    return h && d >= h.date ? { n: housedOn(ctx, h, d), standin: h.source === "standin", date: h.date } : null;
   };
   return {
     name: "Daily production",
@@ -70,19 +70,19 @@ export async function productionDataset(month: string): Promise<Dataset> {
       eggsPerKg: r.feed_bags != null && r.feed_bags > 0 ? Math.round(((r.eggs_total ?? 0) / (r.feed_bags * BAG_KG)) * 100) / 100 : null,
       ...(() => {
         const h = housedFor(r.fid, String(r.date).slice(0, 10));
-        return { housed: h?.n ?? null, hh: h && h.n > 0 ? Math.round(((r.eggs_total ?? 0) / h.n) * 10000) / 100 : null, housedFrom: h ? (h.standin ? "stand-in: birds on 2 Jul 2026" : "register / owner") : "" };
+        return { housed: h?.n ?? null, hh: h && h.n > 0 ? Math.round(((r.eggs_total ?? 0) / h.n) * 10000) / 100 : null, housedFrom: h ? (h.standin ? `stand-in: birds on ${housedDayWords(h.date)}` : "register / owner") : "" };
       })(),
       ...(() => {
         const x = fcrOf(ctx, [{ date: String(r.date).slice(0, 10), flockId: r.fid, eggs: r.eggs_total, feed: r.feed_bags }]);
         return { gPerEgg: x.feedPerEggG, eggKg: x.eggKg > 0 ? x.eggKg : null, fcr: x.fcr, fcrStd: x.standardFcr };
       })(),
     })),
-    notes: ["HD % is calculated as eggs ÷ birds × 100 (not the supervisor's written %).", "Group = Main (big eggs, right page) or Young (small eggs, left page). The totals row adds every flock; filter the Group column for per-group numbers.", "Birds are the end-of-day count from the register.", `Eggs per kg feed = eggs ÷ (feed bags × ${BAG_KG} kg) for that flock and day; empty when the register has no feed figure (feed not recorded). The totals row pools the rows with feed: their eggs ÷ their feed, never an average of the rows.`, "Hen-housed % = eggs ÷ hens housed × 100 (the breeder's definition): hens housed are counted on the flock's first day in the register (BAB-9, 10, 11) or given by the owner; for flocks already laying when the app's data starts, the birds on 2 Jul 2026 are a stand-in. Birds moved in or out change the number from that day; deaths, culls and sales do not.", "Feed g per egg = feed kg × 1000 ÷ eggs (exact). FCR = feed kg ÷ egg kg, ESTIMATED: egg kg = eggs × the BV300 standard egg weight for the flock's age (unless a real weighing is stored); empty when there is no feed figure or no egg-weight reference (another breed, or past week 100 of the breeder's table). The totals row pools both (all feed ÷ all eggs or egg kg of the rows with feed)."],
+    notes: ["HD % is calculated as eggs ÷ birds × 100 (not the supervisor's written %).", "Group = Main (big eggs, right page) or Young (small eggs, left page). The totals row adds every flock; filter the Group column for per-group numbers.", "Birds are the end-of-day count from the register.", `Eggs per kg feed = eggs ÷ (feed bags × ${BAG_KG} kg) for that flock and day; empty when the register has no feed figure (feed not recorded). The totals row pools the rows with feed: their eggs ÷ their feed, never an average of the rows.`, `Hen-housed % = eggs ÷ hens housed × 100 (the breeder's definition): hens housed are counted on the flock's first day in the register (BAB-9, 10, 11) or given by the owner; for flocks already laying when the app's data starts, the birds on ${ctx.dates[0] ? housedDayWords(ctx.dates[0]) : "the first day in the app"} are a stand-in. Birds moved in or out change the number from that day; deaths, culls and sales do not.`, "Feed g per egg = feed kg × 1000 ÷ eggs (exact). FCR = feed kg ÷ egg kg, ESTIMATED: egg kg = eggs × the BV300 standard egg weight for the flock's age (unless a real weighing is stored); empty when there is no feed figure or no egg-weight reference (another breed, or past week 100 of the breeder's table). The totals row pools both (all feed ÷ all eggs or egg kg of the rows with feed)."],
     formulas: { hd: (row) => `IF(E${row}>0,ROUND(H${row}/E${row}*100,2),"")`, eggsPerKg: (row) => `IF(AND(ISNUMBER(G${row}),G${row}>0),ROUND(H${row}/(G${row}*${BAG_KG}),2),"")`, hh: (row) => `IF(AND(ISNUMBER(K${row}),K${row}>0),ROUND(H${row}/K${row}*100,2),"")`, gPerEgg: (row) => `IF(AND(ISNUMBER(G${row}),G${row}>0,H${row}>0),G${row}*${BAG_KG}*1000/H${row},"")`, fcr: (row) => `IF(AND(ISNUMBER(G${row}),ISNUMBER(O${row}),O${row}>0),G${row}*${BAG_KG}/O${row},"")` },
   };
 }
 
-export async function ledgerDataset(month: string): Promise<Dataset> {
+export async function ledgerDataset(farm: FarmCode, month: string): Promise<Dataset> {
   const { from, to } = bounds(month);
   const { rows } = await pool.query(
     `SELECT s.date, s.section, s.opening_balance_eggs AS opening, s.total_eggs_produced AS produced, s.closing_balance_eggs AS closing,
@@ -93,7 +93,7 @@ export async function ledgerDataset(month: string): Promise<Dataset> {
        FROM daily_egg_stock_summary s LEFT JOIN daily_egg_stock_entries e ON e.egg_stock_summary_id = s.id
       WHERE s.farm_code = $1 AND s.deleted_at IS NULL AND s.date BETWEEN $2 AND $3
       GROUP BY s.id ORDER BY s.date, s.section`,
-    [ACTIVE_FARM, from, to]
+    [farm, from, to]
   );
   return {
     name: "Egg ledger",
@@ -119,12 +119,12 @@ export async function ledgerDataset(month: string): Promise<Dataset> {
   };
 }
 
-export async function salesDataset(month: string): Promise<Dataset> {
+export async function salesDataset(farm: FarmCode, month: string): Promise<Dataset> {
   const { from, to } = bounds(month);
   const { rows } = await pool.query(
     `SELECT date, buyer_or_recipient AS buyer, grade, CASE transaction_type::text WHEN 'sale_farmfresh' THEN 'Farmfresh' WHEN 'other' THEN 'Local' WHEN 'local' THEN 'Local' ELSE transaction_type::text END AS type, eggs_quantity AS eggs, price_per_unit AS price, amount, recipient
        FROM sales WHERE farm_code = $1 AND date BETWEEN $2 AND $3 ORDER BY date, id`,
-    [ACTIVE_FARM, from, to]
+    [farm, from, to]
   );
   return {
     name: "Sales",
@@ -145,11 +145,12 @@ export async function salesDataset(month: string): Promise<Dataset> {
   };
 }
 
-export async function costsDataset(month: string): Promise<Dataset> {
-  const input = await loadCostInput();
+export async function costsDataset(farm: FarmCode, month: string): Promise<Dataset> {
+  const input = await loadCostInput(farm);
   const dates = [...new Set(input.prod.filter((p) => p.date.startsWith(month)).map((p) => p.date))].sort();
   const m = monthEconomics(input, month);
   const miss = (what: string) => m.missing.some((x) => x.startsWith(what));
+  const never = costsNeverEntered(input); // V22 A6: a cost never entered for this farm leaves every profit blank
   // V19 D3: every day whose costs are counted: days with rows, plus the other days so far (their share of the monthly costs)
   const dim = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
   const rows = periodEconomics(input, `${month}-01`, `${month}-${String(dim).padStart(2, "0")}`, dates).map((e) => {
@@ -161,18 +162,20 @@ export async function costsDataset(month: string): Promise<Dataset> {
       medicine: e.sources.medicine.source === "in_feed" && e.cost.medicine === 0 ? null : miss("medicines") && e.sources.medicine.source === "missing" ? null : r(e.cost.medicine),
       other: miss("other costs") ? null : r(e.cost.other), chicks: r(e.cost.chicks),
       extras: e.sources.topDressing.source === "entered" || e.sources.interest.source === "entered" ? r(e.cost.topDressing + e.cost.interest) : null,
-      total: r(e.cost.total), profit: r(e.profit),
+      total: r(e.cost.total), profit: never.length ? null : r(e.profit),
       note: [e.overheadOnly ? "no register rows: monthly costs only" : "", e.sources.electricity.source === "average" ? "electricity average" : "", e.sources.diesel.source === "average" ? "diesel average" : "", e.sources.miscellaneous.source === "average" ? "miscellaneous average" : "", e.sources.medicine.source === "in_feed" ? "medicines included in feed price" : ""].filter(Boolean).join("; ") || null,
     };
   });
+  const avg = farmAverages(input.settings, `${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, "0")}`);
   const notes = [
-    `ALL COST AND PROFIT FIGURES ARE ESTIMATES. Feed is exact: each shed's bags × ${BAG_KG} kg × its own price per kg that day (from 28 Nov 2026 the nutritionist's formula for the shed; before that, and for a shed without a formula, the farm default).`,
-    "Labour and electricity are the month's amount spread evenly over its days (a month without a bill uses the electricity average ₹40,000 from Nov 2026). Diesel entered counts on the day bought; a month without any diesel entry uses the diesel average ₹10,000. Miscellaneous (vaccines, repairs, transport, vet, anything else) is the average ₹30,000 a month. Each average is marked in the Note column. Packing is ₹ per tray sold (big and small eggs). Medicines and vaccines are inside the feed price from 28 Nov 2026. Interest and top dressing: not entered. The farm pays no rent.",
-    "Revenue is eggs SOLD that day at the saved sale prices, not eggs laid. Bird sales are not included. Chick purchase = chicks that arrived × the average price per chick (a setting, about ₹52), counted on the arrival day, i.e. in the month of arrival — it is NOT spread over the laying months.",
+    `ALL COST AND PROFIT FIGURES ARE ESTIMATES. Feed is exact: each shed's bags × ${BAG_KG} kg × its own price per kg that day (${(input.formulations ?? []).length ? "the nutritionist's formula for the shed from its date; before that, and for a shed without a formula, the farm default" : "the farm default: this farm has no feed formulas"}).`,
+    `Labour and electricity are the month's amount spread evenly over its days (a month without a bill uses the electricity average, ${avg.electricity}). Diesel entered counts on the day bought; a month without any diesel entry uses the diesel average (${avg.diesel}). Miscellaneous (vaccines, repairs, transport, vet, anything else) is the average ${avg.miscellaneous}. Each average is marked in the Note column. Packing is ₹ per tray sold (big and small eggs).${avg.medicinesInFeedFrom ? ` Medicines and vaccines are inside the feed price from ${avg.medicinesInFeedFrom}.` : ""} Interest and top dressing: not entered. There is no rent line.`,
+    "Revenue is eggs SOLD that day at the saved sale prices, not eggs laid. Bird sales are not included. Chick purchase = chicks that arrived × the average price per chick (a cost setting), counted on the arrival day, i.e. in the month of arrival — it is NOT spread over the laying months.",
   ];
   if (m.missing.length) notes.push(`NOT ENTERED (blank above where it is a whole column; the cost total is 'so far', understated, and the profit overstated): ${m.missing.join(", ")}.`);
   if (m.costDays < m.daysInMonth) notes.push(`TO DATE, not the full month: ${m.days} days have register rows. ${partialMonthWords(m.sources, input.today ?? null).join(" ")}`);
   if (m.unpricedEggsSold > 0) notes.push(`${m.unpricedEggsSold} eggs were sold without a BAFTA rate, so revenue is incomplete.`);
+  if (never.length) notes.push(neverEnteredNote(never));
   return {
     name: "Costs and profit",
     title: `Costs and profit ${month} (estimate)`,
@@ -192,13 +195,13 @@ export async function costsDataset(month: string): Promise<Dataset> {
       { key: "chicks", header: "Chick purchase ₹ (avg 52)", type: "num", width: 16, total: true },
       { key: "extras", header: "Top dressing and interest ₹ (empty = not entered)", type: "num", width: 16, total: true },
       { key: "total", header: "Total cost ₹", type: "num", width: 13, total: true },
-      { key: "profit", header: "Estimated profit ₹", type: "num", width: 16, total: true },
+      { key: "profit", header: "Estimated profit ₹", type: "num", width: 16, total: !never.length },
       { key: "note", header: "Note (averages, no register rows)", type: "text", width: 50 },
     ],
     rows,
     notes,
     // columns: D revenue, E feed … M chicks, N top dressing and interest, O total, P profit
-    formulas: { total: (row) => `SUM(E${row}:N${row})`, profit: (row) => `D${row}-O${row}` },
+    formulas: { total: (row) => `SUM(E${row}:N${row})`, ...(never.length ? {} : { profit: (row: number) => `D${row}-O${row}` }) },
   };
 }
 

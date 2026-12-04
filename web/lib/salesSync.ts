@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { EntryCategory, EggStockSection } from "./eggstock-types";
-import { ACTIVE_FARM } from "./farm";
+import { FARMS, type FarmCode } from "./farm";
 import { rateFor } from "./rates/lookup";
 import { classifySale, salePrice, type SaleKind } from "./rates/parse";
 import { recipientFor } from "./sales/recipients";
@@ -31,8 +31,9 @@ function buyerFromLabel(label: string): string {
 // sales.transaction_type gained the member 'local' for it (migration 0033).
 // Local sales are stored the way the owner's corrected rows already are: transaction_type 'other', buyer "Local"
 // (V9: the 15 and 24 Sep corrections). The enum member 'local' still exists and is treated as local everywhere.
-function transactionTypeFor(kind: SaleKind): string {
-  return kind === "farmfresh" ? "sale_farmfresh" : "other";
+// V22c: per farm (lib/farm.ts localSaleType): Yash farm 'other' as above, Anil farm 'local' as its stored rows.
+function transactionTypeFor(kind: SaleKind, farmCode: FarmCode): string {
+  return kind === "farmfresh" ? "sale_farmfresh" : FARMS[farmCode].localSaleType;
 }
 
 // A generic ledger word ("Buy", "Sale", "local") says nothing about WHO bought;
@@ -58,7 +59,7 @@ export async function syncSaleForEntry(
   entry: LedgerEntryForSalesSync,
   date: string,
   section: EggStockSection,
-  farmCode: string = ACTIVE_FARM
+  farmCode: FarmCode
 ): Promise<void> {
   const isSale = entry.category === "sale" || entry.category === "local_sale";
   if (isSale) {
@@ -74,7 +75,8 @@ export async function syncSaleForEntry(
         [entry.linkedSaleId, date, qty, section]
       );
     } else {
-      const kind = classifySale({ category: entry.category, label: entry.labelAsWritten, eggs: qty });
+      // V22c: a sale line in either ledger (big or small eggs) gets its sales row on both farms (small eggs are revenue too)
+      const kind = classifySale({ category: entry.category, label: entry.labelAsWritten, eggs: qty, farm: farmCode });
       // Price from that day's BAFTA rate; a day without its own rate reuses the
       // previous day's for up to 3 days ("rate not updated" on the Sales page);
       // beyond that the row is created unpriced rather than guessed.
@@ -83,7 +85,7 @@ export async function syncSaleForEntry(
       const { rows } = await client.query(
         `INSERT INTO sales (date, farm_code, source_ledger_entry_id, transaction_type, buyer_or_recipient, eggs_quantity, grade, price_per_unit, amount, recipient)
          VALUES ($1,$2,$3,$4::sales_transaction_type,$5,$6,$7,$8,$9,$10) RETURNING id`,
-        [date, farmCode, entry.id, transactionTypeFor(kind), buyerFor(kind, entry.labelAsWritten), qty, section, price, price != null ? Math.round(qty * price * 100) / 100 : null, recipientFor(kind, entry.labelAsWritten)]
+        [date, farmCode, entry.id, transactionTypeFor(kind, farmCode), buyerFor(kind, entry.labelAsWritten), qty, section, price, price != null ? Math.round(qty * price * 100) / 100 : null, recipientFor(kind, entry.labelAsWritten)]
       );
       await client.query(`UPDATE daily_egg_stock_entries SET linked_sale_id = $2 WHERE id = $1`, [entry.id, rows[0].id]);
     }
@@ -105,7 +107,7 @@ export async function createSaleForEntryAs(
   date: string,
   section: EggStockSection,
   kind: SaleKind,
-  farmCode: string = ACTIVE_FARM
+  farmCode: FarmCode
 ): Promise<{ saleId: number; price: number | null; rateDate: string | null }> {
   if (entry.linkedSaleId) {
     await client.query(`UPDATE daily_egg_stock_entries SET linked_sale_id = NULL WHERE id = $1`, [entry.id]);
@@ -117,7 +119,7 @@ export async function createSaleForEntryAs(
   const { rows } = await client.query(
     `INSERT INTO sales (date, farm_code, source_ledger_entry_id, transaction_type, buyer_or_recipient, eggs_quantity, grade, price_per_unit, amount, recipient)
      VALUES ($1,$2,$3,$4::sales_transaction_type,$5,$6,$7,$8,$9,$10) RETURNING id`,
-    [date, farmCode, entry.id, transactionTypeFor(kind), buyerFor(kind, entry.labelAsWritten), qty, section, price, price != null ? Math.round(qty * price * 100) / 100 : null, recipientFor(kind, entry.labelAsWritten)]
+    [date, farmCode, entry.id, transactionTypeFor(kind, farmCode), buyerFor(kind, entry.labelAsWritten), qty, section, price, price != null ? Math.round(qty * price * 100) / 100 : null, recipientFor(kind, entry.labelAsWritten)]
   );
   await client.query(`UPDATE daily_egg_stock_entries SET linked_sale_id = $2 WHERE id = $1`, [entry.id, rows[0].id]);
   return { saleId: Number(rows[0].id), price, rateDate: rate ? rate.rateDate : null };

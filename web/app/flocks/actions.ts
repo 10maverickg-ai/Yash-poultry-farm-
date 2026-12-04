@@ -1,9 +1,10 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { pool, withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import {
   type ActionState,
   errorMessage,
@@ -29,20 +30,23 @@ export async function createFlock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const displayLabel = optStr(formData, "display_label");
     if (!displayLabel) throw new Error("Display label is required");
     const placementDate = optDate(formData, "placement_date");
     const labelFrom = placementDate ?? new Date().toISOString().slice(0, 10);
 
     await withTransaction(async (client) => {
+      // V22b: one active flock per label. A flock kept in two sheds (Anil farm's BAB-II in sheds 5 and 2) is ONE flock with
+      // ONE daily row whose shed reads "5+2"; V22's second row per shed is withdrawn (the real register is kept that way).
       const { rows } = await client.query(
         `SELECT 1 FROM flocks
           WHERE farm_code = $1 AND display_label = $2 AND status = 'active'`,
-        [ACTIVE_FARM, displayLabel]
+        [farm, displayLabel]
       );
       if (rows.length > 0)
         throw new Error(
-          `An active flock already uses label "${displayLabel}" — use the renumbering form if labels are shifting`
+          `An active flock already uses label "${displayLabel}". A flock kept in two sheds is one flock: its daily row carries both sheds (like 5+2). Use the renumbering form if labels are shifting.`
         );
 
       const inserted = await client.query(
@@ -52,7 +56,7 @@ export async function createFlock(
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
          RETURNING flock_internal_id`,
         [
-          ACTIVE_FARM,
+          farm,
           displayLabel,
           optStr(formData, "breed"),
           placementDate,
@@ -90,13 +94,14 @@ export async function updateFlock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const displayLabel = optStr(formData, "display_label");
     if (!displayLabel) throw new Error("Display label is required");
 
     await withTransaction(async (client) => {
       const { rows } = await client.query(
-        `SELECT display_label FROM flocks WHERE flock_internal_id = $1 FOR UPDATE`,
-        [flockId]
+        `SELECT display_label FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2 FOR UPDATE`,
+        [flockId, farm]
       );
       if (rows.length === 0) throw new Error("Flock not found");
       const oldLabel: string = rows[0].display_label;
@@ -109,7 +114,7 @@ export async function updateFlock(
                 current_shed = $9, notes = $10,
                 placement_is_chick_date = $11,
                 placement_date_confirmed = CASE WHEN $12 THEN true ELSE placement_date_confirmed END
-          WHERE flock_internal_id = $1`,
+          WHERE flock_internal_id = $1 AND farm_code = $13`,
         [
           flockId,
           displayLabel,
@@ -123,6 +128,7 @@ export async function updateFlock(
           optStr(formData, "notes"),
           formData.get("placement_is_chick_date") === "on",
           formData.get("placement_date_confirmed") === "on",
+          farm,
         ]
       );
 
@@ -152,6 +158,7 @@ export async function transitionStage(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const newStage = optStr(formData, "new_stage");
     const transitionDate = optDate(formData, "transition_date");
     if (!newStage || !transitionDate)
@@ -159,8 +166,8 @@ export async function transitionStage(
 
     await withTransaction(async (client) => {
       const { rows } = await client.query(
-        `SELECT current_stage FROM flocks WHERE flock_internal_id = $1 FOR UPDATE`,
-        [flockId]
+        `SELECT current_stage FROM flocks WHERE flock_internal_id = $1 AND farm_code = $2 FOR UPDATE`,
+        [flockId, farm]
       );
       if (rows.length === 0) throw new Error("Flock not found");
       const prev: string | null = rows[0].current_stage;
@@ -178,13 +185,13 @@ export async function transitionStage(
                   stage_transition_dates =
                       coalesce(stage_transition_dates, '{}'::jsonb)
                       || jsonb_build_object($3::text, $4::text)
-            WHERE flock_internal_id = $1`,
-          [flockId, newStage, `${prev}_to_${newStage}`, transitionDate]
+            WHERE flock_internal_id = $1 AND farm_code = $5`,
+          [flockId, newStage, `${prev}_to_${newStage}`, transitionDate, farm]
         );
       } else {
         await client.query(
-          `UPDATE flocks SET current_stage = $2 WHERE flock_internal_id = $1`,
-          [flockId, newStage]
+          `UPDATE flocks SET current_stage = $2 WHERE flock_internal_id = $1 AND farm_code = $3`,
+          [flockId, newStage, farm]
         );
       }
     });
@@ -205,6 +212,7 @@ export async function correctStage(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const newStage = optStr(formData, "corrected_stage");
     if (!newStage || !STAGE_ORDER.includes(newStage as (typeof STAGE_ORDER)[number]))
       throw new Error("Choose the correct stage");
@@ -215,8 +223,8 @@ export async function correctStage(
 
     const res = await pool.query(
       `UPDATE flocks SET current_stage = $2
-        WHERE flock_internal_id = $1 AND status = 'active'`,
-      [flockId, newStage]
+        WHERE flock_internal_id = $1 AND status = 'active' AND farm_code = $3`,
+      [flockId, newStage, farm]
     );
     if (res.rowCount === 0) throw new Error("Flock not found or not active");
   } catch (err) {
@@ -236,6 +244,7 @@ export async function depleteFlock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const depletionDate = optDate(formData, "depletion_date");
     if (!depletionDate) throw new Error("Depletion date is required");
 
@@ -243,8 +252,8 @@ export async function depleteFlock(
       const res = await client.query(
         `UPDATE flocks
             SET status = 'depleted', depletion_date = $2
-          WHERE flock_internal_id = $1 AND status = 'active'`,
-        [flockId, depletionDate]
+          WHERE flock_internal_id = $1 AND status = 'active' AND farm_code = $3`,
+        [flockId, depletionDate, farm]
       );
       if (res.rowCount === 0) throw new Error("Flock not found or already depleted");
       await client.query(
@@ -272,6 +281,7 @@ export async function renumberFlocks(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     const effectiveFrom = optDate(formData, "effective_from");
     if (!effectiveFrom) throw new Error("Effective date is required");
 
@@ -293,7 +303,7 @@ export async function renumberFlocks(
       const { rows: active } = await client.query(
         `SELECT flock_internal_id, display_label FROM flocks
           WHERE farm_code = $1 AND status = 'active' FOR UPDATE`,
-        [ACTIVE_FARM]
+        [farm]
       );
       const currentById = new Map<string, string>(
         active.map((r) => [r.flock_internal_id, r.display_label])

@@ -19,7 +19,7 @@ function Read({ value, check, extra }: { value: React.ReactNode; check: React.Re
   );
 }
 
-function Item({ item }: { item: ReviewItem }) {
+function Item({ item, otherFarm }: { item: ReviewItem; otherFarm: string }) {
   switch (item.kind) {
     case "production": {
       const c = item.cells;
@@ -87,8 +87,8 @@ function Item({ item }: { item: ReviewItem }) {
           <p className="muted" style={{ margin: 0 }}>What is it? Tap one — it fixes the ledger line{item.amount != null && item.amount < 0 ? " and, for a sale, creates the sale at that day's rate (Farmfresh = rate − ₹0.03, local = rate + ₹0.01)" : ""}.</p>
           <div className="fr-answers fr-quick">
             {(item.amount != null && item.amount > 0
-              ? ([["addition", "Late eggs of our own flocks"], ["anil", "Eggs from Anil farm"], ["other", "Something else"]] as const)
-              : ([["sale", "Farmfresh sale"], ["local_sale", "Local sale"], ["breakage", "Breakage"], ["labour_take", "Labour took them"], ["anil", "Given to Anil farm"], ["other", "Something else"]] as const)
+              ? ([["addition", "Late eggs of our own flocks"], ["anil", `Eggs from ${otherFarm}`], ["other", "Something else"]] as const)
+              : ([["sale", "Farmfresh sale"], ["local_sale", "Local sale"], ["breakage", "Breakage"], ["labour_take", "Labour took them"], ["anil", `Given to ${otherFarm}`], ["other", "Something else"]] as const)
             ).map(([k, label]) => (
               <form key={k} action={answerEggEntry.bind(null, item.id, k)}>
                 <button type="submit" className="btn-secondary">{label}</button>
@@ -121,6 +121,7 @@ function Item({ item }: { item: ReviewItem }) {
             id={item.id}
             birdsChange={item.change}
             others={item.others.map((o) => ({ id: o.id, label: o.tag ? `${o.label} (${o.tag})` : o.label }))}
+            otherFarm={otherFarm}
           />
         </div>
       );
@@ -146,9 +147,12 @@ function Item({ item }: { item: ReviewItem }) {
 export function FlagReviewByDay({
   days,
   otherOpen,
+  otherFarm,
 }: {
   days: ReviewDay[];
   otherOpen: { unresolved: number; ledgerIssues: number };
+  /** V22: the other farm's name, for "Given to …" / "Came from …" */
+  otherFarm: string;
 }) {
   const total = days.reduce((s, d) => s + d.items.length, 0);
   return (
@@ -175,7 +179,7 @@ export function FlagReviewByDay({
             </a>
           )}
           {d.items.map((item) => (
-            <Item key={`${item.kind}-${item.id}`} item={item} />
+            <Item key={`${item.kind}-${item.id}`} item={item} otherFarm={otherFarm} />
           ))}
         </section>
       ))}

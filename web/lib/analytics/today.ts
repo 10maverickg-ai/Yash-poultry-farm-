@@ -5,7 +5,7 @@ import { forecastAlerts } from "./heat";
 import { todayIST } from "@/lib/weather/openMeteo";
 import {
   flockCards,
-  SEGMENT_NAME,
+  segmentName,
   watchList,
   type AlertKind,
   type Ctx,
@@ -13,6 +13,7 @@ import {
   type FlockHealth,
   flockHealth,
   type Segment,
+  feedStockWords,
 } from "./engine";
 import { allSegmentPanels } from "./segments";
 import type { PeriodExtras } from "./period";
@@ -79,7 +80,7 @@ export function buildToday(
   for (const p of panels) {
     if (!p.hasData) continue;
     const g = p.segment;
-    const name = SEGMENT_NAME[g];
+    const name = segmentName(ctx, g);
     const mine = cards.filter((c) => c.segment === g);
     const onTarget = mine.filter((c) => c.status === "green");
     // ---- right
@@ -105,8 +106,10 @@ export function buildToday(
       right.push({ id: `mort-${g}`, title: `Deaths are low in the ${g === "main" ? "main" : "young"} flocks.`, detail: `${n1(p.deathsPerDay7)} deaths a day; ${p.mortPct7.toFixed(2)}% of the birds in 7 days.`, href: `/analytics?date=${asOf}`, group: g });
     }
     if (p.alerts.length === 0) right.push({ id: `noalert-${g}`, title: `No alerts for the ${g === "main" ? "main" : "young"} flocks today.`, href: `/analytics?date=${asOf}#alerts`, group: g });
-    if (p.stock && p.stock.days <= 4) right.push({ id: `stock-${g}`, title: `${g === "main" ? "Big" : "Small"} egg stock is ${n1(p.stock.days)} days of laying — eggs are moving.`, detail: `${n0(p.stock.closing)} eggs in the ledger.`, href: `/egg-stock?date=${asOf}`, group: g });
-    if (g === "main" && p.feed.daysLeft != null && p.feed.daysLeft >= 1) right.push({ id: "feed-ok", title: `Feed stock is ${n1(p.feed.daysLeft)} days.`, detail: "The mill delivers every day, so about 1 day in stock is normal.", href: "/feed-bag-stock", group: g });
+    if (p.stock && p.stock.days <= 4) right.push({ id: `stock-${g}`, title: `${p.wholeFarmLedgers ? "Egg stock" : g === "main" ? "Big egg stock" : "Small egg stock"} is ${n1(p.stock.days)} days of laying — eggs are moving.`, detail: `${n0(p.stock.closing)} eggs in the ledger.`, href: `/egg-stock?date=${asOf}`, group: g });
+    if (g === "main" && p.feed.daysLeft != null && p.feed.daysLeft >= 1) right.push(p.feed.daysLeftStock
+      ? { id: "feed-ok", title: `${feedStockWords(p.feed.daysLeftStock)} stock is ${n1(p.feed.daysLeft)} days.`, detail: "The lowest of the farm's feed stocks; the others have more.", href: "/feed-bag-stock", group: g }
+      : { id: "feed-ok", title: `Feed stock is ${n1(p.feed.daysLeft)} days.`, detail: "The mill delivers every day, so about 1 day in stock is normal.", href: "/feed-bag-stock", group: g });
 
     // ---- wrong now
     // flock health (V12): deaths above usual 2 days running AND eggs falling more than 5% in a week. Shown while it lasts (one item per
@@ -165,7 +168,7 @@ export function buildToday(
       const item: TodayItem = {
         id: `deaths-${d.status}-${c.flockId}`,
         title: `${c.label}: ${d.status === "red" ? "many more birds are dying than usual" : "a few more birds are dying than usual"} (${n2(d.weekPct)}% this week).`,
-        detail: `${d.usual != null ? `Our usual is ${n2(d.usual)}% a week (${d.seasonLabel}); ` : `Our usual is not learned yet, so the starting limits apply (amber ${n2(d.amber)}%, red ${n2(d.red)}%); `}the breeder's book says ${d.bookPct != null ? n2(d.bookPct) + "%" : "–"}.${c.heatNote ? ` ${c.heatNote[0].toUpperCase()}${c.heatNote.slice(1)}.` : ""}`,
+        detail: `${d.usual != null ? `Our usual is ${n2(d.usual)}% a week (${d.seasonLabel}); ` : `Our usual is not learned yet, so the starting limits apply (amber ${n2(d.amber)}%, red ${n2(d.red)}%); `}${d.bookPct != null ? `the breeder's book says ${n2(d.bookPct)}%` : ctx.flockById.get(c.flockId)?.breed ? "the breeder's book says –" : "breed not set, so it is not compared with a breeder's book (set the breed on the Flocks screen)"}.${c.heatNote ? ` ${c.heatNote[0].toUpperCase()}${c.heatNote.slice(1)}.` : ""}`,
         href: flockHref(c),
         group: g,
       };
@@ -177,7 +180,7 @@ export function buildToday(
       soon.push({ id: `amber-${c.flockId}`, title: `${c.label} is a little below our realistic target.`, detail: c.statusNote, href: flockHref(c), group: g });
     }
     if (p.stock && p.stock.days > 4) {
-      soon.push({ id: `stock-high-${g}`, title: `${g === "main" ? "Big" : "Small"} eggs are building up: ${n1(p.stock.days)} days of laying in stock.`, detail: `${n0(p.stock.closing)} eggs. Sell or collect soon.`, href: `/egg-stock?date=${asOf}`, group: g });
+      soon.push({ id: `stock-high-${g}`, title: `${p.wholeFarmLedgers ? "Eggs" : g === "main" ? "Big eggs" : "Small eggs"} are building up: ${n1(p.stock.days)} days of laying in stock.`, detail: `${n0(p.stock.closing)} eggs. Sell or collect soon.`, href: `/egg-stock?date=${asOf}`, group: g });
     }
     if (g === "main" && p.feed.daysLeft != null && p.feed.daysLeft < 1) {
       soon.push({ id: "feed-low", title: `Feed will run out in about ${n1(p.feed.daysLeft)} days without a delivery.`, detail: `About ${n0(p.feed.bagsPerDay7)} bags a day are used (average of the last 7 days).`, href: "/feed-bag-stock", group: g });

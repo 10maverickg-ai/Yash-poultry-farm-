@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import type { FarmCode } from "@/lib/farm";
 import type { DateFilter } from "@/lib/records";
 import { plainFlagReason } from "@/lib/plainReason";
 import {
@@ -93,7 +93,7 @@ function focusOf(reason: string): "feed" | "eggs" | "mortality" | "birds" | null
   return null;
 }
 
-export async function loadFlagReview(filter: DateFilter = {}): Promise<{ days: ReviewDay[]; otherOpen: { unresolved: number; ledgerIssues: number } }> {
+export async function loadFlagReview(farm: FarmCode, filter: DateFilter = {}): Promise<{ days: ReviewDay[]; otherOpen: { unresolved: number; ledgerIssues: number } }> {
   const from = filter.from ?? null;
   const to = filter.to ?? null;
   const [prod, movements, entries, summaries, pageIssues, flocks, unresolved, ledgerIssues] = await Promise.all([
@@ -103,14 +103,14 @@ export async function loadFlagReview(filter: DateFilter = {}): Promise<{ days: R
          FROM daily_production
         WHERE farm_code = $1 AND flagged AND NOT reviewed_by_owner AND deleted_at IS NULL
           AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)`,
-      [ACTIVE_FARM, from, to]
+      [farm, from, to]
     ),
     pool.query(
       `SELECT id, date, flock_internal_id, birds_change, movement_type, register_note
          FROM flock_movements
         WHERE farm_code = $1 AND needs_review AND NOT reviewed_by_owner
           AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)`,
-      [ACTIVE_FARM, from, to]
+      [farm, from, to]
     ),
     pool.query(
       `SELECT e.id, s.date, s.section, e.label_as_written, e.category, e.amount_eggs, e.flag_reason
@@ -118,30 +118,30 @@ export async function loadFlagReview(filter: DateFilter = {}): Promise<{ days: R
          JOIN daily_egg_stock_summary s ON s.id = e.egg_stock_summary_id
         WHERE s.farm_code = $1 AND s.deleted_at IS NULL AND e.flagged AND NOT e.reviewed_by_owner
           AND ($2::date IS NULL OR s.date >= $2) AND ($3::date IS NULL OR s.date <= $3)`,
-      [ACTIVE_FARM, from, to]
+      [farm, from, to]
     ),
     pool.query(
       `SELECT id, date, section, opening_balance_eggs, closing_balance_eggs, reviewed_by_owner
          FROM daily_egg_stock_summary
         WHERE farm_code = $1 AND deleted_at IS NULL`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT id, date, issue_text FROM daily_production_page_issues
         WHERE farm_code = $1 AND NOT reviewed_by_owner AND deleted_at IS NULL
           AND ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)`,
-      [ACTIVE_FARM, from, to]
+      [farm, from, to]
     ),
-    pool.query(`SELECT flock_internal_id, display_label, placement_date FROM flocks WHERE farm_code = $1`, [ACTIVE_FARM]),
+    pool.query(`SELECT flock_internal_id, display_label, placement_date FROM flocks WHERE farm_code = $1`, [farm]),
     pool.query(
       `SELECT count(*)::int AS n FROM unresolved_extractions
         WHERE farm_code = $1 AND resolved_at IS NULL AND deleted_at IS NULL`,
-      [ACTIVE_FARM]
+      [farm]
     ),
     pool.query(
       `SELECT count(*)::int AS n FROM ledger_extraction_issues
         WHERE farm_code = $1 AND NOT reviewed_by_owner AND deleted_at IS NULL`,
-      [ACTIVE_FARM]
+      [farm]
     ),
   ]);
 
@@ -159,7 +159,7 @@ export async function loadFlagReview(filter: DateFilter = {}): Promise<{ days: R
            FROM daily_production
           WHERE farm_code = $1 AND deleted_at IS NULL AND flock_internal_id = ANY($2::uuid[])
           ORDER BY date`,
-        [ACTIVE_FARM, flockIds]
+        [farm, flockIds]
       )
     : { rows: [] as { flock_internal_id: string; date: string; label: string; bird_population: number | null }[] };
 
@@ -170,7 +170,7 @@ export async function loadFlagReview(filter: DateFilter = {}): Promise<{ days: R
            FROM daily_production
           WHERE farm_code = $1 AND deleted_at IS NULL AND date = ANY($2::date[])
           ORDER BY display_label_as_written`,
-        [ACTIVE_FARM, movementDates]
+        [farm, movementDates]
       )
     : { rows: [] as { date: string; flock_internal_id: string; label: string }[] };
 
@@ -265,7 +265,7 @@ export async function loadFlagReview(filter: DateFilter = {}): Promise<{ days: R
     ? await pool.query(
         `SELECT date, max(source_photo_url) AS url FROM daily_production
           WHERE farm_code = $1 AND deleted_at IS NULL AND date = ANY($2::date[]) AND source_photo_url IS NOT NULL GROUP BY date`,
-        [ACTIVE_FARM, [...byDay.keys()]]
+        [farm, [...byDay.keys()]]
       )
     : { rows: [] as { date: string; url: string }[] };
   const photoByDate = new Map<string, string>(photos.rows.map((r) => [r.date, r.url]));

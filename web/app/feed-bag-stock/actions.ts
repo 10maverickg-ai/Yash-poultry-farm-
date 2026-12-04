@@ -1,9 +1,13 @@
 "use server";
 
+import { writeFarm } from "@/lib/farmRequest";
+import { FARMS } from "@/lib/farm";
+import { assertFlocksOnFarm } from "@/lib/flocks";
+import { isFeedStock } from "@/lib/feedStocks";
+
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { withTransaction } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
 import { type ActionState, errorMessage, formValues, optInt, optStr } from "@/lib/forms";
 import { reconcileManualEdit } from "@/lib/extraction/pipeline";
 
@@ -42,6 +46,7 @@ export async function saveFeedBagStock(
   formData: FormData
 ): Promise<ActionState> {
   try {
+    const farm = await writeFarm();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid date");
     const groupCount = optInt(formData, "group_count") ?? 0;
 
@@ -76,6 +81,11 @@ export async function saveFeedBagStock(
         const consumed = optInt(formData, `consumed_${i}`);
         const mill = optInt(formData, `mill_${i}`);
         const shed = optInt(formData, `shed_${i}`);
+        // V22 B: a farm's own stock cards (Anil farm: Layer, New bird, Chick, Grower) start pre-named; one left blank is not
+        // entered, so no empty row is saved for it
+        if (FARMS[farm].feedStocks.includes(groupName) && linkedFlockIds.length === 0 &&
+            [opening, produced, total, consumed, mill, shed, optInt(formData, `closing_${i}`)].every((v) => v == null)) continue;
+        await assertFlocksOnFarm(client, farm, linkedFlockIds);
         const closing = optInt(formData, `closing_${i}`);
 
         const { rows: existingRows } = await client.query(
@@ -89,7 +99,7 @@ export async function saveFeedBagStock(
                   auto_correction_note
              FROM daily_feed_bag_stock
             WHERE farm_code = $1 AND flock_group = $2 AND date = $3 AND deleted_at IS NULL`,
-          [ACTIVE_FARM, groupName, date]
+          [farm, groupName, date]
         );
         const existing = existingRows[0] as
           | {
@@ -166,7 +176,7 @@ export async function saveFeedBagStock(
                reviewed_by_owner    = false
            RETURNING id`,
           [
-            date, ACTIVE_FARM, groupName,
+            date, farm, groupName,
             opening, openingOriginal,
             produced, producedOriginal,
             total, totalOriginal,
@@ -191,19 +201,24 @@ export async function saveFeedBagStock(
           );
         }
 
+        // V22b: a separate stock (Anil farm) is not compared box by box with its flock rows: Layer + New bird are compared
+        // together (the Analytics feed check and this screen's line), Grower and Chick not at all. So the SQL check's
+        // "ledger and flock rows disagree" reason is dropped for a stock; every other reason (the box's own arithmetic,
+        // opening vs yesterday) stays. Any other group (Yash farm's box) keeps every reason, as before.
         await client.query(
           `UPDATE daily_feed_bag_stock
               SET flagged = cardinality(v.reasons) > 0,
                   flag_reason = nullif(array_to_string(v.reasons, '; '), '')
-             FROM (SELECT fn_validate_feed_bag_stock($1) AS reasons) v
+             FROM (SELECT array(SELECT x FROM unnest(fn_validate_feed_bag_stock($1)) AS x
+                                 WHERE NOT ($2 AND x LIKE 'ledger and flock rows disagree%')) AS reasons) v
             WHERE id = $1`,
-          [groupId]
+          [groupId, isFeedStock(groupName)]
         );
         savedCount += 1;
       }
 
       if (savedCount === 0)
-        throw new Error("Nothing to save — every group card is unnamed");
+        throw new Error("Nothing to save: every card is blank or has no name. Type the numbers for at least one feed stock, then press Save.");
     });
   } catch (err) {
     return { error: errorMessage(err), values: formValues(formData) };

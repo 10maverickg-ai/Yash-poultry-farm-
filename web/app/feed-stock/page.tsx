@@ -1,3 +1,6 @@
+import { SavedBanner } from "@/components/SavedBanner";
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { getFeedStockSheet } from "@/lib/feed";
 import { FeedStockForm } from "@/components/FeedStockForm";
 
@@ -14,9 +17,11 @@ export default async function FeedStockPage({
 }: {
   searchParams: Promise<{ date?: string; saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/feed-stock" />;
   const sp = await searchParams;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : todayISO();
-  const slots = await getFeedStockSheet(date);
+  const slots = await getFeedStockSheet(farm, date);
 
   return (
     <>
@@ -38,9 +43,9 @@ export default async function FeedStockPage({
       </form>
 
       {sp.saved && (
-        <div className="saved-banner">
+        <SavedBanner farm={farm}>
           Saved. Balance mismatches are flagged on the material row.
-        </div>
+        </SavedBanner>
       )}
 
       <FeedStockForm key={date} date={date} slots={slots} />

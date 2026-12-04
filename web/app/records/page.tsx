@@ -4,6 +4,9 @@ import {
   listFeedStockRecords,
   listProductionRecords,
 } from "@/lib/records";
+import type { FarmCode } from "@/lib/farm";
+import { getFarmChoice } from "@/lib/farmRequest";
+import { BothRecords } from "./BothRecords";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +41,9 @@ export default async function RecordsPage({
   searchParams: Promise<{ table?: string }>;
 }) {
   const sp = await searchParams;
+  const choice = await getFarmChoice();
+  if (choice === "ALL") return <BothRecords />;
+  const farm = choice;
   const tab: TabKey = (TABS.find((t) => t.key === sp.table)?.key ??
     "production") as TabKey;
 
@@ -60,15 +66,15 @@ export default async function RecordsPage({
         ))}
       </div>
 
-      {tab === "production" && <ProductionTable />}
-      {tab === "egg-stock" && <EggStockTable />}
-      {tab === "feed" && <FeedTable />}
+      {tab === "production" && <ProductionTable farm={farm} />}
+      {tab === "egg-stock" && <EggStockTable farm={farm} />}
+      {tab === "feed" && <FeedTable farm={farm} />}
     </>
   );
 }
 
-async function ProductionTable() {
-  const rows = await listProductionRecords();
+async function ProductionTable({ farm }: { farm: FarmCode }) {
+  const rows = await listProductionRecords(farm);
   if (rows.length === 0)
     return <p className="card muted">No production entries yet.</p>;
   return (
@@ -109,8 +115,8 @@ async function ProductionTable() {
   );
 }
 
-async function EggStockTable() {
-  const rows = await listEggStockRecords();
+async function EggStockTable({ farm }: { farm: FarmCode }) {
+  const rows = await listEggStockRecords(farm);
   if (rows.length === 0)
     return <p className="card muted">No egg stock entries yet.</p>;
   return (
@@ -153,8 +159,8 @@ async function EggStockTable() {
   );
 }
 
-async function FeedTable() {
-  const rows = await listFeedStockRecords();
+async function FeedTable({ farm }: { farm: FarmCode }) {
+  const rows = await listFeedStockRecords(farm);
   if (rows.length === 0)
     return <p className="card muted">No feed stock entries yet.</p>;
   return (

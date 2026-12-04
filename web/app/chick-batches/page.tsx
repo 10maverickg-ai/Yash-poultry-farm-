@@ -1,3 +1,6 @@
+import { SavedBanner } from "@/components/SavedBanner";
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import { listChickBatches } from "@/lib/chickBatchLog";
 import { listSheds } from "@/lib/flocks";
 import { ChickBatchLogForm } from "@/components/ChickBatchLogForm";
@@ -11,8 +14,10 @@ export default async function ChickBatchesPage({
 }: {
   searchParams: Promise<{ saved?: string }>;
 }) {
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/chick-batches" />;
   const { saved } = await searchParams;
-  const [batches, sheds] = await Promise.all([listChickBatches(), listSheds()]);
+  const [batches, sheds] = await Promise.all([listChickBatches(farm), listSheds(farm)]);
 
   return (
     <>
@@ -22,7 +27,7 @@ export default async function ChickBatchesPage({
         number yet. Once a batch is numbered, create it properly in the Flock
         Register — nothing here converts automatically.
       </p>
-      {saved && <div className="saved-banner">Batch logged.</div>}
+      {saved && <SavedBanner farm={farm}>Batch logged.</SavedBanner>}
 
       {batches.length > 0 && (
         <div className="table-wrap">

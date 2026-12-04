@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pool } from "@/lib/db";
-import { ACTIVE_FARM } from "@/lib/farm";
+import { farmsOf, FARMS, isFarmCode } from "@/lib/farm";
+import { getFarmChoice } from "@/lib/farmRequest";
 import { breedKey } from "@/lib/analytics/engine";
 import { isPlaceholderDate } from "@/lib/ageWeeks";
 
@@ -30,15 +31,17 @@ export default async function KnowledgeEntryPage({ params }: { params: Promise<{
     byMetric.set(s.metric, list);
   }
   const hasHd = byMetric.has("hen_day_percent");
+  const choice = await getFarmChoice();
+  const tag = (code: unknown) => (choice === "ALL" && isFarmCode(code) ? `${FARMS[code].short} ` : "");
   const flocks = hasHd && e.breed
     ? await pool.query(
-        `SELECT f.display_label, f.breed, f.placement_date, f.placement_date_confirmed,
+        `SELECT f.farm_code, f.display_label, f.breed, f.placement_date, f.placement_date_confirmed,
                 (SELECT avg(hd) FROM (SELECT hd_percent AS hd FROM daily_production
                    WHERE flock_internal_id = f.flock_internal_id AND deleted_at IS NULL ORDER BY date DESC LIMIT 7) x) AS hd7
            FROM flocks f
-          WHERE f.farm_code = $1 AND f.status = 'active'
-          ORDER BY f.display_label`,
-        [ACTIVE_FARM]
+          WHERE f.farm_code = ANY($1::text[]) AND f.status = 'active'
+          ORDER BY f.farm_code DESC, f.display_label`,
+        [farmsOf(choice)]
       ).then((r) => ({ rows: r.rows.filter((f) => breedKey(f.breed) === breedKey(e.breed)) })) // "Bowan" and "Bovans White" are one breed
     : { rows: [] as { display_label: string; placement_date: string | null; placement_date_confirmed: boolean | null; hd7: string | null }[] };
   const hdStd = new Map((byMetric.get("hen_day_percent") ?? []).map((s) => [s.age, s.value]));
@@ -71,13 +74,13 @@ export default async function KnowledgeEntryPage({ params }: { params: Promise<{
             <ul className="an-list">
               {flocks.rows.map((f) => {
                 if (!f.placement_date || isPlaceholderDate(f.placement_date, f.placement_date_confirmed)) {
-                  return <li key={f.display_label}><b>{f.display_label}</b>: age unknown, no standard check (set the real placement date on the Flocks screen).</li>;
+                  return <li key={`${(f as { farm_code?: string }).farm_code}-${f.display_label}`}><b>{tag((f as { farm_code?: string }).farm_code)}{f.display_label}</b>: age unknown, no standard check (set the real placement date on the Flocks screen).</li>;
                 }
                 const age = Math.floor((Date.parse(today) - Date.parse(String(f.placement_date).slice(0, 10))) / 86400000 / 7);
                 const std = hdStd.get(age);
                 return (
-                  <li key={f.display_label}>
-                    <b>{f.display_label}</b>, week {age}:{" "}
+                  <li key={`${(f as { farm_code?: string }).farm_code}-${f.display_label}`}>
+                    <b>{tag((f as { farm_code?: string }).farm_code)}{f.display_label}</b>, week {age}:{" "}
                     {std == null ? "no reference loaded for this week" : `standard ${std}%`}
                     {f.hd7 != null ? `; last 7 rows average ${Number(f.hd7).toFixed(1)}%` : ""}
                   </li>

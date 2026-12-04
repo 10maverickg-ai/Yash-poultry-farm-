@@ -1,9 +1,12 @@
+import { housedDayWords } from "@/lib/analytics/henHoused";
 import Link from "next/link";
 import type { BoardEff } from "@/lib/analytics/feedEfficiency";
 import { fcrLabel, type BoardFcr } from "@/lib/analytics/fcr";
 import { EffTrendChart } from "@/components/PeriodCharts";
-import { SEGMENT_NAME, RAMP_DAYS, type Segment } from "@/lib/analytics/engine";
+import { SEGMENT_NAME, RAMP_DAYS, feedStockWords, type Segment } from "@/lib/analytics/engine";
 import type { SegmentPanel } from "@/lib/analytics/segments";
+import type { StockLine } from "@/lib/analytics/stocks";
+import { BAG_KG } from "@/lib/costs/engine";
 import type { FeedPair } from "@/lib/analytics/feed";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -11,6 +14,8 @@ const dm = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7))
 const span = (from: string | null, to: string | null) => (from && to ? (from === to ? dm(to) : `${dm(from)} – ${dm(to)}`) : "");
 
 const n0 = (x: number) => Math.round(x).toLocaleString("en-IN");
+// V22b: on a farm whose flocks can move between the pages (wholeFarmLedgers), a group is not "big eggs" or "small eggs"
+const panelName = (p: { segment: Segment; wholeFarmLedgers: boolean }) => (p.wholeFarmLedgers ? SEGMENT_NAME[p.segment].split(" (")[0] : SEGMENT_NAME[p.segment]);
 const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString("en-IN");
 const inr = (x: number) => `₹${n0(x)}`;
 
@@ -18,6 +23,16 @@ const WHAT: Record<Segment, string> = {
   main: "Right page of the register: mature flocks, big eggs. Feed is recorded for this group (the one feed box covers these flocks).",
   young: `Left page: young flocks still climbing to peak, small eggs. Feed is shown on the days the register records it for this group. Each flock is "ramping up" for its first ${RAMP_DAYS} days of lay.`,
 };
+
+// V22: a farm with separate feed stocks (Anil farm) is not described as "the one feed box"
+// V22b: a farm whose flocks can be written on either page (Anil farm). V22c: each flock row has one egg figure (its total);
+// the eggs go to the big ledger when the flock is on the right page and to the small ledger when it is on the left page.
+const WHOLE_WHAT: Record<Segment, string> = {
+  main: "Mature flocks. Each flock row has one egg figure, the flock's total; a flock's eggs go to the big or the small egg ledger by the page it is written on, so the two ledgers are checked together.",
+  young: `Young flocks still climbing to peak (a young flock written on the left page lays into the small egg ledger, and into the big one once it is written on the right page). Feed is shown on the days the register records it. Each flock is "ramping up" for its first ${RAMP_DAYS} days of lay.`,
+};
+const stocksWords = (stocks: string[]) =>
+  `Mature flocks (each row has one egg figure, the flock's total, which goes to the big or the small egg ledger by the page it is written on). Feed is recorded for this group. This farm keeps ${stocks.length} separate feed stocks (${stocks.map((g) => feedStockWords(g).replace(/ feed$/, "")).join(", ")}); feed days left is the lowest of them.`;
 
 function Cell({ title, value, sub, words }: { title: string; value: string; sub?: string; words?: boolean }) {
   return (
@@ -69,12 +84,12 @@ export function FeedCells({ f, daysLeft, onDay = false }: { f: FeedPair; daysLef
 export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHref?: string }) {
   const t = p.today;
   return (
-    <section className={`card seg-panel seg-${p.segment}`} aria-label={SEGMENT_NAME[p.segment]}>
+    <section className={`card seg-panel seg-${p.segment}`} aria-label={panelName(p)}>
       <h2 style={{ marginTop: 0 }}>
-        {detailHref ? <Link href={detailHref.split("#")[0]} className="plain-link">{SEGMENT_NAME[p.segment]} ›</Link> : SEGMENT_NAME[p.segment]}
+        {detailHref ? <Link href={detailHref.split("#")[0]} className="plain-link">{panelName(p)} ›</Link> : panelName(p)}
         {p.ramping > 0 && <span className="an-pill an-pill-ramping" style={{ marginLeft: "0.5rem" }}>↗ {p.ramping} ramping up</span>}
       </h2>
-      <p className="muted an-sub" style={{ marginTop: 0 }}>{WHAT[p.segment]}</p>
+      <p className="muted an-sub" style={{ marginTop: 0 }}>{p.feedStocks.length && p.segment === "main" ? stocksWords(p.feedStocks) : p.wholeFarmLedgers ? WHOLE_WHAT[p.segment] : WHAT[p.segment]}</p>
       {!t ? (
         <p className="muted">No rows for this group on this day.</p>
       ) : (
@@ -84,12 +99,13 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
           <Cell title="Birds" value={n0(t.birds)} sub={`${t.flocks} flock${t.flocks === 1 ? "" : "s"}`} />
           <Cell title="Deaths today" value={n0(t.mort)} sub={p.deathsPerDay7 != null ? `last 7 days: ${n1(p.deathsPerDay7)} a day on average · ${p.mortPct7 != null ? p.mortPct7.toFixed(2) : "–"}% of birds` : undefined} />
           <FeedCells f={p.feed.pair} daysLeft={p.feed.daysLeft} />
-          <Cell title={p.segment === "main" ? "Big eggs in stock" : "Small eggs in stock"} value={p.stock ? `${n1(p.stock.days)} days` : "–"} sub={p.stock ? `${n0(p.stock.closing)} eggs` : "no ledger row"} />
+          <Cell title={p.wholeFarmLedgers ? "Eggs in stock (big + small ledgers)" : p.segment === "main" ? "Big eggs in stock" : "Small eggs in stock"} value={p.stock ? `${n1(p.stock.days)} days` : "–"} sub={p.stock ? `${n0(p.stock.closing)} eggs` : "no ledger row"} />
           <EggsPerKgCell e={p.eff} />
           <HenHousedCell p={p} />
           <FcrCell f={p.fcr} />
         </div>
       )}
+      {p.stocks.length > 0 && <StockList lines={p.stocks} />}
       {t && p.effTrend.length > 0 && (
         <div className="eff-trend">
           <EffTrendChart points={p.effTrend} title={`Eggs per kg feed, last 30 days (${dayMon(p.effTrend[0].date)} – ${dayMon(p.effTrend[p.effTrend.length - 1].date)})`} />
@@ -102,10 +118,15 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
           <p className="muted an-tiny" style={{ margin: 0 }}>A gap means no feed figure (or no egg weight) that day. Lower is better: less feed for each kg of eggs.{p.fcr.week.standardFcr != null ? ` The book for these ages: ${p.fcr.week.standardFcr.toFixed(2)}.` : ""}</p>
         </div>
       )}
+      {p.wholeFarmLedgers && p.segment === "young" ? (
+        // V22b: this farm's ledgers take every flock's eggs together, so its sales are the whole farm's (shown with the main flocks)
+        <p className="an-foot muted" style={{ marginBottom: 0 }}>Eggs sold: kept for the whole farm, not per group (shown with the main flocks).</p>
+      ) : (
       <p className="an-foot" style={{ marginBottom: 0 }}>
-        <b>Eggs sold, last 7 days:</b> big eggs {inr(p.revenue.weekBig)} · small eggs {inr(p.revenue.weekSmall)}{p.revenue.day ? ` (${inr(p.revenue.day)} today)` : ""}.
+        <b>Eggs sold, last 7 days{p.wholeFarmLedgers ? " (whole farm)" : ""}:</b> big eggs {inr(p.revenue.weekBig)} · small eggs {inr(p.revenue.weekSmall)}{p.revenue.day ? ` (${inr(p.revenue.day)} today)` : ""}.
         {p.revenue.unpricedEggsWeek > 0 ? ` ${n0(p.revenue.unpricedEggsWeek)} eggs unpriced.` : ""}
       </p>
+      )}
       <div style={{ marginTop: "0.5rem" }}>
         <b>Alerts: {p.alerts.length}</b>
         {p.alerts.length > 0 && (
@@ -116,6 +137,30 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
         {p.alerts.length > 3 && detailHref && <p className="muted an-tiny"><Link href={detailHref}>{p.alerts.length - 3} more →</Link></p>}
       </div>
     </section>
+  );
+}
+
+/** V22b: the farm's feed stocks (Layer | New bird | Grower | Chick), each with who eats it (from the feed box's links). */
+function StockList({ lines }: { lines: StockLine[] }) {
+  return (
+    <div className="stack" style={{ marginTop: "0.6rem" }} aria-label="Feed stocks">
+      <b>Feed stocks</b>
+      <ul className="an-list" style={{ margin: 0 }}>
+        {lines.map((l) => (
+          <li key={l.stock}>
+            <b>{feedStockWords(l.stock)}</b>
+            {l.flocks.length ? ` (eaten by ${l.flocks.join(", ")})` : " (no flock linked: it goes to the chick batch, or the links are not filled in)"}
+            {": "}
+            {l.daysLeft ? `${n1(l.daysLeft.days)} days left (${n0(l.daysLeft.closing)} bags)` : "days left not known"}
+            {l.usedPerDay != null ? ` · ${n1(l.usedPerDay)} bags a day` : ""}
+            {" · "}
+            {l.fcr.fcr != null ? `FCR ${l.fcr.fcr.toFixed(2)} (${span(l.fcr.from, l.fcr.to)}, ${l.fcr.days} day${l.fcr.days === 1 ? "" : "s"})` : `no FCR: ${l.fcr.why}`}
+            {l.fcr.leftOut ? <span className="muted an-tiny"> {l.fcr.leftOut}.</span> : null}
+          </li>
+        ))}
+      </ul>
+      <p className="muted an-tiny" style={{ margin: 0 }}>FCR of a stock = the bags it used × {BAG_KG} kg ÷ the egg kg of the flocks that eat it (standard egg weight for their age unless eggs were weighed). Lower is better.</p>
+    </div>
   );
 }
 
@@ -178,6 +223,8 @@ export function EggsPerKgCell({ e }: { e: BoardEff }) {
  * V17 hen-housed % over the last 7 days next to the hen-day %: eggs ÷ hens housed (birds moved in or out counted,
  * deaths, culls and sales not), so the gap between the two is what deaths and sales cost. Stand-ins are named.
  */
+// V22: the stand-in day is the farm's own first day in the app (Yash farm 2 Jul 2026)
+const standinDay = (d: string | null) => (d ? housedDayWords(d) : "the first day in the app");
 export function HenHousedCell({ p }: { p: SegmentPanel }) {
   const h = p.hh;
   if (h.hhPct == null) return null;
@@ -187,7 +234,7 @@ export function HenHousedCell({ p }: { p: SegmentPanel }) {
       <div className="an-metric-value">{n1(h.hhPct)}%</div>
       <div className="an-metric-cmp eff-lines">
         <span>eggs ÷ hens housed{p.hd7 != null ? ` · hen-day % for the same days: ${n1(p.hd7)} (eggs ÷ birds alive)` : ""}</span>
-        <span>{h.standins.length === 0 ? "hens housed counted on the flocks' first day in the register" : h.standins.length === h.flocks ? "stand-in: the number housed is not known for these flocks, so the birds on 2 Jul 2026 are used" : `stand-in (birds on 2 Jul 2026) for ${h.standins.join(", ")}`}</span>
+        <span>{h.standins.length === 0 ? "hens housed counted on the flocks' first day in the register" : h.standins.length === h.flocks ? `stand-in: the number housed is not known for these flocks, so the birds on ${standinDay(h.standinFrom)} are used` : `stand-in (birds on ${standinDay(h.standinFrom)}) for ${h.standins.join(", ")}`}</span>
       </div>
     </div>
   );

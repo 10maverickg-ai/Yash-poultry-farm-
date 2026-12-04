@@ -21,10 +21,10 @@ if (!fx) {
   }
 }
 
-const needsFixture = ["analytics-check", "costs-check", "period-check", "range-check", "feed-check", "eggs-per-kg-check", "henhoused-check", "fcr-check", "share-check", "feedprice-check", "overhead-check", "segment-check", "health-check"];
+const needsFixture = ["analytics-check", "costs-check", "period-check", "range-check", "feed-check", "eggs-per-kg-check", "henhoused-check", "fcr-check", "share-check", "feedprice-check", "overhead-check", "segment-check", "health-check", "whatsapp-check"];
 const checks = [
   "analytics-check", "costs-check", "period-check", "range-check", "feed-check", "eggs-per-kg-check", "henhoused-check", "fcr-check", "share-check", "feedprice-check", "overhead-check", "segment-check", "std-for-check", "rates-check", "friendly-check", "plain-check",
-  "realistic-check", "import-check", "weather-check", "heat-check", "health-check", "medicines-check", "medicines-v14-check", "manualday-check", "reprice-check", "safety-check", "eggweight-db-check", "layout-check",
+  "realistic-check", "import-check", "weather-check", "heat-check", "health-check", "medicines-check", "medicines-v14-check", "manualday-check", "chickbatch-check", "reprice-check", "safety-check", "eggweight-db-check", "whatsapp-check", "whatsapp-screen-check", "farm-code-check", "layout-check",
 ].filter((n) => readdirSync("scripts").includes(`${n}.mts`));
 const regressions = readdirSync("scripts").filter((f) => /^regression-.*\.ts$/.test(f)).sort();
 

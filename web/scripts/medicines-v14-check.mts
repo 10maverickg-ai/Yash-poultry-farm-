@@ -4,6 +4,7 @@
 // it is SKIPPED (not failed) when the database cannot be reached.
 import pg from "pg";
 import { readFileSync } from "node:fs";
+import { YASH } from "../lib/farm.ts";
 import { lookup, pickable, searchItems, validateAlias, validateItem, type CatalogueItem } from "../lib/medicines/catalogue.ts";
 import { describeSplit, planEntry, splitTotal, validateEntry, type EntryFlock } from "../lib/medicines/entry.ts";
 import { addMonths, boosterAlerts, boosterFor, boosterTable, boosterWords, type GivenLine, type LayingFlock, type RuleDef } from "../lib/medicines/boosters.ts";
@@ -213,7 +214,7 @@ if (dbUp) {
   const { loadCostInput } = await import("../lib/costs/load.ts");
   const c = await pool.connect();
   try {
-    const all = await listCatalogue(c);
+    const all = await listCatalogue(YASH, c);
     const named = (n: string) => all.find((i) => i.name === n);
     ok(`seed: ${all.length >= 22 ? "22" : all.length} items from the owner's schedule are in the list, every vaccine he named once`, all.length >= 22 && ["MD", "Nuvaimmune", "IBD", "VitabrownL", "ND", "ND-Variant", "ND-Killed", "IBD booster (standard or B2K)", "Fowlpox", "MA5", "LASOTA", "Croyza", "R6", "R8", "N.D.K", "CLONE30", "NDIB", "Levofloxacin"].every((n) => named(n)));
     // What was SHIPPED is read from the seed in the migration file; the database holds the owner's later answers
@@ -224,7 +225,7 @@ if (dbUp) {
     ok("database: every seeded item is still in the list (a used item is never deleted); 'to confirm' is only ever cleared by the owner", seeded.every((i) => !!named(i.name)) && all.filter((i) => i.needsConfirmation).every((i) => seeded.find((x) => x.name === i.name)?.toConfirm === true || !seeded.some((x) => x.name === i.name)));
     ok("seed: only what the owner said is filled: VitabrownL is an eye drop, Levofloxacin is a water medicine 'when needed' (also written Lufofloxin), N.D.K keeps the brand as he wrote it, NDIB brand Ceva, no invented doses", named("VitabrownL")!.route === "eye_drop" && named("Levofloxacin")!.route === "water" && named("Levofloxacin")!.kind === "medicine" && /when needed/.test(named("Levofloxacin")!.note ?? "") && named("Levofloxacin")!.aliases.some((a) => a.alias === "Lufofloxin") && named("N.D.K")!.brand === "HUUESHEILD" && named("NDIB")!.brand === "Ceva" && all.every((i) => i.dose === null) && named("MA5")!.aliases.some((a) => a.alias === "MAS") && named("Croyza")!.aliases.some((a) => a.alias === "Coryza"));
     ok("seed: debeaking and nail cutting are farm tasks (not medicines); the two lay boosters exist as vaccines to confirm", named("Debeaking")!.kind === "management" && named("Nail cutting")!.kind === "management" && named("ND booster (lay)")!.kind === "vaccine" && named("LPAI booster (lay)")!.needsConfirmation);
-    const tmpl = await listTemplate(c);
+    const tmpl = await listTemplate(YASH, c);
     const days = [...new Set(tmpl.map((t) => t.dayFrom))];
     // the seed as shipped (migration file) and the schedule as it is now (the live schedule was changed after V14: on 21 Nov the
     // steps after day 58 are on days 62, 70, 80 and 95 instead of 66, 75, 83 and 102, and the day-5 IBD step is switched off),
@@ -241,7 +242,7 @@ if (dbUp) {
     const dup = await c.query("INSERT INTO medicine_catalogue (name, kind) VALUES (' md ', 'vaccine')").then(() => "inserted", (e) => (e as { code?: string }).code);
     await c.query("ROLLBACK");
     await c.query("BEGIN");
-    const aliasAsName = await c.query("INSERT INTO medicine_aliases (catalogue_id, alias) SELECT id, 'nd' FROM medicine_catalogue WHERE name = 'MA5'").then(() => "inserted", (e) => (e as { code?: string }).code);
+    const aliasAsName = await c.query("INSERT INTO medicine_aliases (catalogue_id, alias) SELECT id, 'nd' FROM medicine_catalogue WHERE farm_code = $1 AND name = 'MA5'", [YASH]).then(() => "inserted", (e) => (e as { code?: string }).code);
     await c.query("ROLLBACK");
     await c.query("BEGIN");
     const nameAsAlias = await c.query("INSERT INTO medicine_catalogue (name, kind) VALUES ('coriza', 'vaccine')").then(() => "inserted", (e) => (e as { code?: string }).code);
@@ -250,27 +251,27 @@ if (dbUp) {
 
     // matching of old typed lines (inside a transaction, rolled back)
     await c.query("BEGIN");
-    const lineIn = (item: string, kind: "medicine" | "vaccine") => insertLine(c, { scope: "farm", flockId: null, shedCode: null, date: "2026-10-01", kind, item, quantity: null, unit: null, cost: null, supplier: null, note: "v14-check" }, null, "v14-check");
+    const lineIn = (item: string, kind: "medicine" | "vaccine") => insertLine(YASH, c, { scope: "farm", flockId: null, shedCode: null, date: "2026-10-01", kind, item, quantity: null, unit: null, cost: null, supplier: null, note: "v14-check" }, null, "v14-check");
     const a = await lineIn("lasota", "vaccine"), b = await lineIn("  Coriza ", "vaccine"), d = await lineIn("Mystery drops", "medicine"), e = await lineIn("Lasota", "medicine");
     const n = await matchOldLines(c);
     const got = async (id: number) => { const v = (await c.query("SELECT catalogue_id FROM medicine_lines WHERE id = $1", [id])).rows[0].catalogue_id; return v == null ? null : Number(v); };
     ok("old lines: an exact name or other spelling is matched by itself (lasota → LASOTA, ' Coriza ' → Croyza); an unknown name and a name with the wrong type stay unmatched", n === 2 && (await got(a)) === named("LASOTA")!.id && (await got(b)) === named("Croyza")!.id && (await got(d)) === null && (await got(e)) === null, String(n));
-    const matched = await matchLinesByName("Mystery drops", named("Levofloxacin")!.id, c);
-    ok("old lines: the one-tap match gives every line with that name the list item and its type, only once", matched === 1 && (await got(d)) === named("Levofloxacin")!.id && (await matchLinesByName("Mystery drops", named("Levofloxacin")!.id, c)) === 0);
+    const matched = await matchLinesByName(YASH, "Mystery drops", named("Levofloxacin")!.id, c);
+    ok("old lines: the one-tap match gives every line with that name the list item and its type, only once", matched === 1 && (await got(d)) === named("Levofloxacin")!.id && (await matchLinesByName(YASH, "Mystery drops", named("Levofloxacin")!.id, c)) === 0);
     await c.query("ROLLBACK");
   } finally {
     c.release();
   }
 
   // cost flow: committed rows with a marker, removed at the end
-  const flockRows = (await pool.query("SELECT flock_internal_id FROM flocks WHERE status = 'active' ORDER BY display_label LIMIT 3")).rows.map((r) => r.flock_internal_id as string);
+  const flockRows = (await pool.query("SELECT flock_internal_id FROM flocks WHERE farm_code = $1 AND status = 'active' ORDER BY display_label LIMIT 3", [YASH])).rows.map((r) => r.flock_internal_id as string);
   try {
-    const vacc = (await pool.query("SELECT id FROM medicine_catalogue WHERE name = 'Croyza'")).rows[0].id as number;
-    const med = (await pool.query("SELECT id FROM medicine_catalogue WHERE name = 'Levofloxacin'")).rows[0].id as number;
+    const vacc = (await pool.query("SELECT id FROM medicine_catalogue WHERE farm_code = $1 AND name = 'Croyza'", [YASH])).rows[0].id as number;
+    const med = (await pool.query("SELECT id FROM medicine_catalogue WHERE farm_code = $1 AND name = 'Levofloxacin'", [YASH])).rows[0].id as number;
     const parts = splitTotal(1000, [1, 1, 1], 2);
-    for (let i = 0; i < 3; i++) await insertLine(pool, { scope: "flock", flockId: flockRows[i], shedCode: null, date: "2031-03-10", kind: "vaccine", item: "Croyza", quantity: null, unit: null, cost: parts[i], supplier: null, note: "v14-check", catalogueId: vacc, entryGroup: "v14-check-group", costTotal: 1000, splitBasis: "equal" }, null, "v14-check");
-    await insertLine(pool, { scope: "flock", flockId: flockRows[0], shedCode: null, date: "2031-03-11", kind: "medicine", item: "Levofloxacin", quantity: 2, unit: "bottles", cost: null, supplier: null, note: "v14-check", catalogueId: med }, null, "v14-check");
-    const cost = await loadCostInput();
+    for (let i = 0; i < 3; i++) await insertLine(YASH, pool, { scope: "flock", flockId: flockRows[i], shedCode: null, date: "2031-03-10", kind: "vaccine", item: "Croyza", quantity: null, unit: null, cost: parts[i], supplier: null, note: "v14-check", catalogueId: vacc, entryGroup: "v14-check-group", costTotal: 1000, splitBasis: "equal" }, null, "v14-check");
+    await insertLine(YASH, pool, { scope: "flock", flockId: flockRows[0], shedCode: null, date: "2031-03-11", kind: "medicine", item: "Levofloxacin", quantity: 2, unit: "bottles", cost: null, supplier: null, note: "v14-check", catalogueId: med }, null, "v14-check");
+    const cost = await loadCostInput(YASH);
     const mine = cost.purchases.filter((p) => String(p.date).startsWith("2031-03"));
     ok("cost flow: the per-flock lines of one entry reach Costs as vaccine cost and add up to the typed total (₹1,000.00); a line with no cost adds nothing and is not zero", mine.length === 3 && mine.every((p) => p.category === "vaccine") && Math.round(mine.reduce((s, p) => s + p.amount * 100, 0)) === 100000, JSON.stringify(mine));
     const one = await pool.query("SELECT count(*)::int AS n, sum(amount_inr) AS s, count(*) FILTER (WHERE amount_inr IS NULL)::int AS nocost FROM medicine_lines WHERE note = 'v14-check'");

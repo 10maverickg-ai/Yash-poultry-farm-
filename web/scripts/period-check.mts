@@ -16,6 +16,9 @@ const cost: CostInput = {
     { type: "labour_month", value: 250000, effectiveFrom: "2026-08-01", month: null },
     { type: "packing_per_tray", value: 4, effectiveFrom: "2026-08-01", month: null },
     { type: "electricity_month", value: 100000, effectiveFrom: "2026-08-01", month: "2026-08" },
+    // V22: a cost the farm has never entered leaves profit blank, so this made-up farm has entered diesel and miscellaneous too
+    { type: "diesel_month_default", value: 10000, effectiveFrom: "2026-08-01", month: null },
+    { type: "miscellaneous_month_default", value: 30000, effectiveFrom: "2026-08-01", month: null },
   ],
   purchases: [], diesel: [],
   prod: j("dp").map((r: any) => ({ date: r.date, flockId: r.flock_internal_id, eggs: r.eggs_total ?? 0, feedBags: r.feed_bags ?? 0, birds: r.bird_population ?? 0 })),
@@ -65,6 +68,9 @@ ok("September breakage = sum of the ledger breakage lines", sep.eggs.breakage ==
 ok("breakage is a share of eggs laid", Math.abs(sep.eggs.breakagePct! - (sep.eggs.breakage / sep.eggs.total) * 100) < 1e-9);
 ok("September cost is incomplete: electricity missing, not zero", !sep.money.costComplete && sep.money.missing.some((m) => m.startsWith("electricity")) && sep.money.cost.electricity === 0);
 ok("profit is an estimate and exists when sales are priced", sep.money.profit != null);
+// V22 A6: the same farm without its diesel row: diesel was never entered, so the profit is left blank (never 0, never a guess)
+const noDiesel = summarizePeriod(ctx, { ...cost, settings: cost.settings.filter((x) => x.type !== "diesel_month_default") }, extras, rangeOf("month", "2026-09-01"));
+ok("a cost never entered (diesel): profit blank and named as never entered", noDiesel.money.profit == null && noDiesel.money.neverEntered.includes("diesel"), JSON.stringify(noDiesel.money.neverEntered));
 ok("bird chain: opening − deaths + movements = closing", (() => {
   const moves = ctx.input.movements.filter((m) => m.date.startsWith("2026-09")).reduce((s, m) => s + m.change, 0);
   const diff = sep.birds.opening! - sep.birds.deaths + moves - sep.birds.closing!;

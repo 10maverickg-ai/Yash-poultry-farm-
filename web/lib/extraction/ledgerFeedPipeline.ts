@@ -1,3 +1,4 @@
+import type { FarmCode } from "../farm";
 import { withTransaction } from "../db";
 import { extractLedgerAndFeed } from "./ledgerFeedExtraction";
 import { resolveEggLedgerSection, type EggLedgerContext, type RawEggLedgerSection } from "./eggLedgerResolve";
@@ -32,7 +33,7 @@ export interface LedgerFeedResult {
 }
 
 export async function extractAndSaveLedgerFeed(
-  farmCode: string,
+  farmCode: FarmCode,
   date: string,
   photoUrl: string | null,
   photoBase64: string,

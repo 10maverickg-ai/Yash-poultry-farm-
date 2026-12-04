@@ -1,3 +1,5 @@
+import { getFarm } from "@/lib/farmRequest";
+import { ChooseFarm } from "@/components/ChooseFarm";
 import Link from "next/link";
 import { after } from "next/server";
 import { loadEngineInput } from "@/lib/analytics/load";
@@ -23,7 +25,9 @@ const SEASON_WHY: Record<string, string> = {
 export const metadata = { title: "Farm reference" };
 
 export default async function ReferencePage() {
-  const input = await loadEngineInput();
+  const farm = await getFarm();
+  if (!farm) return <ChooseFarm title={metadata.title} back="/analytics/reference" />;
+  const input = await loadEngineInput(farm);
   const { ctx, model } = buildFarmCtx(input);
   after(() => refreshWeatherQuietly());
   const w = input.weather ?? [];

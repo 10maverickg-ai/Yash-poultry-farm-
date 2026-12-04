@@ -1,3 +1,4 @@
+import { DEFAULT_FARM, farmSlug, type FarmCode } from "@/lib/farm";
 // V18 A1b: what can go into a shared Analytics file, how the choice is written in the address, and the file names.
 // PURE and safe for the browser (no database, no Node modules): the share page (client) and the file builder (server)
 // use the same rules, so the panel says exactly what the file will contain.
@@ -66,9 +67,9 @@ export function sheetsFor(inc: readonly Block[], opts: { farmLevel: boolean; com
   return out;
 }
 
-/** yash-poultry-<view>-<from>_<to> (for example yash-poultry-week-2026-11-16_2026-11-22). */
-export function shareFileStem(view: ShareView, from: string, to: string): string {
-  return `yash-poultry-${view}-${from}_${to}`;
+/** <farm>-poultry-<view>-<from>_<to> (for example yash-poultry-week-2026-11-16_2026-11-22, anil-poultry-month-…). */
+export function shareFileStem(view: ShareView, from: string, to: string, farm: FarmCode = DEFAULT_FARM): string {
+  return `${farmSlug(farm)}-poultry-${view}-${from}_${to}`;
 }
 
 /** Why the download is not possible yet (null = ready). */

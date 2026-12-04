@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import { saveFeedBagStock } from "@/app/feed-bag-stock/actions";
 import type { ActiveFlockOption, FeedBagStockDay } from "@/lib/feedBagStock";
+import { sortByFeedStock, feedStockWords, isFeedStock, isRowCheckedStock } from "@/lib/feedStocks";
 
 interface GroupCard {
   key: number; // stable React key, independent of array index
@@ -37,9 +38,12 @@ function blankCard(): GroupCard {
 export function FeedBagStockForm({
   date,
   day,
+  stocks = [],
 }: {
   date: string;
   day: FeedBagStockDay;
+  /** V22 B: the farm's separate feed stocks (Anil farm: LAYER, NEW_BIRD, GROWER, CHICK): a new day starts with one card each */
+  stocks?: string[];
 }) {
   const [state, formAction, pending] = useActionState(
     saveFeedBagStock.bind(null, date),
@@ -85,7 +89,12 @@ export function FeedBagStockForm({
   }
 
   const [cards, setCards] = useState<GroupCard[]>(
-    initialCards.length > 0 ? initialCards : [blankCard()]
+    // a farm with separate stocks (Anil farm) always gets a card for each of its stocks: the saved ones, then a blank,
+    // pre-named card for each stock not entered yet that day. Yash farm: the saved cards, or one blank card.
+    // V22b: in the register's order (Layer | New bird | Grower | Chick)
+    stocks.length > 0
+      ? sortByFeedStock([...initialCards, ...stocks.filter((g) => !initialCards.some((c) => c.groupName === g)).map((g) => ({ ...blankCard(), groupName: g }))], (c) => c.groupName)
+      : initialCards.length > 0 ? initialCards : [blankCard()]
   );
 
   const setCard = (key: number, patch: Partial<GroupCard>) =>
@@ -101,7 +110,7 @@ export function FeedBagStockForm({
           index={i}
           card={card}
           activeFlocks={day.activeFlocks}
-          knownGroupNames={day.knownGroupNames}
+          knownGroupNames={[...new Set([...stocks, ...day.knownGroupNames])]}
           savedFlagged={day.groups.find((g) => g.flock_group === card.groupName)?.flagged}
           savedFlagReason={
             day.groups.find((g) => g.flock_group === card.groupName)?.flag_reason
@@ -184,7 +193,7 @@ function GroupCardFields({
   return (
     <div className="card stack" style={{ marginBottom: 0 }}>
       <h2 style={{ margin: 0 }}>
-        Group {index + 1}
+        {isFeedStock(card.groupName) ? feedStockWords(card.groupName) : `Group ${index + 1}`}
         {savedFlagged && <span className="badge badge-flagged"> flagged</span>}
       </h2>
       {savedFlagged && savedFlagReason && (
@@ -293,11 +302,11 @@ function GroupCardFields({
         <span>
           Flocks in this group{" "}
           <span className="hint">
-            (drives the consumed-vs-Daily-Production cross-check
-            {linkedSum !== null && card.linkedFlockIds.length > 0
-              ? ` — linked total: ${linkedSum}`
-              : ""}
-            )
+            {isFeedStock(card.groupName) && !isRowCheckedStock(card.groupName)
+              ? "(not compared with the flock rows: tick the flocks only so the app knows who eats this feed)"
+              : isRowCheckedStock(card.groupName)
+                ? `(Layer and New bird feed used, added together, are compared with the feed on these flocks' rows${linkedSum !== null && card.linkedFlockIds.length > 0 ? ` — these flocks: ${linkedSum}` : ""})`
+                : `(drives the consumed-vs-Daily-Production cross-check${linkedSum !== null && card.linkedFlockIds.length > 0 ? ` — linked total: ${linkedSum}` : ""})`}
           </span>
         </span>
         <div className="flock-checklist">

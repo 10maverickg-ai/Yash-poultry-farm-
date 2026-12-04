@@ -8,6 +8,57 @@ export interface Change {
 
 export const CHANGES: Change[] = [
   {
+    date: "2026-12-04",
+    title: "Anil farm: small-egg sales count as money, and the egg check in the right words",
+    points: [
+      "Small eggs sold from Anil farm's small egg ledger are revenue, like big eggs: they count on Today, in the week and month views, Analytics and the downloads. A new sale line in either ledger gets its sales row with the same price rule: Javed is always Farmfresh; anyone else up to 15,000 eggs (500 trays) is a local sale at the day's rate + ₹0.01 an egg, more is Farmfresh at the rate − ₹0.03. Sales already saved keep their own kind and price.",
+      "If there is no egg rate for the day, the sale is saved with no price (nothing is guessed) and Egg stock says so, with a link to enter the rate and re-price the day.",
+      "Sales on Anil farm shows big eggs and small eggs sold apart in the month totals.",
+      "The words about Anil farm's eggs are corrected: each flock row has one egg figure, the flock's total. A flock's eggs go to the big egg ledger when it is written on the right page and to the small egg ledger when it is on the left page. The check is the same as before: all the flock totals = big ledger + small ledger laid.",
+      "Nothing changed in Yash farm's numbers.",
+    ],
+  },
+  {
+    date: "2026-12-03",
+    title: "Anil farm as its register is written",
+    points: [
+      "Anil farm's feed stocks are shown in the register's order everywhere: Layer, New bird, Grower, Chick.",
+      "Feed check on Anil farm: Layer and New bird feed used, added together, are checked against the flock rows that eat them (the flocks ticked on Feed bag stock). Grower and Chick feed are not checked against flock rows, and the screen says so. Days of feed left and FCR are shown for each stock (Analytics → Feed stocks).",
+      "Anil farm's two egg ledgers are checked together: big + small eggs laid = the eggs on all the flock rows. Each flock row has one egg figure, its total; a flock's eggs go to the ledger of the page it is written on (right page = big, left page = small). A flock that moves from the left page to the right page needs nothing changed.",
+      "A flock kept in two sheds is one row (sheds 5+2, 1+6); the Day screen shows the note with each shed's figures. The supervisor's page totals are not checked: the app adds up the rows.",
+      "Chick deaths by batch: on Flocks → Chick batches the app suggests which batch each chick line belongs to (the name changes from “Chicks” to “Grower” as the birds grow). Nothing is counted for a batch until you tap Link; Unlink undoes it. When more than one batch could fit, the app does not pick: the line waits under “Choose the batch”. The death numbers are always the register's own. Lines of an older batch with no card are listed apart, and nothing is wrong with them.",
+      "Eggs taken by labour and eggs moved between the farms (“Yash (+)”, “Yash (-)”) are shown apart in the week and month views and on Sales, on both farms.",
+      "The old, sold BAB-I is no longer shown as a current flock; Analytics lists it under flocks no longer on the register.",
+      "Nothing changed in Yash farm's numbers.",
+    ],
+  },
+  {
+    date: "2026-12-03",
+    title: "Anil farm in the app: choose Yash farm, Anil farm or Both at the top",
+    points: [
+      "At the top of every screen there are three buttons: Yash farm · Anil farm · Both. The farm you are looking at is always named in a coloured strip (Yash farm green, Anil farm blue), and the app remembers your choice on this phone or iPad.",
+      "Yash farm and Anil farm each have their own flocks, sheds, days, feed, eggs, sales, medicines, costs and WhatsApp list. Only the day's egg rate is the same for both. Every save goes to the farm chosen at the top and says so, for example “Anil farm: Batch logged.”",
+      "Both is for looking only: Today, Analytics and Records show the two farms side by side and a total. To enter or change anything, choose Yash farm or Anil farm first; the app says so on every other screen.",
+      "Anil farm's costs are its own (Buy → Purchases & costs). If a cost was never entered for Anil farm it says “not entered” and the profit is left blank, never a made-up number, on the screens and in the Excel downloads. Anil farm's feed is ₹33.33 a kg. Yash farm's costs and feed formulas are as before.",
+      "Anil farm's sales keep the kind they were saved with: Farmfresh at the rate − ₹0.03, local at the rate + ₹0.01 (for new sale lines, see the 4 Dec change above). Yash farm's rule is as before.",
+      "Anil farm's feed is kept in four stocks: Layer, New bird, Grower and Chick, each with mill (F) and shed (S). Feed bag stock starts an Anil farm day with a card for each. Days of feed left shows the lowest stock and names it.",
+      "Birds or chicks moved between the farms are written once and show on both farms: “to Yash farm” on Anil farm, “from Anil farm” on Yash farm. A move is never counted as deaths or a sale.",
+      "Flock names like BAB-I, BAB-II are kept as written; two flocks with the same name show their shed. A flock with no breed says “breed not set” and is not compared with a breeder's book.",
+      "WhatsApp: every alert says which farm it is about. Papa still gets one message, with a part for each farm. Add a person on each farm's list (Settings → WhatsApp alerts, with that farm chosen) to get both farms' alerts.",
+      "Nothing changed in Yash farm's numbers.",
+    ],
+  },
+  {
+    date: "2026-11-28",
+    title: "The app's alerts on WhatsApp (ready, switched off until you set it up)",
+    points: [
+      "New screen Settings → WhatsApp alerts. Add Papa (and, if you like, yourself) with the WhatsApp number and +91, and choose English, Hindi or Both. Only the last 4 digits of a number are ever shown.",
+      "Twice a day, at 8:30 in the morning and 8:30 in the evening, each person gets ONE WhatsApp message with every new alert the Analytics board shows, in short words: “BAB-4: 21 birds died on 16 Nov (usual 9)”. Papa, set to Both, gets each line in English and then in Hindi. If nothing is new, no message is sent. An alert is not sent twice, unless it gets worse (for example the deaths were corrected upwards).",
+      "In the evening, if no register figures came in for the day, a short reminder goes once: “No register photos for 29 Nov yet”.",
+      "Nothing is sent yet: it needs Meta's WhatsApp set-up, two approved message templates and four settings in Vercel. The steps are in the guide WHATSAPP_SETUP.md. Until sending is switched on there, the app only writes down what it would send (“dry run”), and the screen shows that list. A “Send a test message” button checks the set-up.",
+    ],
+  },
+  {
     date: "2026-11-28",
     title: "The bottom bar stays at the bottom on iPhone",
     points: [

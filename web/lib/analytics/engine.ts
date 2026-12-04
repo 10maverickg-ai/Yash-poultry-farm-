@@ -18,6 +18,8 @@ import type { RealisticModel, RealisticOverride } from "./realisticTypes";
 import type { WeatherDay } from "./weatherTypes";
 import { feedPair, type FeedPair } from "./feed";
 import { feedEfficiency, lastDatesWithRows } from "./feedEfficiency";
+import { FARMS, type FarmCode } from "@/lib/farm";
+import { FEED_STOCKS, FEED_STOCK_WORDS, isFeedStock, feedStockWords, feedStockRank, stockRowsCheck, stocksWords } from "@/lib/feedStocks";
 import { fcrOf, type FcrResult } from "./fcr";
 
 // The two groups of the farm. MAIN = right page of the register (big eggs, mature flocks);
@@ -26,6 +28,12 @@ import { fcrOf, type FcrResult } from "./fcr";
 export type Segment = "main" | "young";
 export const SEGMENTS: Segment[] = ["main", "young"];
 export const SEGMENT_NAME: Record<Segment, string> = { main: "Main flocks (big eggs)", young: "Young flocks (small eggs)" };
+/** V22b: on a farm whose flocks can move between the pages (Anil farm, eggLedgers "farm"), a group is not tied to one ledger:
+ * a flock's eggs go to the ledger of the page it is written on (V22c: e.g. a young flock on the left page lays into the small
+ * ledger, and into the big ledger once it is written on the right page), so its groups are just "Main flocks" / "Young
+ * flocks". Yash farm keeps SEGMENT_NAME. */
+export const segmentName = (ctx: { input: { farm?: FarmCode | null } }, seg: Segment): string =>
+  ctx.input.farm && FARMS[ctx.input.farm].eggLedgers === "farm" ? (seg === "main" ? "Main flocks" : "Young flocks") : SEGMENT_NAME[seg];
 export const SEGMENT_SHORT: Record<Segment, string> = { main: "Main", young: "Young" };
 /** A young flock is "ramping up" until this many days after its first laying day. */
 export const RAMP_DAYS = 60;
@@ -40,6 +48,9 @@ export interface FlockRef {
   placementIsChickDate?: boolean; // the placement date is the chick arrival date (age counts from day-old)
   // When a flock moved between segments: history keeps the old segment, the new one counts from `from`.
   segmentHistory?: { from: string; segment: Segment | null }[];
+  /** V22b: flocks.status = 'active'. Current views (Today, Analytics on the latest day) show active flocks only; a depleted
+   * flock (e.g. "BAB-I (old, sold Sep 2026)") stays in the history. Undefined (older test inputs) counts as active. */
+  active?: boolean;
 }
 
 export interface MoultPeriod {
@@ -98,6 +109,11 @@ export interface FeedBox {
   flockIds: string[]; // from daily_feed_bag_stock_flocks
 }
 
+// V22 B: separate feed stocks (Anil farm: Layer | New bird | Grower | Chick, in the register's order): lib/feedStocks.ts.
+// A box with any other group (Yash farm's one box "ALL", or its older boxes by flock range) keeps the earlier rule: one
+// stock for the whole day.
+export { FEED_STOCKS, FEED_STOCK_WORDS, isFeedStock, feedStockWords };
+
 export interface StdRow {
   age: number;
   hdp: number;
@@ -110,6 +126,8 @@ export interface StdRow {
 }
 
 export interface EngineInput {
+  /** V22: the farm these rows are for (set by the loader; test fixtures may leave it out) */
+  farm?: import("@/lib/farm").FarmCode;
   flocks: FlockRef[];
   prod: ProdRow[];
   movements: Movement[];
@@ -203,7 +221,12 @@ export interface Alert {
   reason: string; // plain words WITH the numbers
   // The record this alert is about, when it has a reviewed_by_owner column.
   source: { table: "production" | "feed_bag_stock"; id: number } | null;
+  // V21: the numbers behind the reason, for short messages (WhatsApp). Same rule, same numbers; never changes when an alert fires.
+  facts?: AlertFacts;
 }
+
+/** V21: the numbers behind an alert ("variant" tells apart alerts of one kind that come from different checks). */
+export type AlertFacts = Record<string, number | string | null>;
 
 export interface Ctx {
   input: EngineInput;
@@ -314,8 +337,12 @@ export function firstYoungDate(ctx: Ctx): string | null {
  * the day the first young flock reports; before that the small ledger holds graded small eggs of
  * the main flocks, so it belongs to MAIN (documented in docs/DECISIONS.md).
  */
+/** V22b: the farm's flocks can move between the pages, so its two egg ledgers are taken together for the whole farm (Anil farm). */
+export const wholeFarmLedgers = (ctx: Ctx): boolean => !!ctx.input.farm && FARMS[ctx.input.farm].eggLedgers === "farm";
+
 export function ledgerSegment(ctx: Ctx, section: string, date: string): Segment {
-  if (section !== "small") return "main";
+  // V22b: a farm whose flocks can move between the pages keeps both ledgers with the main group (its egg stock is the farm's)
+  if (section !== "small" || wholeFarmLedgers(ctx)) return "main";
   const fy = firstYoungDate(ctx);
   return fy != null && date >= fy ? "young" : "main";
 }
@@ -356,7 +383,7 @@ function priorRows(ctx: Ctx, flockId: string, date: string, n: number): ProdRow[
   }
   return out;
 }
-function rowOn(ctx: Ctx, flockId: string, date: string): ProdRow | undefined {
+export function rowOn(ctx: Ctx, flockId: string, date: string): ProdRow | undefined {
   return (ctx.byFlock.get(flockId) ?? []).find((r) => r.date === date);
 }
 function movesOn(ctx: Ctx, flockId: string, date: string): Movement[] {
@@ -595,7 +622,7 @@ export function breedName(breed: string | null | undefined): string {
   const key = breedKey(breed);
   if (key === "BV300") return "BV300";
   if (key === "BOVANS_WHITE") return "Bovans White";
-  return (breed ?? "").trim() || "unknown breed";
+  return (breed ?? "").trim() || "breed not set";
 }
 
 /** Why a flock has (or has no) age-based target: lets the screens say one clear thing instead of a generic chip. */
@@ -609,6 +636,9 @@ export function stdFor(ctx: Ctx, flock: FlockRef | undefined, asOf: string): { s
   const key = breedKey(flock.breed);
   const name = breedName(flock.breed);
   const table = key === "BV300" ? ctx.stdByAge : key ? ctx.stdByBreed.get(key) : undefined;
+  // V22 C3: no breed written for the flock = no book to compare with (never assumed to be BV300)
+  if (!key)
+    return { std: null, age, why: "breed not set: set the breed on the Flocks screen. Until then this flock is not compared with any breeder's table (its own 7-day-average alerts still apply)", reason: "no_breed_ref" };
   if (!table || table.size === 0)
     return { std: null, age, why: `no target table loaded for ${name}; this flock is not compared with another breed's table (its own 7-day-average alerts still apply)`, reason: "no_breed_ref" };
   const s = table.get(age);
@@ -622,6 +652,9 @@ export function stdFor(ctx: Ctx, flock: FlockRef | undefined, asOf: string): { s
   }
   return { std: s, age, why: "", reason: "ok" };
 }
+
+/** V22b: the flock is active now (flocks.status). Only for views of the present; history keeps every flock. */
+export const isActiveFlock = (ctx: Ctx, flockId: string): boolean => ctx.flockById.get(flockId)?.active !== false;
 
 export function flockCards(ctx: Ctx, asOf: string): FlockCard[] {
   const cards: FlockCard[] = [];
@@ -792,8 +825,20 @@ export function lastDayOfData(ctx: Ctx): string {
 
 // --- alerts ------------------------------------------------------------------
 
-function boxTotalsFull(ctx: Ctx, date: string) {
+/** The boxes of one day for one stock (`stock` null = every box of the day, the rule before V22). */
+function boxesOf(ctx: Ctx, date: string, stock: string | null): FeedBox[] {
   const bs = ctx.boxByDate.get(date) ?? [];
+  return stock == null ? bs : bs.filter((b) => b.group === stock);
+}
+/** The stocks a day's boxes stand for: each separate stock, or [null] (one stock for the day). */
+export function feedStocksOn(ctx: Ctx, date: string): (string | null)[] {
+  const bs = ctx.boxByDate.get(date) ?? [];
+  if (bs.length === 0) return [];
+  return bs.every((b) => isFeedStock(b.group)) ? [...new Set(bs.map((b) => b.group))].sort((a, b) => feedStockRank(a) - feedStockRank(b)) : [null];
+}
+
+function boxTotalsFull(ctx: Ctx, date: string, stock: string | null = null) {
+  const bs = boxesOf(ctx, date, stock);
   if (bs.length === 0) return null;
   return {
     received: bs.reduce((s, b) => s + (b.produced ?? 0), 0),
@@ -801,8 +846,8 @@ function boxTotalsFull(ctx: Ctx, date: string) {
   };
 }
 
-function boxTotals(ctx: Ctx, date: string) {
-  const bs = ctx.boxByDate.get(date) ?? [];
+function boxTotals(ctx: Ctx, date: string, stock: string | null = null) {
+  const bs = boxesOf(ctx, date, stock);
   if (bs.length === 0) return null;
   return {
     closing: bs.reduce((s, b) => s + (b.closing ?? 0), 0),
@@ -810,18 +855,31 @@ function boxTotals(ctx: Ctx, date: string) {
   };
 }
 
-/** Closing feed bags / average daily consumption over the last 7 dates with a box row. */
-export function feedDaysLeft(ctx: Ctx, date: string): { days: number; closing: number; perDay: number } | null {
-  const t = boxTotals(ctx, date);
+export interface FeedDaysLeft { days: number; closing: number; perDay: number; /** the stock (LAYER …), null = one stock for the day */ stock: string | null }
+
+/** One stock's closing bags / its average daily consumption over the last 7 dates with a box row for it. */
+function stockDaysLeft(ctx: Ctx, date: string, stock: string | null): FeedDaysLeft | null {
+  const t = boxTotals(ctx, date, stock);
   if (!t) return null;
   const cons: number[] = [];
   for (let i = 0; i < 7; i++) {
-    const x = boxTotals(ctx, addDays(date, -i));
+    const x = boxTotals(ctx, addDays(date, -i), stock);
     if (x && x.consumed > 0) cons.push(x.consumed);
   }
   const perDay = mean(cons);
   if (!perDay) return null;
-  return { days: t.closing / perDay, closing: t.closing, perDay };
+  return { days: t.closing / perDay, closing: t.closing, perDay, stock };
+}
+
+/** V22: days of feed left for each stock of the day (one entry when the day has one box for everything). */
+export function feedDaysLeftByStock(ctx: Ctx, date: string): FeedDaysLeft[] {
+  return feedStocksOn(ctx, date).map((st) => stockDaysLeft(ctx, date, st)).filter((x): x is FeedDaysLeft => x != null);
+}
+
+/** Closing feed bags / average daily consumption over the last 7 dates with a box row: the stock that runs out first. */
+export function feedDaysLeft(ctx: Ctx, date: string): FeedDaysLeft | null {
+  const all = feedDaysLeftByStock(ctx, date);
+  return all.length ? all.reduce((a, b) => (b.days < a.days ? b : a)) : null;
 }
 
 /** The latest Farmfresh sale on or before `date`, or null if none is known in the data. */
@@ -838,11 +896,15 @@ function lastFarmfreshOnOrBefore(ctx: Ctx, date: string, seg: SegFilter = "all")
 
 /** Closing egg stock (all sections recorded that day) / average daily eggs laid over the last 7 days. */
 export function eggStockDays(ctx: Ctx, date: string, seg: SegFilter = "all"): { days: number; closing: number; perDay: number; sections: number } | null {
+  // V22b: whole-farm ledgers (Anil farm): both ledgers' stock against the eggs of ALL flocks; a ledger is not tied to one group
+  // (a flock lays into the ledger of the page it is written on, and can move between the pages)
+  const whole = wholeFarmLedgers(ctx);
+  if (whole && seg === "young") return null;
   const es = (ctx.eggByDate.get(date) ?? []).filter((e) => seg === "all" || ledgerSegment(ctx, e.section, date) === seg);
   if (es.length === 0) return null;
   const laid: number[] = [];
   for (let i = 0; i < 7; i++) {
-    const t = dayTotals(ctx, addDays(date, -i), seg);
+    const t = dayTotals(ctx, addDays(date, -i), whole ? "all" : seg);
     if (t) laid.push(t.eggs);
   }
   const perDay = mean(laid);
@@ -1050,6 +1112,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
           out.push({
             ...base,
             kind: "production_drop",
+            facts: { hd: round(r.hd), usual: round(d0.avg), drop: round(d0.drop), twoDays: !big && twoDays ? round(d1!.drop) : null },
             reason:
               `Laid ${round(r.hd)} eggs per 100 birds, against its own usual ${round(d0.avg)} over the previous 7 days — ${round(d0.drop)} lower (${fmt(r.eggs ?? 0)} eggs` +
               `${mv ? `; bird count also moved ${mv > 0 ? "+" : "−"}${fmt(Math.abs(mv))} that day` : ""})` +
@@ -1070,6 +1133,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         out.push({
           ...base,
           kind: "high_mortality",
+          facts: { deaths: r.mort, usual: round(avg), birds: flockSize },
           reason: `${r.mort} deaths today; its usual is ${round(avg)} a day (${round(r.mort / Math.max(avg, 0.01), 1)} times that), and ${round((r.mort / flockSize) * 100, 2)}% of its ${fmt(flockSize)} birds.`,
         });
       }
@@ -1078,7 +1142,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     // flock health (V12): deaths above usual 2 days running AND eggs down > 5% in a week; one alert per episode
     if (date >= NEVER_FLAG_BEFORE && healthFiredOn(ctx, r.flockId).has(date)) {
       const h = flockHealth(ctx, r.flockId, date);
-      if (h) out.push({ ...base, kind: "flock_health", reason: h.text });
+      if (h) out.push({ ...base, kind: "flock_health", reason: h.text, facts: { deaths: h.deathDays.map((d) => d.deaths).join(" and "), usual: round(h.usualPerDay), hdPrev: round(h.hdPrev), hdNow: round(h.hdNow), fallPct: Math.round(h.fallPct) } });
     }
 
     // feed anomaly (a): zero feed with live birds, not moulting
@@ -1086,6 +1150,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
       out.push({
         ...base,
         kind: "feed_anomaly",
+        facts: { variant: "zero_feed", birds: r.pop!, usual: round(mean(prior.map((p) => p.feed).filter((x): x is number => x != null)) ?? 0) },
         reason: `No feed (0 bags) was written for ${fmt(r.pop!)} live birds; its average over its previous 7 days is ${round(mean(prior.map((p) => p.feed).filter((x): x is number => x != null)) ?? 0)} bags a day, and the flock is not moulting.`,
       });
     }
@@ -1100,6 +1165,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         out.push({
           ...base,
           kind: "bird_count_anomaly",
+          facts: { from: prev.pop, to: r.pop, extra: residual, deaths: r.mort, moved: mv.length ? moved : null },
           reason:
             mv.length === 0
               ? `Bird count went ${fmt(prev.pop)} → ${fmt(r.pop)} (${residual > 0 ? "+" : "−"}${fmt(Math.abs(residual))} more than the ${r.mort} deaths explain) with no movement record.`
@@ -1109,9 +1175,10 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     }
   }
 
-  // feed anomaly (b): feed box consumed vs sum of the flock rows it covers
+  // feed anomaly (b): feed box consumed vs sum of the flock rows it covers.
+  // V22b: a farm with separate stocks (Anil farm) is checked as one comparison below, not box by box.
   for (const b of ctx.boxByDate.get(date) ?? []) {
-    if (b.reviewed || b.consumed == null || date < NEVER_FLAG_BEFORE) continue;
+    if (b.reviewed || b.consumed == null || date < NEVER_FLAG_BEFORE || isFeedStock(b.group)) continue;
     const sum = b.flockIds.reduce((s, id) => s + (rowOn(ctx, id, date)?.feed ?? 0), 0);
     if (b.flockIds.length > 0 && sum !== b.consumed) {
       out.push({
@@ -1122,7 +1189,28 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         registerLabel: null,
         flockTag: null,
         source: { table: "feed_bag_stock", id: b.id },
+        facts: { variant: "box", box: b.group, used: b.consumed, rows: sum },
         reason: `Feed box "${b.group}" consumed ${b.consumed} bags but its ${b.flockIds.length} flock rows add up to ${sum} (${b.consumed - sum > 0 ? "+" : "−"}${Math.abs(b.consumed - sum)}).`,
+      });
+    }
+  }
+  // V22b: separate stocks: Layer + New bird used, added together, vs the feed on the flock rows linked to them
+  // (daily_feed_bag_stock_flocks only). Grower and Chick are never compared with flock rows.
+  if (date >= NEVER_FLAG_BEFORE) {
+    const sc = stockRowsCheck((ctx.boxByDate.get(date) ?? []).filter((b) => isFeedStock(b.group)), (id) => rowOn(ctx, id, date)?.feed);
+    const first = sc ? (ctx.boxByDate.get(date) ?? []).find((b) => b.id === sc.boxIds[0]) : undefined;
+    if (sc && first && !first.reviewed && sc.rows !== sc.used) {
+      const names = sc.flockIds.map((id) => flockName(ctx, id, rowOn(ctx, id, date)?.label ?? id)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      out.push({
+        kind: "feed_anomaly",
+        date,
+        flockId: null,
+        flockLabel: null,
+        registerLabel: null,
+        flockTag: null,
+        source: { table: "feed_bag_stock", id: first.id },
+        facts: { variant: "stocks", stocks: sc.stocks.join(","), used: sc.used, rows: sc.rows },
+        reason: `${stocksWords(sc.stocks)} feed used ${sc.used} bags, but the flock rows that eat ${sc.stocks.length > 1 ? "them" : "it"} (${names.join(", ")}) add up to ${sc.rows} (${sc.used - sc.rows > 0 ? "+" : "−"}${Math.abs(sc.used - sc.rows)})${sc.blankRows.length ? `; no feed written on ${sc.blankRows.map((id) => flockName(ctx, id, rowOn(ctx, id, date)?.label ?? id)).join(", ")}` : ""}. Grower and Chick feed are not compared with the flock rows.`,
       });
     }
   }
@@ -1130,8 +1218,9 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
   // low feed stock: closing (mill + shed) under 0.5 day of consumption, or feed
   // received below consumption on 3 days in a row. (The farm's own mill delivers
   // every day, so stock around 1 day is normal and is not an alert.)
-  const fd = feedDaysLeft(ctx, date);
-  if (fd && fd.days < RULES.feedDaysMin) {
+  // V22 B: per stock where a farm keeps separate stocks (each alert names its stock); one stock for the day otherwise.
+  for (const fd of feedDaysLeftByStock(ctx, date)) {
+    if (fd.days >= RULES.feedDaysMin) continue;
     out.push({
       kind: "low_feed_stock",
       date,
@@ -1140,25 +1229,29 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
       registerLabel: null,
       flockTag: null,
       source: null,
-      reason: `${fmt(fd.closing)} bags in stock; ${round(fd.perDay)} bags a day used on average over the last 7 days, so ${round(fd.days, 2)} days of feed (alert under ${RULES.feedDaysMin}).`,
+      facts: fd.stock ? { variant: "stock", bags: fd.closing, perDay: round(fd.perDay), days: round(fd.days, 2), stock: fd.stock } : { variant: "stock", bags: fd.closing, perDay: round(fd.perDay), days: round(fd.days, 2) },
+      reason: `${fd.stock ? `${feedStockWords(fd.stock)}: ` : ""}${fmt(fd.closing)} bags in stock; ${round(fd.perDay)} bags a day used on average over the last 7 days, so ${round(fd.days, 2)} days of feed (alert under ${RULES.feedDaysMin}).`,
     });
   }
-  const short: string[] = [];
-  for (let i = 0; i < RULES.feedShortfallDays; i++) {
-    const t = boxTotalsFull(ctx, addDays(date, -i));
-    if (t && t.consumed > 0 && t.received < t.consumed) short.push(`${addDays(date, -i).slice(5)}: ${t.received} in vs ${t.consumed} used`);
-  }
-  if (short.length === RULES.feedShortfallDays) {
-    out.push({
-      kind: "low_feed_stock",
-      date,
-      flockId: null,
-      flockLabel: null,
-      registerLabel: null,
-      flockTag: null,
-      source: null,
-      reason: `Feed received was below consumption ${RULES.feedShortfallDays} days in a row (${short.reverse().join("; ")}).`,
-    });
+  for (const stock of feedStocksOn(ctx, date)) {
+    const short: string[] = [];
+    for (let i = 0; i < RULES.feedShortfallDays; i++) {
+      const t = boxTotalsFull(ctx, addDays(date, -i), stock);
+      if (t && t.consumed > 0 && t.received < t.consumed) short.push(`${addDays(date, -i).slice(5)}: ${t.received} in vs ${t.consumed} used`);
+    }
+    if (short.length === RULES.feedShortfallDays) {
+      out.push({
+        kind: "low_feed_stock",
+        date,
+        flockId: null,
+        flockLabel: null,
+        registerLabel: null,
+        flockTag: null,
+        source: null,
+        facts: stock ? { variant: "shortfall", days: RULES.feedShortfallDays, stock } : { variant: "shortfall", days: RULES.feedShortfallDays },
+        reason: `${stock ? `${feedStockWords(stock)}: f` : "F"}eed received was below consumption ${RULES.feedShortfallDays} days in a row (${short.reverse().join("; ")}).`,
+      });
+    }
   }
 
   // egg stock build-up, per segment (the farm does not pool mature and young birds):
@@ -1177,9 +1270,10 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     if (tooMuch || noSale) {
       const parts: string[] = [];
       if (tooMuch) parts.push(`${fmt(es.closing)} eggs (${fmt(es.closing / 30)} trays) in stock vs ${fmt(es.perDay)} laid/day = ${round(es.days, 2)} days (limit ${lim.stockDays})`);
-      if (noSale) parts.push(`${gap} days since the last Farmfresh sale of ${seg === "young" ? "small" : "big"} eggs (${last}; limit ${lim.noSaleDays} days)`);
+      if (noSale) parts.push(`${gap} days since the last Farmfresh sale of ${wholeFarmLedgers(ctx) ? "" : seg === "young" ? "small " : "big "}eggs (${last}; limit ${lim.noSaleDays} days)`);
       out.push({
         kind: "egg_buildup",
+        facts: { eggs: es.closing, trays: Math.round(es.closing / 30), days: round(es.days), sinceSale: noSale ? gap : null, small: seg === "young" ? 1 : 0, ...(wholeFarmLedgers(ctx) ? { all: 1 } : {}) },
         segment: seg,
         date,
         flockId: null,
@@ -1187,7 +1281,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         registerLabel: null,
         flockTag: null,
         source: null,
-        reason: `${SEGMENT_SHORT[seg]} flocks: ${parts.join("; ")}${noSale && !tooMuch ? `; stock is ${fmt(es.closing)} eggs = ${round(es.days)} days` : ""}.`,
+        reason: `${wholeFarmLedgers(ctx) ? "All flocks (big and small egg ledgers together)" : `${SEGMENT_SHORT[seg]} flocks`}: ${parts.join("; ")}${noSale && !tooMuch ? `; stock is ${fmt(es.closing)} eggs = ${round(es.days)} days` : ""}.`,
       });
     }
   }
@@ -1218,6 +1312,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     const span = (ds: string[]) => `${dm(ds[ds.length - 1])} – ${dm(ds[0])}`;
     out.push({
       kind: "feed_efficiency",
+      facts: { now: round(now.eggsPerKg, 2), before: round(before.eggsPerKg, 2), pct: round(Math.abs(pct)), group: SEGMENT_SHORT[seg] },
       segment: seg,
       date,
       flockId: null,
@@ -1251,6 +1346,14 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     if (st.stdBad) parts.push(`FCR ${st.vsBook!.fcr!.toFixed(2)} vs the book's ${st.vsBook!.standardFcr!.toFixed(2)} for these ages, ${((st.vsBook!.fcr! / st.vsBook!.standardFcr! - 1) * 100).toFixed(1)}% worse (alert above ${RULES.fcrStdPct}%)`);
     out.push({
       kind: "fcr",
+      facts: {
+        group: SEGMENT_SHORT[seg],
+        now: st.trendBad ? round(st.now.fcr!, 2) : null,
+        before: st.trendBad ? round(st.before!.fcr!, 2) : null,
+        vsBook: st.stdBad ? round(st.vsBook!.fcr!, 2) : null,
+        book: st.stdBad ? round(st.vsBook!.standardFcr!, 2) : null,
+        days: run + 1,
+      },
       segment: seg,
       date,
       flockId: null,
@@ -1267,7 +1370,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
   if (first && date > first) {
     const hasAny = rows.length > 0;
     if (!hasAny) {
-      out.push({ kind: "missing_day", date, flockId: null, flockLabel: null, registerLabel: null, flockTag: null, source: null, reason: `No Daily Production rows at all for ${date}.` });
+      out.push({ kind: "missing_day", date, flockId: null, flockLabel: null, registerLabel: null, flockTag: null, source: null, facts: { variant: "no_rows" }, reason: `No Daily Production rows at all for ${date}.` });
     } else {
       const prevDate = addDays(date, -1);
       for (const p of ctx.byDate.get(prevDate) ?? []) {
@@ -1282,6 +1385,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
           registerLabel: p.label,
           flockTag: flockTag(ctx, p.flockId),
           source: null,
+          facts: { variant: "flock" },
           reason: `${flockName(ctx, p.flockId, p.label)} reported ${fmt(p.pop ?? 0)} birds on ${prevDate} but has no row on ${date} and no movement record says it left.`,
         });
       }
@@ -1301,11 +1405,12 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
           registerLabel: null,
           flockTag: null,
           source: null,
+          facts: { variant: "egg_section", section: sec },
           reason: `Egg stock ledger has no "${sec}" section for ${date}${eggs[0] ? ` (only "${eggs.map((e) => e.section).join('", "')}" was saved)` : " (none saved)"}.`,
         });
       }
       if (!(ctx.boxByDate.get(date) ?? []).length && ctx.boxByDate.size > 0) {
-        out.push({ kind: "missing_day", date, flockId: null, flockLabel: null, registerLabel: null, flockTag: null, source: null, reason: `No feed bag box row for ${date}.` });
+        out.push({ kind: "missing_day", date, flockId: null, flockLabel: null, registerLabel: null, flockTag: null, source: null, facts: { variant: "feed_box" }, reason: `No feed bag box row for ${date}.` });
       }
     }
   }
@@ -1368,7 +1473,7 @@ export function watchList(ctx: Ctx, asOf: string, seg: SegFilter = "all"): Watch
       kind: "feed_days",
       flockId: null,
       label: null,
-      text: `Feed: ${fmt(fd.closing)} bags in stock = ${round(fd.days)} days at ${round(fd.perDay)} bags a day (average used over the last 7 days) — runs out about ${addDays(asOf, Math.floor(fd.days))} without a delivery.`,
+      text: `${feedStockWords(fd.stock)}: ${fmt(fd.closing)} bags in stock = ${round(fd.days)} days at ${round(fd.perDay)} bags a day (average used over the last 7 days) — runs out about ${addDays(asOf, Math.floor(fd.days))} without a delivery.`,
     });
   }
   return items;

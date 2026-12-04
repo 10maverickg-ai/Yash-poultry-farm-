@@ -1,6 +1,7 @@
 // Per-segment panels (V8 S0.3): one block of numbers per segment, computed only from that
 // segment's own flocks (numerator AND denominator). The whole farm is the sum of the segments,
 // never an average of percentages. Pure functions; used by Analytics, Today and the checks.
+import { FARMS } from "@/lib/farm";
 import {
   addDays,
   alertsFor,
@@ -9,6 +10,7 @@ import {
   farmToday,
   feedDaysLeft,
   ledgerSegment,
+  wholeFarmLedgers,
   rowsOn,
   rampingUp,
   SEGMENTS,
@@ -23,9 +25,12 @@ import type { PeriodExtras } from "./period";
 import { boardEff, effTrend, type BoardEff } from "./feedEfficiency";
 import { groupHenHoused } from "./henHoused";
 import { boardFcr, fcrTrend, type BoardFcr } from "./fcr";
+import { stockLines, type StockLine } from "./stocks";
 
 export interface SegmentPanel {
   segment: Segment;
+  /** V22: the farm's separate feed stocks (Anil farm: Layer, New bird, Chick, Grower); empty = one feed box (Yash farm) */
+  feedStocks: string[];
   asOf: string;
   hasData: boolean;
   today: DayTotals | null;
@@ -34,7 +39,7 @@ export interface SegmentPanel {
   hdPrev7: number | null; // the 7 days before those
   deathsPerDay7: number | null;
   mortPct7: number | null; // deaths over the 7 days / average birds
-  feed: { recorded: boolean; daysRecorded: number; daysInWindow: number; bagsPerDay7: number | null; gPerBird7: number | null; daysLeft: number | null; pair: FeedPair };
+  feed: { recorded: boolean; daysRecorded: number; daysInWindow: number; bagsPerDay7: number | null; gPerBird7: number | null; daysLeft: number | null; daysLeftStock: string | null; pair: FeedPair }; // V22 daysLeftStock: the stock with the fewest days (Anil farm), null = the one box
   stock: { days: number; closing: number; perDay: number } | null;
   revenue: { dayBig: number; daySmall: number; day: number; weekBig: number; weekSmall: number; week: number; pricedEggsWeek: number; unpricedEggsWeek: number };
   alerts: Alert[];
@@ -45,11 +50,15 @@ export interface SegmentPanel {
   /** V17: the last 30 days, one value a day (null = no feed that day) and the 7-day pooled line (Main card chart). */
   effTrend: { date: string; value: number | null; avg7: number | null }[];
   /** V17: hen-housed % over the same last 7 days (each flock's eggs ÷ its hens housed), with the stand-ins named. */
-  hh: { hhPct: number | null; from: string | null; to: string | null; standins: string[]; flocks: number };
+  hh: { hhPct: number | null; from: string | null; to: string | null; standins: string[]; flocks: number; standinFrom: string | null }; // V22 standinFrom: the farm's first day in the app
   /** V18: FCR (feed kg ÷ egg kg): the board day, the last 7 days, the 7 days before, the change and the book. */
   fcr: BoardFcr;
   /** V18: FCR by day for the last 30 days and the 7-day line (Main card chart). */
   fcrTrend: { date: string; value: number | null; avg7: number | null }[];
+  /** V22b: a farm with separate feed stocks (Anil farm): one line per stock (days left, bags a day, FCR), main group only */
+  stocks: StockLine[];
+  /** V22b: the farm's two egg ledgers take all its flocks' eggs together (Anil farm): its egg stock is the farm's */
+  wholeFarmLedgers: boolean;
 }
 
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
@@ -88,6 +97,9 @@ export function segmentPanel(ctx: Ctx, extras: PeriodExtras, asOf: string, seg: 
   const rows = rowsOn(ctx, asOf, seg);
   const stock = eggStockDays(ctx, asOf, seg);
   return {
+    feedStocks: ctx.input.farm ? FARMS[ctx.input.farm].feedStocks : [],
+    wholeFarmLedgers: wholeFarmLedgers(ctx),
+    stocks: seg === "main" && ctx.input.farm && FARMS[ctx.input.farm].feedStocks.length ? stockLines(ctx, asOf) : [],
     segment: seg,
     asOf,
     hasData: today != null,
@@ -104,6 +116,7 @@ export function segmentPanel(ctx: Ctx, extras: PeriodExtras, asOf: string, seg: 
       bagsPerDay7: feedDays.length ? feedBags / feedDays.length : null,
       gPerBird7: feedBirdDays > 0 ? (feedBags * BAG_KG * 1000) / feedBirdDays : null,
       daysLeft: seg === "main" ? (feedDaysLeft(ctx, asOf)?.days ?? null) : null,
+      daysLeftStock: seg === "main" ? (feedDaysLeft(ctx, asOf)?.stock ?? null) : null,
       pair: segmentFeed(ctx, asOf, seg), // V16: the board day's own feed AND the last 7 days, each labelled on screen
     },
     stock: stock ? { days: stock.days, closing: stock.closing, perDay: stock.perDay } : null,
@@ -125,7 +138,7 @@ export function segmentPanel(ctx: Ctx, extras: PeriodExtras, asOf: string, seg: 
       const ids = [...new Set(last7.flatMap((d) => rowsOn(ctx, d, seg).map((r) => r.flockId)))];
       const from = last7[last7.length - 1] ?? null;
       const g = from ? groupHenHoused(ctx, ids, from, asOf) : null;
-      return { hhPct: g?.hhPct ?? null, from, to: last7[0] ?? null, standins: g?.standins ?? [], flocks: g?.flocks ?? 0 };
+      return { hhPct: g?.hhPct ?? null, from, to: last7[0] ?? null, standins: g?.standins ?? [], flocks: g?.flocks ?? 0, standinFrom: ctx.dates[0] ?? null };
     })(),
     effTrend: seg === "main" ? effTrend(ctx, asOf, seg, 30) : [],
     fcr: boardFcr(ctx, asOf, seg),
