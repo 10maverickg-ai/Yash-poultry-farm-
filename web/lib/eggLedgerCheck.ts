@@ -1,9 +1,11 @@
 import type { PoolClient } from "pg";
 import { FARMS, type FarmCode } from "@/lib/farm";
 
-// V22b: a farm whose two egg ledgers take the eggs of ALL its flock rows together (FARMS[farm].eggLedgers === "farm", Anil
-// farm: each flock row carries eggs I and eggs II) is not checked ledger by ledger against "its own page's" flocks, which is
-// Yash farm's layout. Instead: big laid + small laid = the eggs on all the day's flock rows. Run after a ledger is saved.
+// V22b: a farm whose flocks can move between the pages (FARMS[farm].eggLedgers === "farm", Anil farm) is not checked ledger
+// by ledger against a fixed list of "its own page's" flocks, which is Yash farm's layout. Each flock row has ONE egg figure,
+// the flock's total (daily_production.eggs_total); its eggs go to the ledger of the page the flock is written on (right page
+// = big ledger, left page = small ledger; V22c: corrected, the rows are not "eggs I / eggs II"). So: the sum of all the day's
+// flock totals = big ledger production + small ledger production. Run after a ledger is saved.
 //  - The SQL check's per-ledger reason ("ledger and flock rows disagree …") is removed from both ledgers of the day; every
 //    other reason (the ledger's own arithmetic, opening vs yesterday, trays of 30) stays.
 //  - When both ledgers have a laid figure and they do not add up to the rows, both are flagged with one plain reason.

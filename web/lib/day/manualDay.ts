@@ -47,14 +47,17 @@ export interface LedgerDay {
   opening: number | null;
   closing: number | null; // as written; null = use the worked-out figure
   lines: LedgerLine[];
-  /** V22b, whole-farm ledgers only (Anil farm): eggs laid today as written in this ledger (big = eggs I, small = eggs II) */
+  /** V22b, whole-farm ledgers only (Anil farm): eggs laid today as written in this ledger (V22c: big = the eggs of the flocks
+   *  written on the right page, small = those on the left page; each flock row has one egg figure, its total) */
   laid?: number | null;
 }
 /**
  * V22b: how this farm's register is laid out (set by the server from lib/farm.ts, never trusted from the form).
- * wholeFarmLedgers: the two ledgers take the eggs of all flock rows together (each row carries eggs I and II), so a flock's
- *   page does not matter, each ledger's laid figure is typed, big + small is checked against all rows, and the page totals
- *   written by the supervisor are not checked (the rows are added up).
+ * wholeFarmLedgers: each flock row has one egg figure (the flock's total for the day); its eggs go to the ledger of the page
+ *   the flock is written on (right page = big, left page = small), and a flock can move between the pages, so the rows are
+ *   one list, each ledger's laid figure is typed, big + small is checked against the sum of all rows, and the page totals
+ *   written by the supervisor are not checked (the rows are added up). (V22c: corrected; the rows are not split into
+ *   "eggs I / eggs II".)
  * feedStocks: the feed box is kept per stock on the Feed bag stock screen, so this page has no feed box to check.
  */
 export interface DayLayout { wholeFarmLedgers: boolean; feedStocks: boolean }
@@ -109,7 +112,8 @@ export function derive(d: ManualDay): Derived {
     leftEggs: sum(young.map((f) => f.eggs)), leftDeaths: sum(young.map((f) => f.mortality)),
     feedTotal, feedConsumed, feedClosing: feedTotal != null ? feedTotal - feedConsumed : null,
     feedShedMill: d.feed.mill != null || d.feed.shed != null ? sum([d.feed.mill, d.feed.shed]) : null,
-    // V22b: whole-farm ledgers: each ledger's laid figure is the one typed from the ledger (eggs I / eggs II of all rows)
+    // V22b: whole-farm ledgers: each ledger's laid figure is the one typed from the ledger (V22c: big = the right page's
+    // flocks, small = the left page's; together they equal the sum of all the flock totals)
     big: led(d.big, whole ? d.big.laid ?? 0 : sum(main.map((f) => f.eggs))),
     small: led(d.small, whole ? d.small.laid ?? 0 : sum(young.map((f) => f.eggs))),
     allEggs: sum(d.flocks.map((f) => f.eggs)), allDeaths: sum(d.flocks.map((f) => f.mortality)), allFeed: sum(d.flocks.map((f) => f.feed)),
@@ -183,8 +187,8 @@ export function checkDay(d: ManualDay, today = new Date(Date.now() + 5.5 * 3600 
   // V22b: whole-farm ledgers: each ledger's laid figure is typed; big + small must equal the eggs on all the flock rows
   if (d.layout?.wholeFarmLedgers) {
     const touchedRows = d.flocks.some((f) => f.eggs != null);
-    if (d.big.laid == null) add("big-laid", false, "", "Big egg ledger: type the eggs laid today (eggs I) as written in the ledger.");
-    if (d.small.laid == null) add("small-laid", false, "", "Small egg ledger: type the eggs laid today (eggs II) as written in the ledger.");
+    if (d.big.laid == null) add("big-laid", false, "", "Big egg ledger: type the eggs laid today as written in the ledger (the eggs of the flocks on the right page).");
+    if (d.small.laid == null) add("small-laid", false, "", "Small egg ledger: type the eggs laid today as written in the ledger (the eggs of the flocks on the left page; 0 if none).");
     if (d.big.laid != null && d.small.laid != null && touchedRows) {
       const both = d.big.laid + d.small.laid;
       add("both-laid", both === x.allEggs, `Big ${fmt(d.big.laid)} + small ${fmt(d.small.laid)} = ${fmt(both)} eggs laid, the same as the flock rows.`, `Big ${fmt(d.big.laid)} + small ${fmt(d.small.laid)} = ${fmt(both)} eggs laid, but the flock rows add up to ${fmt(x.allEggs)} (difference ${both - x.allEggs > 0 ? "+" : "−"}${fmt(Math.abs(both - x.allEggs))}). One figure is probably mistyped.`);

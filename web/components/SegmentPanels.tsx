@@ -14,7 +14,7 @@ const dm = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7))
 const span = (from: string | null, to: string | null) => (from && to ? (from === to ? dm(to) : `${dm(from)} – ${dm(to)}`) : "");
 
 const n0 = (x: number) => Math.round(x).toLocaleString("en-IN");
-// V22b: on a farm whose rows each carry eggs I and II (wholeFarmLedgers), a group is not "big eggs" or "small eggs"
+// V22b: on a farm whose flocks can move between the pages (wholeFarmLedgers), a group is not "big eggs" or "small eggs"
 const panelName = (p: { segment: Segment; wholeFarmLedgers: boolean }) => (p.wholeFarmLedgers ? SEGMENT_NAME[p.segment].split(" (")[0] : SEGMENT_NAME[p.segment]);
 const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString("en-IN");
 const inr = (x: number) => `₹${n0(x)}`;
@@ -25,13 +25,14 @@ const WHAT: Record<Segment, string> = {
 };
 
 // V22: a farm with separate feed stocks (Anil farm) is not described as "the one feed box"
-// V22b: a farm whose rows each carry eggs I and II, and whose flocks can be written on either page (Anil farm)
+// V22b: a farm whose flocks can be written on either page (Anil farm). V22c: each flock row has one egg figure (its total);
+// the eggs go to the big ledger when the flock is on the right page and to the small ledger when it is on the left page.
 const WHOLE_WHAT: Record<Segment, string> = {
-  main: "Mature flocks. Each flock row has eggs I and eggs II; the two egg ledgers take every flock's eggs together.",
-  young: `Young flocks still climbing to peak (each row has eggs I and eggs II; which page a flock is written on does not matter). Feed is shown on the days the register records it. Each flock is "ramping up" for its first ${RAMP_DAYS} days of lay.`,
+  main: "Mature flocks. Each flock row has one egg figure, the flock's total; a flock's eggs go to the big or the small egg ledger by the page it is written on, so the two ledgers are checked together.",
+  young: `Young flocks still climbing to peak (a young flock written on the left page lays into the small egg ledger, and into the big one once it is written on the right page). Feed is shown on the days the register records it. Each flock is "ramping up" for its first ${RAMP_DAYS} days of lay.`,
 };
 const stocksWords = (stocks: string[]) =>
-  `Mature flocks (each row has eggs I and eggs II). Feed is recorded for this group. This farm keeps ${stocks.length} separate feed stocks (${stocks.map((g) => feedStockWords(g).replace(/ feed$/, "")).join(", ")}); feed days left is the lowest of them.`;
+  `Mature flocks (each row has one egg figure, the flock's total, which goes to the big or the small egg ledger by the page it is written on). Feed is recorded for this group. This farm keeps ${stocks.length} separate feed stocks (${stocks.map((g) => feedStockWords(g).replace(/ feed$/, "")).join(", ")}); feed days left is the lowest of them.`;
 
 function Cell({ title, value, sub, words }: { title: string; value: string; sub?: string; words?: boolean }) {
   return (

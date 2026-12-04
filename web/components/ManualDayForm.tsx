@@ -22,8 +22,9 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
   const [pages, setPages] = useState({ rightDeaths: "", rightFeed: "", rightEggs: "", leftDeaths: "", leftEggs: "" });
   const [feed, setFeed] = useState({ opening: t(initial.feed.opening), produced: t(initial.feed.produced), mill: t(initial.feed.mill), shed: t(initial.feed.shed) });
   const mkLedger = (l: ManualDay["big"]): LedgerState => ({ prevClosing: l.prevClosing, opening: t(l.opening), closing: t(l.closing), lines: l.lines.map((x) => ({ answer: x.answer, eggs: String(x.eggs), label: x.label })), laid: t(l.laid) });
-  // V22b: a whole-farm register (Anil farm): one list of flock rows (a flock's page does not matter), each ledger's laid
-  // figure typed, the rows added up instead of the page totals
+  // V22b: a whole-farm register (Anil farm): one list of flock rows (a flock can move between the pages), each ledger's laid
+  // figure typed, the rows added up instead of the page totals. V22c: each row has ONE egg figure, the flock's total; its eggs
+  // go to the ledger of the page the flock is written on (right page = big ledger, left page = small ledger).
   const whole = !!layout?.wholeFarmLedgers;
   const [big, setBig] = useState<LedgerState>(mkLedger(initial.big));
   const [small, setSmall] = useState<LedgerState>(mkLedger(initial.small));
@@ -94,7 +95,7 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
     <section key={id} className="card stack md-ledger" aria-label={title}>
       <h3 style={{ margin: 0 }}>{title}</h3>
       {whole ? (
-        <label className="field"><span>Eggs laid today <span className="hint">({id === "big" ? "eggs I" : "eggs II"} of every flock row, as written in this ledger)</span></span><input type="number" inputMode="numeric" min="0" step="30" value={led.laid} onChange={(e) => set((l) => ({ ...l, laid: e.target.value }))} aria-label={`${id} ledger eggs laid today`} /></label>
+        <label className="field"><span>Eggs laid today <span className="hint">(the eggs of the flocks written on the {id === "big" ? "right" : "left"} page, as written in this ledger)</span></span><input type="number" inputMode="numeric" min="0" step="30" value={led.laid} onChange={(e) => set((l) => ({ ...l, laid: e.target.value }))} aria-label={`${id} ledger eggs laid today`} /></label>
       ) : (
         <p className="muted an-tiny" style={{ margin: 0 }}>Eggs laid by {ledgerFlocks}: <b>{fmt(produced)}</b> (added up from the flock rows).</p>
       )}
@@ -203,7 +204,7 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
       )}
 
       <h2 id="big">3. Big egg ledger</h2>
-      {ledger({ title: whole ? "Big eggs (eggs I)" : "Big eggs (right page flocks)", id: "big", led: big, set: setBig, produced: x.big.produced, total: x.big.totalLine, closing: x.big.closing, ledgerFlocks: span(main).trim() })}
+      {ledger({ title: "Big eggs (right page flocks)", id: "big", led: big, set: setBig, produced: x.big.produced, total: x.big.totalLine, closing: x.big.closing, ledgerFlocks: span(main).trim() })}
 
       {!whole && (
         <>
@@ -214,7 +215,7 @@ export function ManualDayForm({ initial, action, saved, savedBy, rateNote, movem
       )}
 
       <h2 id="small">{whole ? 4 : 5}. Small egg ledger</h2>
-      {ledger({ title: whole ? "Small eggs (eggs II)" : "Small eggs (left page flocks)", id: "small", led: small, set: setSmall, produced: x.small.produced, total: x.small.totalLine, closing: x.small.closing, ledgerFlocks: span(young).trim() })}
+      {ledger({ title: "Small eggs (left page flocks)", id: "small", led: small, set: setSmall, produced: x.small.produced, total: x.small.totalLine, closing: x.small.closing, ledgerFlocks: span(young).trim() })}
 
       <h2 id="chick">{whole ? 5 : 6}. Chick rows</h2>
       <section className="card stack">

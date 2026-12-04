@@ -6,6 +6,7 @@ import { RatesForm } from "@/components/RatesForm";
 import { pool } from "@/lib/db";
 import { datesNeedingReprice } from "@/lib/rates/repriceStore";
 import { dmy } from "@/lib/format";
+import { sizeRuleWords } from "@/lib/rates/parse";
 
 export const dynamic = "force-dynamic";
 
@@ -29,8 +30,9 @@ export default async function RatesPage() {
     <>
       <h1>BAFTA egg rate</h1>
       <p className="muted">
-        Paste the daily SMS. The number after RS. is the price per 100 eggs (560 → ₹5.60 per egg). Farmfresh pays the rate − ₹0.03 for big and small eggs;
-        local sales go at the rate + ₹0.01 (a person&apos;s name, “local”, or any lot up to about 150 eggs). A day without its own rate reuses the previous day&apos;s for up to 3 days and says “rate not updated”.
+        Paste the daily SMS. The number after RS. is the price per 100 eggs (560 → ₹5.60 per egg).{" "}
+        {sizeRuleWords(farm) ?? <>Farmfresh pays the rate − ₹0.03 for big and small eggs; local sales go at the rate + ₹0.01 (a person&apos;s name, “local”, or any lot up to about 150 eggs).</>}{" "}
+        A day without its own rate reuses the previous day&apos;s for up to 3 days and says “rate not updated”. With no rate at all, a sale is saved with no price (nothing is guessed) and listed below.
       </p>
       <RatesForm />
 

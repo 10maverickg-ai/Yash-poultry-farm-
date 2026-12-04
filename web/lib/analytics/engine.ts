@@ -28,8 +28,10 @@ import { fcrOf, type FcrResult } from "./fcr";
 export type Segment = "main" | "young";
 export const SEGMENTS: Segment[] = ["main", "young"];
 export const SEGMENT_NAME: Record<Segment, string> = { main: "Main flocks (big eggs)", young: "Young flocks (small eggs)" };
-/** V22b: a farm whose flock rows each carry eggs I and eggs II (Anil farm, eggLedgers "farm") does not sell big eggs from one
- * group and small from the other, so its groups are just "Main flocks" / "Young flocks". Yash farm keeps SEGMENT_NAME. */
+/** V22b: on a farm whose flocks can move between the pages (Anil farm, eggLedgers "farm"), a group is not tied to one ledger:
+ * a flock's eggs go to the ledger of the page it is written on (V22c: e.g. a young flock on the left page lays into the small
+ * ledger, and into the big ledger once it is written on the right page), so its groups are just "Main flocks" / "Young
+ * flocks". Yash farm keeps SEGMENT_NAME. */
 export const segmentName = (ctx: { input: { farm?: FarmCode | null } }, seg: Segment): string =>
   ctx.input.farm && FARMS[ctx.input.farm].eggLedgers === "farm" ? (seg === "main" ? "Main flocks" : "Young flocks") : SEGMENT_NAME[seg];
 export const SEGMENT_SHORT: Record<Segment, string> = { main: "Main", young: "Young" };
@@ -335,11 +337,11 @@ export function firstYoungDate(ctx: Ctx): string | null {
  * the day the first young flock reports; before that the small ledger holds graded small eggs of
  * the main flocks, so it belongs to MAIN (documented in docs/DECISIONS.md).
  */
-/** V22b: the farm's two egg ledgers take the eggs of all its flock rows together (Anil farm), not one page each. */
+/** V22b: the farm's flocks can move between the pages, so its two egg ledgers are taken together for the whole farm (Anil farm). */
 export const wholeFarmLedgers = (ctx: Ctx): boolean => !!ctx.input.farm && FARMS[ctx.input.farm].eggLedgers === "farm";
 
 export function ledgerSegment(ctx: Ctx, section: string, date: string): Segment {
-  // V22b: a farm whose ledgers take all its flocks' eggs together keeps both ledgers with the main group (its egg stock is the farm's)
+  // V22b: a farm whose flocks can move between the pages keeps both ledgers with the main group (its egg stock is the farm's)
   if (section !== "small" || wholeFarmLedgers(ctx)) return "main";
   const fy = firstYoungDate(ctx);
   return fy != null && date >= fy ? "young" : "main";
@@ -894,7 +896,8 @@ function lastFarmfreshOnOrBefore(ctx: Ctx, date: string, seg: SegFilter = "all")
 
 /** Closing egg stock (all sections recorded that day) / average daily eggs laid over the last 7 days. */
 export function eggStockDays(ctx: Ctx, date: string, seg: SegFilter = "all"): { days: number; closing: number; perDay: number; sections: number } | null {
-  // V22b: whole-farm ledgers (Anil farm): both ledgers' stock against the eggs of ALL flocks; there is no young-only ledger
+  // V22b: whole-farm ledgers (Anil farm): both ledgers' stock against the eggs of ALL flocks; a ledger is not tied to one group
+  // (a flock lays into the ledger of the page it is written on, and can move between the pages)
   const whole = wholeFarmLedgers(ctx);
   if (whole && seg === "young") return null;
   const es = (ctx.eggByDate.get(date) ?? []).filter((e) => seg === "all" || ledgerSegment(ctx, e.section, date) === seg);

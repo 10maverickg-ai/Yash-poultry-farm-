@@ -135,20 +135,33 @@ export function rateNumbers(per100: number, subsidyPaise: number): RateNumbers {
 export type SaleKind = "farmfresh" | "local";
 
 /**
- * Farmfresh or local? A ledger line categorised local_sale, a label that says
- * "local", or any lot up to the farm's local-sale size is local (a person's name is
- * categorised local_sale by the ledger step). Everything else sold is Farmfresh.
+ * Farmfresh or local, for a NEW sales row (a stored row is never re-typed)? A ledger line categorised local_sale, a label
+ * that says "local", or any lot up to the farm's local-sale size is local (a person's name is categorised local_sale by
+ * the ledger step). Everything else sold is Farmfresh.
  * V22: the size is per farm (lib/farm.ts localSaleMaxEggs): Yash farm 150 eggs as before (also when no farm is given).
- * V22b: a farm with no size (Anil farm) takes the line's own category: local_sale = local, sale = Farmfresh. Nothing is
- * worked out from the size or the name there (its stored sales are already typed; a typed line keeps the chosen type).
+ * V22c (owner, 4 Dec 2026), Anil farm (saleRule "size"), big and small egg ledger alike: a named Farmfresh buyer (Javed, or
+ * the word Farmfresh) is Farmfresh at any size; anyone else is local up to 15,000 eggs and Farmfresh above.
  */
 export function classifySale(input: { category: string | null; label: string; eggs: number; farm?: FarmCode }): SaleKind {
+  const info = input.farm ? FARMS[input.farm] : null;
+  if (info?.saleRule === "size") {
+    const named = info.farmfreshBuyers.some((b) => new RegExp(`\\b${b}\\b`, "i").test(input.label)); // plain names from lib/farm.ts
+    if (named || /farm\s*fresh/i.test(input.label)) return "farmfresh";
+    return Math.abs(input.eggs) <= info.localSaleMaxEggs ? "local" : "farmfresh";
+  }
   if (input.category === "local_sale") return "local";
-  const max = input.farm ? FARMS[input.farm].localSaleMaxEggs : SMALL_LOT_MAX_EGGS;
-  if (max == null) return "farmfresh";
+  const max = info ? info.localSaleMaxEggs : SMALL_LOT_MAX_EGGS;
   if (Math.abs(input.eggs) <= max) return "local";
   if (/\blocal\b/i.test(input.label)) return "local";
   return "farmfresh";
+}
+
+/** V22c: a size-rule farm's rule for a new sales row, in plain words (Anil farm); null for Yash farm, whose screens keep their own words. */
+export function sizeRuleWords(farm: FarmCode): string | null {
+  const f = FARMS[farm];
+  if (f.saleRule !== "size") return null;
+  const named = f.farmfreshBuyers.length ? `${f.farmfreshBuyers.join(" and ")} ${f.farmfreshBuyers.length > 1 ? "are" : "is"} always Farmfresh. Anyone else: ` : "";
+  return `A sale in the big or the small egg ledger gets the same price rule: ${named}up to ${f.localSaleMaxEggs.toLocaleString("en-IN")} eggs (${Math.floor(f.localSaleMaxEggs / 30)} trays) is a local sale at the day's rate + ₹0.01 an egg; more is Farmfresh at the rate − ₹0.03.`;
 }
 
 /** Price per egg for a sale, from the day's rate (the effective BAFTA rate after subsidy). */

@@ -51,10 +51,11 @@ const SECTION_TITLE: Record<EggStockSection, string> = {
   big: "Big eggs — main flocks (right page, BAB-1 to BAB-8)",
   small: "Small eggs — young flocks (left page, BAB-9 to BAB-11)",
 };
-// V22b: a farm whose flock rows each carry eggs I and eggs II (Anil farm): each ledger takes that size from every flock row
+// V22b: a farm whose flocks can move between the pages (Anil farm): the flock names are not fixed per ledger. V22c: each
+// flock row has one egg figure (its total); a flock's eggs go to the ledger of the page it is written on.
 const WHOLE_FARM_TITLE: Record<EggStockSection, string> = {
-  big: "Big eggs — eggs I of every flock row",
-  small: "Small eggs — eggs II of every flock row",
+  big: "Big eggs — the flocks written on the right page",
+  small: "Small eggs — the flocks written on the left page",
 };
 
 // Two fixed section cards (owner request, 2026-10-19 — the register always
@@ -248,7 +249,7 @@ function SectionCard({
 
       {wholeFarm ? (
         <p className="muted" style={{ margin: 0 }}>
-          No flocks to tick: this ledger is checked together with the other one against every flock row of the day (big laid + small laid = the rows&apos; eggs), wherever a flock is written in the register.
+          No flocks to tick: a flock&apos;s eggs go to the ledger of the page it is written on, and a flock can move between the pages, so the two ledgers are checked together: big laid + small laid = the eggs of all the flock rows of the day.
         </p>
       ) : (
       <div className="field">

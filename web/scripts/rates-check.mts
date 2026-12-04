@@ -36,15 +36,18 @@ eq("classify: label says local -> local", classifySale({ category: "sale", label
 eq("classify: a small lot of 120 eggs is never Farmfresh", classifySale({ category: "sale", label: "Sale", eggs: 120 }), "local");
 eq("classify: 150 eggs is still a small lot; 180 is not", [classifySale({ category: "sale", label: "Sale", eggs: 150 }), classifySale({ category: "sale", label: "Sale", eggs: 180 })], ["local", "farmfresh"]);
 // V22: each farm's own rule. Yash farm: unchanged (150 eggs).
-// V22b: Anil farm's sales are already typed in the stored data (up to 15,000 eggs local, above Farmfresh; Javed is Farmfresh,
-// everyone else local). The app does not re-derive the type: the ledger line's category decides (sale = Farmfresh,
-// local_sale = local), at any size and whatever the name.
+// V22c (owner, 4 Dec 2026): Anil farm, for a NEW sales row from the big or the small egg ledger alike: Javed is always
+// Farmfresh; anyone else up to 15,000 eggs (500 trays) is local (rate + 0.01), above is Farmfresh (rate − 0.03). The
+// line's sale / local sale category is not used. (Stored rows are never re-typed: that is salesSync, not this rule.)
 const T = 30;
 eq("Yash farm (farm given): the same 150-egg rule as before", [classifySale({ category: "sale", label: "Sale", eggs: 150, farm: YASH }), classifySale({ category: "sale", label: "Sale", eggs: 180, farm: YASH })], ["local", "farmfresh"]);
-eq("Anil farm: category 'sale' is Farmfresh at any size (no size rule in code)", [10, 400, 500, 600].map((t) => classifySale({ category: "sale", label: "Javed (-)", eggs: t * T, farm: ANIL })), ["farmfresh", "farmfresh", "farmfresh", "farmfresh"]);
-eq("Anil farm: category 'local_sale' is local at any size", [10, 450, 900].map((t) => classifySale({ category: "local_sale", label: "Ashok", eggs: t * T, farm: ANIL })), ["local", "local", "local"]);
-eq("Anil farm: a label is not read for the type (the category is)", classifySale({ category: "sale", label: "Local", eggs: 900 * T, farm: ANIL }), "farmfresh");
-eq("Anil farm prices: local = rate + 0.01, Farmfresh = rate − 0.03 (rate 5.70)", [salePrice(5.7, classifySale({ category: "local_sale", label: "Ramesh", eggs: 450 * T, farm: ANIL })), salePrice(5.7, classifySale({ category: "sale", label: "Javed", eggs: 600 * T, farm: ANIL }))], [5.71, 5.67]);
+eq("Yash farm: local_sale is local at any size, as before", classifySale({ category: "local_sale", label: "Ashok", eggs: 900 * T, farm: YASH }), "local");
+eq("Anil farm: 12,000 eggs → local; 20,000 → Farmfresh (owner's test)", [classifySale({ category: "sale", label: "Small sale (-)", eggs: 12000, farm: ANIL }), classifySale({ category: "local_sale", label: "Small sale (-)", eggs: 20000, farm: ANIL })], ["local", "farmfresh"]);
+eq("Anil farm: 15,000 eggs (500 trays) is still local; 15,030 is Farmfresh", [classifySale({ category: "sale", label: "Sharma", eggs: 500 * T, farm: ANIL }), classifySale({ category: "sale", label: "Sharma", eggs: 501 * T, farm: ANIL })], ["local", "farmfresh"]);
+eq("Anil farm: Javed is Farmfresh at any size (10, 480 = 14,400, 600 trays)", [10, 480, 600].map((t) => classifySale({ category: "local_sale", label: "Javed (-)", eggs: t * T, farm: ANIL })), ["farmfresh", "farmfresh", "farmfresh"]);
+eq("Anil farm: a label naming Farmfresh is Farmfresh at any size", classifySale({ category: "sale", label: "Farm Fresh (-)", eggs: 3000, farm: ANIL }), "farmfresh");
+eq("Anil farm: “Javedbhai” is not Javed (whole word only)", classifySale({ category: "sale", label: "Javedbhai", eggs: 3000, farm: ANIL }), "local");
+eq("Anil farm prices at rate 5.70: 12,000 eggs local 5.71, 20,000 Farmfresh 5.67", [salePrice(5.7, classifySale({ category: "sale", label: "Small sale", eggs: 12000, farm: ANIL })), salePrice(5.7, classifySale({ category: "sale", label: "Small sale", eggs: 20000, farm: ANIL }))], [5.71, 5.67]);
 // V9 J9: the owner's own price list is his NET selling price; stored BAFTA rate = list + 0.03
 {
   const list = parseNetPriceList("19 Oct 2026  5.22\n20-10-2026 5.30\n2026-10-21: ₹5.41");

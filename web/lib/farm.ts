@@ -27,18 +27,24 @@ export interface FarmInfo {
   hindi: string;
   /**
    * V22 B: the biggest egg sale that is a LOCAL sale (rate + ₹0.01 an egg); a bigger one is Farmfresh (rate − ₹0.03).
-   * Yash farm: 150 eggs (unchanged).
-   * V22b: null = the ledger line's own category decides (sale = Farmfresh, local_sale = local); no size rule is applied in
-   * code. Anil farm: its sales are already typed in the stored data (up to 15,000 eggs local, above Farmfresh; Javed is
-   * Farmfresh, everyone else local), so the app reads what is stored and a typed line keeps the type the person chose.
+   * Yash farm: 150 eggs (unchanged). Anil farm: 15,000 eggs = 500 trays (V22c, owner 4 Dec 2026).
+   * Only a NEW sales row is typed with it: a stored sales row's type and price are never changed by the app.
    */
-  localSaleMaxEggs: number | null;
+  localSaleMaxEggs: number;
   /**
-   * V22b: the egg ledgers whose sale lines become sales rows. Yash farm: both (big and small eggs are sold from their own
-   * ledger). Anil farm: the big-egg ledger only, as in its books (its small-egg ledger's lines get no sales row, so saving a
-   * rate never creates one for them).
+   * V22c (owner, 4 Dec 2026): how a NEW sales row made from a ledger sale line (big or small egg ledger, the same rule for
+   * both) gets its kind.
+   *  "category" (Yash farm, unchanged): a line categorised local_sale is local; else a lot up to localSaleMaxEggs, or a
+   *    label that says "local", is local; anything else is Farmfresh.
+   *  "size" (Anil farm): a buyer in farmfreshBuyers (or a label naming Farmfresh) is Farmfresh at any size; anyone else is
+   *    local up to localSaleMaxEggs and Farmfresh above it. The line's sale / local sale category is not used.
    */
-  saleLedgers: ("big" | "small")[];
+  saleRule: "category" | "size";
+  /** V22c: buyers who are always Farmfresh, as written in the ledger (Anil farm: Javed). */
+  farmfreshBuyers: string[];
+  /** V22c: sales.transaction_type of a local sale. Yash farm: 'other' with buyer "Local" (as its corrected rows); Anil
+   *  farm: 'local' (as its stored rows). Farmfresh is 'sale_farmfresh' on both farms. */
+  localSaleType: "other" | "local";
   /**
    * V22 B: the feed box's stocks (daily_feed_bag_stock.flock_group). Yash farm: one box for the whole page ("ALL", typed
    * on the screen as before: empty here). Anil farm: four separate stocks, each with opening + new − used = closing (F mill,
@@ -47,21 +53,24 @@ export interface FarmInfo {
   feedStocks: string[];
   /**
    * V22b: how the register ties the egg ledgers to the flock rows (so a farm is never flagged just because its register is
-   * laid out differently).
-   *  "page" (Yash farm): the big-egg ledger takes the eggs of the right page's flocks, the small-egg ledger those of the
-   *    left page's (young) flocks; each ledger is checked against its own page's rows, and the totals written at the bottom
-   *    of each page are checked against the rows.
-   *  "farm" (Anil farm): each flock row carries eggs I and eggs II (big and small), so the two ledgers TOGETHER take the eggs
-   *    of every flock row, wherever a flock is written (a flock can move between the pages). The ledgers are checked
-   *    together against all the day's flock rows (big laid + small laid = the rows' eggs), egg stock is the farm's (both
-   *    ledgers against all flocks), and the page totals the supervisor writes are not checked: the rows are added up instead.
+   * laid out differently). On both farms each flock row has ONE egg figure, the flock's total for the day
+   * (daily_production.eggs_total), and a flock's eggs go to the ledger of the page it is written on: right page = big-egg
+   * ledger, left page = small-egg ledger.
+   *  "page" (Yash farm): which flocks are on which page is fixed (right page = main flocks, left page = young flocks), so
+   *    each ledger is checked against its own page's rows, and the totals written at the bottom of each page are checked
+   *    against the rows.
+   *  "farm" (Anil farm): a flock can move between the pages (BAB-IV: left page until 1 Dec 2026, right page from 2 Dec), so
+   *    the ledgers are checked together: the sum of all the day's flock totals = big ledger production + small ledger
+   *    production. Egg stock is the farm's (both ledgers against all flocks), and the page totals the supervisor writes are
+   *    not checked: the rows are added up instead. (V22c: corrected. V22b wrongly said each row carries "eggs I" for the big
+   *    ledger and "eggs II" for the small one; the app never split a row's eggs, only the words were wrong.)
    */
   eggLedgers: "page" | "farm";
 }
 
 export const FARMS: Record<FarmCode, FarmInfo> = {
-  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, saleLedgers: ["big", "small"], feedStocks: [], eggLedgers: "page" },
-  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: null, saleLedgers: ["big"], feedStocks: [...FEED_STOCKS], eggLedgers: "farm" },
+  YPF: { code: "YPF", name: "Yash Poultry Farm", short: "Yash farm", colour: "#1d6f42", hindi: "यश फ़ार्म", localSaleMaxEggs: 150, saleRule: "category", farmfreshBuyers: [], localSaleType: "other", feedStocks: [], eggLedgers: "page" },
+  APF: { code: "APF", name: "Anil Poultry Farm", short: "Anil farm", colour: "#1f5a96", hindi: "अनिल फ़ार्म", localSaleMaxEggs: 15000, saleRule: "size", farmfreshBuyers: ["Javed"], localSaleType: "local", feedStocks: [...FEED_STOCKS], eggLedgers: "farm" },
 };
 export const BOTH_INFO = { short: "Both", name: "Both farms", colour: "#4a5563" };
 

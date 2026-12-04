@@ -8,6 +8,7 @@ import { Fragment } from "react";
 import { listSales } from "@/lib/eggstock";
 import type { SaleRow } from "@/lib/eggstock-types";
 import { listUnpricedLedgerSales, listBirdSales, listCrossFarmMoves, youngStartDate } from "@/lib/salesExtra";
+import { classifySale, sizeRuleWords } from "@/lib/rates/parse";
 import { setBirdSaleBuyer } from "./actions";
 import { ExportLinks } from "@/components/ExportLinks";
 import { dmy } from "@/lib/format";
@@ -66,9 +67,9 @@ export default async function SalesPage({
   if (!farm) return <ChooseFarm title={metadata.title} back="/sales" />;
   const { saved } = await searchParams;
   const [sales, unpriced, birdSales, anil, youngFrom, eggMoves] = await Promise.all([listSales(farm, 5000), listUnpricedLedgerSales(farm), listBirdSales(farm), listCrossFarmMoves(farm), youngStartDate(farm), listEggsBetweenFarms(farm, "2000-01-01", "2999-12-31")]);
-  // V22b: a farm whose two ledgers take every flock's eggs together (Anil farm) does not split its sales into main and young
+  // V22b: a farm whose flocks can move between the pages (Anil farm) does not split its sales into main and young
   const whole = FARMS[farm].eggLedgers === "farm";
-  const smallNotSold = !FARMS[farm].saleLedgers.includes("small");
+  const sizeRule = sizeRuleWords(farm); // V22c: Anil farm's rule for a new sales row (null on Yash farm)
   // big eggs = main flocks; small eggs = young flocks from the day they start, before that the main flocks' graded small eggs
   const groupOf = (s: SaleRow): "main" | "young" => (!whole && s.grade === "small" && youngFrom != null && s.date >= youngFrom ? "young" : "main");
   const localByMonth = new Map<string, { eggs: number; amount: number }>();
@@ -86,6 +87,15 @@ export default async function SalesPage({
     g.eggs += s.eggs_quantity ?? 0;
     g.amount += num(s.amount);
     byMonthGroup.set(monthKey(s.date), m);
+  }
+  // V22c: a whole-farm register (Anil farm) shows big and small eggs sold apart (both are revenue), not main / young
+  const byMonthGrade = new Map<string, { big: { eggs: number; amount: number }; small: { eggs: number; amount: number } }>();
+  for (const s of sales) {
+    const m = byMonthGrade.get(monthKey(s.date)) ?? { big: { eggs: 0, amount: 0 }, small: { eggs: 0, amount: 0 } };
+    const g = m[s.grade === "small" ? "small" : "big"];
+    g.eggs += s.eggs_quantity ?? 0;
+    g.amount += num(s.amount);
+    byMonthGrade.set(monthKey(s.date), m);
   }
   const anilOut = anil.filter((m) => m.birds < 0).reduce((t, m) => t - m.birds, 0);
   const anilIn = anil.filter((m) => m.birds > 0).reduce((t, m) => t + m.birds, 0);
@@ -130,6 +140,14 @@ export default async function SalesPage({
               <thead>
                 <tr>
                   <th>Month</th>
+                  {whole && (
+                    <>
+                      <th>Big eggs</th>
+                      <th>Big: INR</th>
+                      <th>Small eggs</th>
+                      <th>Small: INR</th>
+                    </>
+                  )}
                   {!whole && (
                     <>
                       <th>Main: big eggs</th>
@@ -154,6 +172,17 @@ export default async function SalesPage({
                   return (
                     <tr key={mk}>
                       <td>{monthLabel(mk)}</td>
+                      {whole && (() => {
+                        const gr = byMonthGrade.get(mk) ?? { big: { eggs: 0, amount: 0 }, small: { eggs: 0, amount: 0 } };
+                        return (
+                          <>
+                            <td>{gr.big.eggs ? gr.big.eggs.toLocaleString("en-IN") : "—"}</td>
+                            <td>{gr.big.amount ? inr(gr.big.amount) : "—"}</td>
+                            <td>{gr.small.eggs ? gr.small.eggs.toLocaleString("en-IN") : "—"}</td>
+                            <td>{gr.small.amount ? inr(gr.small.amount) : "—"}</td>
+                          </>
+                        );
+                      })()}
                       {!whole && (
                         <>
                           <td>{g.main.eggs.toLocaleString("en-IN")}</td>
@@ -176,8 +205,7 @@ export default async function SalesPage({
 
           {whole ? (
             <p className="muted an-sub">
-              This farm&apos;s egg ledgers take the eggs of every flock together (each flock row has eggs I and eggs II), so its sales are not split into main and young flocks.
-              {smallNotSold ? " Sales rows are kept for the big-egg ledger's sales only, as in the farm's books: a sale line in the small-egg ledger gets no sales row and is not priced here." : ""}
+              On this farm a flock&apos;s eggs go to the big or the small egg ledger by the page it is written on, and a flock can move between the pages, so sales are not split into main and young flocks. Big and small eggs sold are shown apart, and both are revenue (whole farm = big + small).
             </p>
           ) : (
           <p className="muted an-sub">
@@ -205,7 +233,7 @@ export default async function SalesPage({
               </tbody>
             </table>
           </div>
-          <p className="muted an-sub">The recipient never changes a price. {whole ? "Each sale's kind (Farmfresh or local) is the one stored with it; Farmfresh = the day's rate − ₹0.03 an egg, local = the rate + ₹0.01." : <>A sale to a Yash P.F. farm is priced like a Farmfresh sale: the day&apos;s selling price.</>} If the day&apos;s rate changes later (for example when a subsidy arrives), use <Link href="/sales/reprice">Re-price a day</Link>.</p>
+          <p className="muted an-sub">The recipient never changes a price. {sizeRule ? `A saved sale keeps the kind and price stored with it. ${sizeRule}` : whole ? "Each sale's kind (Farmfresh or local) is the one stored with it; Farmfresh = the day's rate − ₹0.03 an egg, local = the rate + ₹0.01." : <>A sale to a Yash P.F. farm is priced like a Farmfresh sale: the day&apos;s selling price.</>} If the day&apos;s rate changes later (for example when a subsidy arrives), use <Link href="/sales/reprice">Re-price a day</Link>.</p>
 
           <h2>Sales</h2>
           <div className="table-wrap">
@@ -283,7 +311,7 @@ export default async function SalesPage({
                   <tr key={u.entryId}>
                     <td>{dmy(u.date)}</td>
                     <td>{u.label}</td>
-                    <td>{u.category === "local_sale" ? "local" : "Farmfresh / wholesaler"}</td>
+                    <td>{sizeRule ? (classifySale({ category: u.category, label: u.label, eggs: u.eggs, farm }) === "local" ? "local" : "Farmfresh") : u.category === "local_sale" ? "local" : "Farmfresh / wholesaler"}</td>
                     <td>{u.section}</td>
                     <td>{u.eggs.toLocaleString("en-IN")}</td>
                     <td>{u.hasRate ? "entered — open Rates to create the row" : "not entered"}</td>

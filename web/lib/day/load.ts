@@ -114,7 +114,7 @@ export async function loadDay(farm: FarmCode, date: string): Promise<DayData> {
       flagReason: r.flag_reason,
       // V22b: a flock kept in two sheds is one row whose shed reads like "5+2"; the per-shed figures are in the row's note
       sheds: typeof r.shed_code === "string" && r.shed_code.includes("+") ? r.shed_code : null,
-      // …and on a farm whose rows each carry eggs I and II (Anil farm) every row's own note is shown (eggs I + II, which page)
+      // …and on a whole-farm register (Anil farm) every row's own note is shown (which page the flock is written on)
       shedNote: (typeof r.shed_code === "string" && r.shed_code.includes("+")) || (whole && !/^Typed in the app/.test(r.page_notes ?? "")) ? (r.page_notes ?? null) : null,
     }))
     .sort((a, b) => compareLabels(a.flockName, b.flockName));
