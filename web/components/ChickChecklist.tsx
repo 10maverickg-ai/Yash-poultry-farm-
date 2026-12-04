@@ -52,6 +52,8 @@ function StepRow({ batchId, step, today, canWrite }: { batchId: number; step: Ch
     });
 
   const late = status === "due" || status === "overdue" || status === "not_recorded";
+  const task = step.kind === "management"; // a farm task (debeaking, nail cutting) is "done", not "given"
+  const old = status === "not_recorded"; // long past: smaller buttons, so an older batch is not a wall of green
   return (
     <li className={`ck-row ck-${status}`}>
       <div className="ck-head">
@@ -66,24 +68,24 @@ function StepRow({ batchId, step, today, canWrite }: { batchId: number; step: Ch
         {dayWords(step.dayFrom, step.dayTo)} · {dueWords(step.due, step.windowEnd)}
         {step.note && <span className="ck-note"> · {step.note}</span>}
       </div>
-      {status === "done" && <div className="ck-state">Given on <b>{fmt(mark.given!)}</b></div>}
-      {status === "not_given" && <div className="ck-state">Not given: {mark.reason}</div>}
-      {status === "not_recorded" && <div className="ck-state muted">Nothing was recorded for this step. If it was given, enter the date.</div>}
+      {status === "done" && <div className="ck-state">{task ? "Done" : "Given"} on <b>{fmt(mark.given!)}</b></div>}
+      {status === "not_given" && <div className="ck-state">{task ? "Not done" : "Not given"}: {mark.reason}</div>}
+      {old && <div className="ck-state muted">Nothing was recorded for this step.</div>}
 
       {canWrite && late && open === null && (
         <div className="ck-buttons">
           {status !== "not_recorded" && (
             <button type="button" className="ck-big" disabled={pending} onClick={() => save({ given: today, reason: null })}>Done today</button>
           )}
-          <button type="button" className={status === "not_recorded" ? "ck-big" : "ck-big btn-secondary"} disabled={pending} onClick={() => setOpen("date")}>
-            {status === "not_recorded" ? "It was given (enter date)" : "Done on another day"}
+          <button type="button" className={old ? "ck-small ck-old" : "ck-big btn-secondary"} disabled={pending} onClick={() => setOpen("date")}>
+            {old ? (task ? "It was done (enter date)" : "It was given (enter date)") : "Done on another day"}
           </button>
-          <button type="button" className="ck-small btn-secondary" disabled={pending} onClick={() => setOpen("skip")}>{status === "not_recorded" ? "Not given" : "Not given / skip"}</button>
+          <button type="button" className="ck-small btn-secondary" disabled={pending} onClick={() => setOpen("skip")}>{old ? (task ? "Not done" : "Not given") : "Not given / skip"}</button>
         </div>
       )}
       {canWrite && open === "date" && (
         <div className="ck-form">
-          <label className="field"><span>The day it was given</span><input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>
+          <label className="field"><span>The day it was {task ? "done" : "given"}</span><input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>
           <div className="ck-buttons">
             <button type="button" className="ck-big" disabled={pending || !date} onClick={() => save({ given: date, reason: null })}>Save the date</button>
             <button type="button" className="ck-small btn-secondary" onClick={() => setOpen(null)}>Cancel</button>
@@ -92,9 +94,9 @@ function StepRow({ batchId, step, today, canWrite }: { batchId: number; step: Ch
       )}
       {canWrite && open === "skip" && (
         <div className="ck-form">
-          <label className="field"><span>Why was it not given? <span className="hint">(a few words)</span></span><input type="text" value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="vet said not needed" /></label>
+          <label className="field"><span>Why was it not {task ? "done" : "given"}? <span className="hint">(a few words)</span></span><input type="text" value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="vet said not needed" /></label>
           <div className="ck-buttons">
-            <button type="button" className="ck-big" disabled={pending || !reason.trim()} onClick={() => save({ given: null, reason: reason.trim() })}>Save: not given</button>
+            <button type="button" className="ck-big" disabled={pending || !reason.trim()} onClick={() => save({ given: null, reason: reason.trim() })}>{task ? "Save: not done" : "Save: not given"}</button>
             <button type="button" className="ck-small btn-secondary" onClick={() => setOpen(null)}>Cancel</button>
           </div>
         </div>
@@ -104,7 +106,7 @@ function StepRow({ batchId, step, today, canWrite }: { batchId: number; step: Ch
       )}
       {canWrite && open === "change" && (
         <div className="ck-form">
-          <label className="field"><span>The day it was given</span><input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>
+          <label className="field"><span>The day it was {task ? "done" : "given"}</span><input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>
           <div className="ck-buttons">
             <button type="button" className="ck-big" disabled={pending || !date} onClick={() => save({ given: date, reason: null })}>Save the date</button>
             <button type="button" className="ck-small btn-secondary" disabled={pending} onClick={() => save({ given: null, reason: null })}>Take it back (nothing recorded)</button>

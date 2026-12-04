@@ -54,9 +54,9 @@ const ok = (name: string, cond: boolean, detail = "") => { if (!cond) bad++; con
 // every page of the app; pages that need an id take the first one linked from their list page
 const STATIC = ["/", "/today", "/analytics", "/analytics?view=week", "/analytics?view=month", "/analytics?view=year", "/analytics?view=custom", "/analytics/compare", "/analytics/reference", "/analytics/targets",
   "/admin/reader-benchmark", "/changes", "/chick-batches", "/day", "/day/enter", "/egg-stock", "/export", "/export/backup", "/feed-bag-stock", "/feed-formulas", "/feed-stock", "/flagged", "/flocks", "/flocks/batches",
-  "/flocks/moulting", "/flocks/new", "/flocks/renumber", "/formulation", "/import", "/knowledge", "/medicines", "/medicines/chicks", "/medicines/flocks", "/medicines/import", "/medicines/list", "/production",
+  "/flocks/moulting", "/flocks/new", "/flocks/renumber", "/formulation", "/import", "/knowledge", "/medicines", "/medicines/booster", "/medicines/older", "/medicines/chicks", "/medicines/flocks", "/medicines/import", "/medicines/list", "/production",
   "/purchases", "/records", "/sales", "/sales/rates", "/sales/reprice", "/settings", "/settings/whatsapp", "/sheds", "/upload", "/upload/single"];
-const DYNAMIC: [string, RegExp][] = [["/flocks", /^\/flocks\/[0-9a-f-]{36}$/], ["/knowledge", /^\/knowledge\/\d+$/], ["/medicines", /^\/medicines\/line\/\d+$/], ["/medicines/list", /^\/medicines\/list\/\d+$/], ["/sales", /^\/sales\/\d+$/]];
+const DYNAMIC: [string, RegExp][] = [["/flocks", /^\/flocks\/[0-9a-f-]{36}$/], ["/knowledge", /^\/knowledge\/\d+$/], ["/medicines", /^\/medicines\/plan\/\d+$/], ["/medicines/older", /^\/medicines\/line\/\d+$/], ["/medicines/list", /^\/medicines\/list\/\d+$/], ["/sales", /^\/sales\/\d+$/]];
 
 // in-page code as plain JavaScript text (the TypeScript runner adds helpers that do not exist inside the page)
 const MEASURE = `(() => {
@@ -88,7 +88,10 @@ const MEASURE = `(() => {
     W, innerW: innerWidth, innerH: innerHeight, overflow: document.documentElement.scrollWidth - W, offenders: out.map((o) => o.d).slice(0, 4),
     bar: shown && br ? { bottom: br.bottom, width: br.width, top: br.top, parentIsBody: bar.parentElement === document.body } : null,
     badParent, items, lastBottom, atEnd: Math.abs(scrollY + innerHeight - document.documentElement.scrollHeight) < 2, smallFields,
-    sw: [...document.querySelectorAll(".farm-switch button")].map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent.trim(), h: r.height, right: r.right, cut: e.scrollWidth > e.clientWidth + 0.5, on: e.getAttribute("aria-pressed") === "true" }; }),
+    sw: [...document.querySelectorAll(".farm-switch button")].map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent.trim(), h: r.height, top: r.top, right: r.right, cut: e.scrollWidth > e.clientWidth + 0.5, on: e.getAttribute("aria-pressed") === "true" }; }),
+    // V23 A3: how far down the page starts (the bottom of the farm strip, page scrolled to the top) and the page chips' row
+    head: (() => { const e = document.querySelector(".farm-strip"); return e ? e.getBoundingClientRect().bottom + scrollY : null; })(),
+    chips: (() => { const n = document.querySelector(".sub-nav"); if (!n) return null; const tops = [...n.querySelectorAll("a")].map((a) => Math.round(a.getBoundingClientRect().top)); return { rows: new Set(tops).size, scrolls: getComputedStyle(n).overflowX }; })(),
     sy: scrollY,
     strip: (() => { const e = document.querySelector(".farm-strip"); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.textContent.trim(), top: r.top, h: r.height }; })(),
   };
@@ -127,7 +130,16 @@ const OVERLAP = `(() => {
       const h = Math.min(r.height, lh, fs);
       const cy = (r.top + r.bottom) / 2;
       const box = { id, el, t, layer, l: r.left, r: r.right, top: cy - h / 2, bot: cy + h / 2 };
-      rects.push(box);
+      // only the part that can be seen: a list box that scrolls (or hides what does not fit) shows only what is inside it
+      const seen = { ...box };
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+        const ar = a.getBoundingClientRect();
+        if (s.overflowX !== "visible") { seen.l = Math.max(seen.l, ar.left); seen.r = Math.min(seen.r, ar.right); }
+        if (s.overflowY !== "visible") { seen.top = Math.max(seen.top, ar.top); seen.bot = Math.min(seen.bot, ar.bottom); }
+      }
+      if (seen.r - seen.l > TOL && seen.bot - seen.top > TOL) rects.push(seen);
       // cut by a parent that hides what does not fit
       for (let a = el; a && a !== document.body; a = a.parentElement) {
         const s = getComputedStyle(a);
@@ -215,12 +227,16 @@ const check = async (p: any, label: string, w: number, choice: FarmChoice) => {
   else {
     const small = t.sw.filter((x: any) => x.h < 44 - 0.5 || x.cut || x.right > w + 0.5);
     if (small.length) problems.push(`farm switch buttons too small, cut or sticking out: ${small.map((x: any) => `${x.t} ${Math.round(x.h)}px${x.cut ? " cut" : ""}`).join(", ")}`);
+    if (new Set(t.sw.map((x: any) => Math.round(x.top))).size !== 1) problems.push("farm switch buttons are not in one row");
     const on = t.sw.filter((x: any) => x.on).map((x: any) => x.t);
     if (on.length !== 1 || on[0] !== switchWords(choice)) problems.push(`farm switch shows "${on.join(", ")}" on, expected "${switchWords(choice)}"`);
   }
   const m = pos[1];
   if (!t.strip || !t.strip.t.startsWith(choice === "ALL" ? "Both farms" : FARMS[choice].short)) problems.push(`farm strip says "${t.strip?.t ?? "(none)"}"`);
   else if (m.strip && m.sy > t.strip.top + 1 && Math.abs(m.strip.top) > 1) problems.push(`farm strip not at the top after scrolling (top ${Math.round(m.strip.top)})`);
+  // V23 A3: on a phone the top of the screen (farm buttons, page chips, farm strip) stays short, the chips in one row
+  if (w < 900 && t.head != null && t.head > 140) problems.push(`the top bar is ${Math.round(t.head)} px tall on a phone (140 px at most)`);
+  if (t.chips && t.chips.rows > 1) problems.push(`the page chips take ${t.chips.rows} rows (one row that scrolls sideways expected)`);
   if (t.smallFields.length) problems.push(`fields under 16px (iPhone zooms in when tapped): ${t.smallFields.slice(0, 3).join(", ")}`);
   ok(`${ENGINE} ${label}`, problems.length === 0, problems.join(" | "));
 };

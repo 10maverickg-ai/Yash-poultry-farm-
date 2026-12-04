@@ -105,7 +105,7 @@ async function FarmToday({ farm }: { farm: FarmCode }) {
   // V23 B3 (owner, 4 Dec 2026): the only medicine alert left is a chick vaccination step that is OVERDUE (4 to 7 days after its
   // day, nothing recorded): one line per batch, at the top (it is something to do). The layer booster alerts ("last booster
   // date not entered", ND / LPAI booster due soon or overdue) and the chick plan "due soon" lines are no longer shown.
-  if (plans) t.soon.unshift(...chickOverdueAlerts(plans.batches, todayIST(), FARMS[farm].name).map((a) => ({ id: a.id, title: a.title, detail: a.detail, href: a.href, group: "farm" as const })));
+  if (plans) t.soon.unshift(...chickOverdueAlerts(plans.batches, todayIST(), FARMS[farm].short).map((a) => ({ id: a.id, title: a.title, detail: a.detail, href: a.href, group: "farm" as const })));
 
   return (
     <>
