@@ -2,13 +2,14 @@
 
 // V23 B2: "Booster / top dressing given". What, which flocks, the date, a note. No cost or quantity (inside the feed price).
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getFarm } from "@/lib/farmRequest";
 import { CHOOSE_FARM_FIRST, forFarm } from "@/lib/farm";
 import { hideEntry, saveBoosterEntry, type LineKind } from "@/lib/medicines/boosterLines";
 import { todayIST } from "@/lib/weather/openMeteo";
 import { dmy } from "@/lib/format";
 
-export interface BoosterAnswer { ok: boolean; message: string; savedKey?: number }
+export interface BoosterAnswer { ok: boolean; message: string; savedKey?: number; /** the entry that was changed (an edit) */ replaced?: string }
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 const FAILED = "That could not be saved just now. Nothing was changed. Try again in a moment.";
 const clean = (v: FormDataEntryValue | null, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -44,7 +45,7 @@ export async function saveBooster(_prev: BoosterAnswer | null, fd: FormData): Pr
     revalidatePath("/medicines");
     revalidatePath("/medicines/booster");
     const who = wholeFarm ? "the whole farm" : `${flockIds.length} flock${flockIds.length === 1 ? "" : "s"}`;
-    return { ok: true, message: forFarm(farm, `${replace ? "changed" : "saved"}. ${item} for ${who} on ${dmy(date)}.`), savedKey: Date.now() };
+    return { ok: true, message: forFarm(farm, `${replace ? "changed" : "saved"}. ${item} for ${who} on ${dmy(date)}.`), savedKey: Date.now(), replaced: replace ?? undefined };
   } catch {
     return { ok: false, message: FAILED };
   }
@@ -54,13 +55,16 @@ export async function removeBooster(key: string, _prev: BoosterAnswer | null, _f
   void _fd;
   const farm = await getFarm();
   if (!farm) return { ok: false, message: `${CHOOSE_FARM_FIRST}. Nothing was changed.` };
+  let item: string;
   try {
     const res = await hideEntry(farm, key);
     if (!res.ok) return { ok: false, message: res.message };
-    revalidatePath("/medicines");
-    revalidatePath("/medicines/booster");
-    return { ok: true, message: forFarm(farm, `${res.item} removed from the list (it is kept, hidden, in case it was right after all).`) };
+    item = res.item;
   } catch {
     return { ok: false, message: FAILED };
   }
+  revalidatePath("/medicines");
+  revalidatePath("/medicines/booster");
+  // the removed row leaves the list, so the answer is shown above the list (the page reads ?removed=)
+  redirect(`/medicines/booster?removed=${encodeURIComponent(item.slice(0, 80))}#bk-last-h`);
 }

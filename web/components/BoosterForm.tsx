@@ -16,8 +16,13 @@ export function BoosterForm({ names, flocks, today, editing, farmShort }: { name
   const router = useRouter();
   const [state, action, pending] = useActionState<BoosterAnswer | null, FormData>(saveBooster, null);
   useEffect(() => {
-    if (state?.ok && editing) router.replace("/medicines/booster", { scroll: false });
-  }, [state, editing, router]);
+    // after saving a change, leave the "changing" screen. Only for the entry just changed (an earlier answer must not throw
+    // the owner out of an Edit opened after it). The address is checked, not `editing`: the changed entry is hidden by the
+    // save, so the page comes back with `editing` already empty.
+    // A new save also clears an old "… removed from the list" line (?removed=) so it does not linger next to the new answer.
+    const here = new URLSearchParams(window.location.search);
+    if (state?.ok && ((state.replaced && here.get("edit") === state.replaced) || (!here.has("edit") && here.has("removed")))) router.replace("/medicines/booster", { scroll: false });
+  }, [state, router]);
   const fieldsKey = `${editing?.key ?? "new"}-${state?.ok ? state.savedKey : ""}`;
   return (
     <form
@@ -145,7 +150,6 @@ function BoosterFields({ names, flocks, today, editing }: { names: PickName[]; f
 export function BoosterRemove({ entryKey, item }: { entryKey: string; item: string }) {
   const [ask, setAsk] = useState(false);
   const [state, action, pending] = useActionState<BoosterAnswer | null, FormData>(removeBooster.bind(null, entryKey), null);
-  if (state?.ok) return <p className="saved-banner" role="status" style={{ margin: 0 }}>{state.message}</p>;
   return (
     <div className="bk-remove">
       {!ask ? (

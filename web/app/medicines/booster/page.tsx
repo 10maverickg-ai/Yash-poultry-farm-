@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getFarm } from "@/lib/farmRequest";
-import { FARMS } from "@/lib/farm";
+import { FARMS, forFarm } from "@/lib/farm";
 import { ChooseFarm } from "@/components/ChooseFarm";
 import { FarmTag } from "@/components/FarmTag";
 import { BoosterForm, BoosterRemove } from "@/components/BoosterForm";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 const KIND = { vaccine: "booster", medicine: "top dressing" } as const;
 
-export default async function BoosterPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+export default async function BoosterPage({ searchParams }: { searchParams: Promise<{ edit?: string; removed?: string }> }) {
   const farm = await getFarm();
   if (!farm) return <ChooseFarm title={metadata.title} back="/medicines/booster" what="A booster or top dressing is recorded for one farm at a time." />;
   const sp = await searchParams;
@@ -42,6 +42,11 @@ export default async function BoosterPage({ searchParams }: { searchParams: Prom
 
       <section className="card stack" aria-labelledby="bk-last-h">
         <h2 id="bk-last-h" style={{ margin: 0 }}>The last 10 on {FARMS[farm].short}</h2>
+        {sp.removed && (
+          <p className="saved-banner" role="status" style={{ margin: 0 }}>
+            {forFarm(farm, `${sp.removed.slice(0, 80)} removed from the list (it is kept, hidden, in case it was right after all).`)}
+          </p>
+        )}
         {entries.length === 0 && <p className="muted" style={{ margin: 0 }}>Nothing recorded yet.</p>}
         <ol className="bk-list">
           {entries.map((e) => (

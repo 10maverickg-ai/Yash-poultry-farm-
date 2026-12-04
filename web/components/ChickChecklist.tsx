@@ -7,9 +7,10 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markChickStep, type StepAnswer } from "@/app/medicines/plan/actions";
+import { dmy } from "@/lib/format";
 import { STATUS_WORDS, checkStatus, dayWords, dueWords, type CheckStatus, type CheckStep } from "@/lib/medicines/checklist";
 
-const fmt = (d: string) => d.split("-").reverse().join("-");
+const fmt = dmy; // the same date words as the answer line ("04 Dec 2026")
 type Mark = { given: string | null; reason: string | null };
 
 export function ChickChecklist({ batchId, steps, today, canWrite }: { batchId: number; steps: CheckStep[]; today: string; canWrite: boolean }) {
