@@ -24,7 +24,7 @@ export default async function FlocksMedicinesPage({ searchParams }: { searchPara
     <>
       <h1>What is each flock on</h1>
       <p className="muted">
-        For every flock: the boosters repeated every {rules[0]?.repeatMonths ?? 6} months ({rules.map((r) => r.label).join(" and ") || "none set up"}) and what was given. <Link href="/medicines">← Medicines &amp; vaccines</Link>
+        For every flock: the boosters repeated every {rules[0]?.repeatMonths ?? 6} months ({rules.map((r) => r.label).join(" and ") || "none set up"}) and what was given. <Link href="/medicines/older">← Older medicine tools</Link>
       </p>
       <p className="card an-tiny" style={{ lineHeight: 1.8 }}>
         <span className="md-tl md-tl-green" aria-hidden="true" /> <b>Done</b>: the last booster is recorded and the next one is more than 14 days away.{" "}

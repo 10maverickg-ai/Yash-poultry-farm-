@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { parseRateMessages, parseNetPriceList, rateNumbers } from "@/lib/rates/parse";
 import { friendlyReaderError } from "@/lib/reader/friendlyError";
 import { existingRateDates, saveRates, type RateToSave } from "@/lib/rates/store";
+import { farmCountWords, repriceFromOldRate } from "@/lib/rates/autoPrice";
+import { withTransaction } from "@/lib/db";
+import { dmy } from "@/lib/format";
 import { getAnthropicClient, EXTRACTION_MODEL } from "@/lib/extraction/anthropicClient";
 
 export interface PreviewRow {
@@ -24,6 +27,8 @@ export interface PreviewState {
   rows: PreviewRow[];
   error?: string;
   saved?: string;
+  /** V23 C: a corrected rate: the sales still priced with the old rate, for the "re-price them?" button (never changed silently) */
+  corrections?: { date: string; oldRate: number; newRate: number; count: number; words: string }[];
 }
 
 const iso = /^\d{4}-\d{2}-\d{2}$/;
@@ -122,11 +127,35 @@ export async function confirmRates(_prev: PreviewState | null, formData: FormDat
       toSave.push({ date, per100, subsidyPaise: Math.round(subsidy), original: String(formData.get(`orig_${key}`) ?? ""), dateInMessage: iso.test(msgDate) ? msgDate : null, source: src === "list" ? "owner price list (net selling price, stored +0.03)" : "pasted rate message" });
     }
     if (toSave.length === 0) return { rows: [], error: "Nothing selected to save." };
-    const { saved, salesCreated } = await saveRates(toSave);
+    const { saved, priced, corrections } = await saveRates(toSave);
     revalidatePath("/sales");
     revalidatePath("/sales/rates");
-    return { rows: [], saved: `Saved ${saved} rate${saved === 1 ? "" : "s"}${salesCreated ? `; created ${salesCreated} sales row${salesCreated === 1 ? "" : "s"} from ledger lines` : ""}.` };
+    revalidatePath("/egg-stock");
+    // V23 C: one plain line: "Rate saved. 12 sales priced (Yash farm 7, Anil farm 5)."
+    const head = saved === 1 ? "Rate saved." : `${saved} rates saved.`;
+    const tail = priced.total === 0 ? "No sale was waiting for a price." : `${priced.total} sale${priced.total === 1 ? "" : "s"} priced (${farmCountWords(priced)}).`;
+    return {
+      rows: [],
+      saved: `${head} ${tail}`,
+      corrections: corrections.map((c) => ({ date: c.date, oldRate: c.oldRate, newRate: c.newRate, count: c.atOld.total, words: farmCountWords(c.atOld) })),
+    };
   } catch (e) {
     return { rows: [], error: e instanceof Error ? e.message : "Could not save the rates." };
+  }
+}
+
+// V23 C: the owner pressed "Re-price them" after correcting a rate. Only the sales still at the OLD rate's price change.
+export async function repriceOldRate(_prev: PreviewState | null, formData: FormData): Promise<PreviewState> {
+  const date = String(formData.get("date") ?? "");
+  const oldRate = Number(formData.get("old_rate"));
+  if (!iso.test(date) || !(oldRate > 0)) return { rows: [], error: "Something was missing. Open the Re-price page and choose the day." };
+  try {
+    const res = await withTransaction((c) => repriceFromOldRate(c, date, oldRate));
+    revalidatePath("/sales");
+    revalidatePath("/sales/reprice");
+    if (!res.ok) return { rows: [], error: res.message };
+    return { rows: [], saved: res.count.total === 0 ? `No sale of ${dmy(date)} was still at the old rate: nothing changed.` : `${res.count.total} sale${res.count.total === 1 ? "" : "s"} of ${dmy(date)} re-priced with the new rate (${farmCountWords(res.count)}).` };
+  } catch {
+    return { rows: [], error: "That could not be saved just now. Try again in a moment." };
   }
 }

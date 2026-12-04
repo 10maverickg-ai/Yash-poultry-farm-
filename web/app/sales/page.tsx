@@ -292,7 +292,7 @@ export default async function SalesPage({
           <h2>Sale lines waiting for a rate ({unpriced.length})</h2>
           <p className="muted">
             These ledger lines are sales, but no BAFTA rate has been entered for their day, so no price or
-            amount is shown — nothing is guessed. Enter the rates and the sales rows are created.
+            amount is shown — nothing is guessed. Enter the rate: the sales rows are created and priced the moment it is saved.
           </p>
           <div className="table-wrap">
             <table>

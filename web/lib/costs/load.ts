@@ -3,6 +3,7 @@ import type { FarmCode } from "@/lib/farm";
 import type { CostInput } from "./engine";
 import { loadFormulations } from "./formulaLoad";
 import { todayIST } from "@/lib/weather/openMeteo";
+import { lineLive } from "@/lib/medicines/v23Columns";
 
 const num = (x: unknown) => (x == null ? null : Number(x));
 
@@ -11,7 +12,7 @@ export async function loadCostInput(farm: FarmCode): Promise<CostInput> {
     pool.query(`SELECT cost_type, value, effective_from, month FROM cost_settings WHERE farm_code = $1`, [farm]),
     pool.query(`SELECT date, category, amount_inr FROM purchases WHERE farm_code = $1`, [farm]),
     // V12: medicine and vaccine register lines WITH a cost count as medicine / vaccine cost; a line with no cost is "not entered", never zero
-    pool.query(`SELECT date, kind AS category, amount_inr FROM medicine_lines WHERE farm_code = $1 AND amount_inr IS NOT NULL`, [farm]),
+    pool.query(`SELECT l.date, l.kind AS category, l.amount_inr FROM medicine_lines l WHERE l.farm_code = $1 AND l.amount_inr IS NOT NULL AND ${lineLive("l")}`, [farm]),
     pool.query(`SELECT date, amount_inr FROM diesel_purchases WHERE farm_code = $1`, [farm]),
     pool.query(
       `SELECT date, flock_internal_id, eggs_total, feed_bags, bird_population

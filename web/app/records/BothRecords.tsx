@@ -16,8 +16,11 @@ export async function BothRecords() {
   const sum = (xs: (number | null)[]) => (xs.every((x) => x != null) ? xs.reduce((s: number, x) => s + (x as number), 0) : null);
   const table = (title: string, pick: (t: NonNullable<ReturnType<typeof dayTotals>>) => number) => (
     <section className="card">
-      <table className="no-stack both-table">
-        <caption>{title}</caption>
+      <h3 className="both-caption">{title}</h3>
+      {/* V23 A1: a narrow four-column list (day, the two farms, total) sized by its content; it scrolls sideways rather than overlap */}
+      <div className="both-days-wrap">
+      <table className="no-stack both-days">
+        <caption className="sr-only">{title}</caption>
         <thead>
           <tr>
             <th scope="col" style={{ textAlign: "left" }}>Day</th>
@@ -38,6 +41,7 @@ export async function BothRecords() {
           })}
         </tbody>
       </table>
+      </div>
     </section>
   );
   return (

@@ -29,7 +29,7 @@ export default async function ChickPlanPage({ searchParams }: { searchParams: Pr
     <>
       <h1>Chick vaccination plan</h1>
       <p className="muted">
-        The owner&apos;s day-by-day schedule for a new batch of chicks. <b>Day 1 is the day the chicks arrive.</b> The steps are linked to the <Link href="/medicines/list">Medicines list</Link>. <Link href="/medicines">← Medicines &amp; vaccines</Link>
+        The owner&apos;s day-by-day schedule for a new batch of chicks. <b>Day 1 is the day the chicks arrive.</b> The steps are linked to the <Link href="/medicines/list">Medicines list</Link>. <Link href="/medicines/older">← Older medicine tools</Link>
       </p>
       <p className="card">{TO_CONFIRM_LINE}</p>
 

@@ -37,7 +37,7 @@ const Q: Record<string, string> = {
   formulation_sheds: `SELECT formulation_id, flock_label FROM feed_formulation_sheds s WHERE EXISTS (SELECT 1 FROM feed_formulations x WHERE x.id = s.formulation_id AND x.farm_code = $1) ORDER BY formulation_id, flock_label`,
   cost_settings: `SELECT cost_type, value, effective_from, month FROM cost_settings WHERE farm_code = $1 ORDER BY effective_from, cost_type`,
   // V19 D: the rest of the cost input, as the loader reads it (purchases incl. medicine lines with a cost, diesel, chicks, statuses)
-  purchases: `SELECT date, category, amount_inr FROM purchases WHERE farm_code = $1 UNION ALL SELECT date, kind, amount_inr FROM medicine_lines WHERE farm_code = $1 AND amount_inr IS NOT NULL ORDER BY 1`,
+  purchases: `SELECT date, category, amount_inr FROM purchases WHERE farm_code = $1 UNION ALL SELECT date, kind, amount_inr FROM medicine_lines WHERE farm_code = $1 AND amount_inr IS NOT NULL AND (to_jsonb(medicine_lines) ->> 'deleted_at') IS NULL ORDER BY 1`,
   diesel: `SELECT date, amount_inr FROM diesel_purchases WHERE farm_code = $1 ORDER BY date`,
   chick_batches: `SELECT arrival_date::text AS arrival_date, starting_count, coalesce(to_anil_farm_count, 0) AS to_anil FROM chick_batches WHERE farm_code = $1 ORDER BY arrival_date`,
   input_status: `SELECT month, input_key, status FROM monthly_input_status WHERE farm_code = $1 ORDER BY month, input_key`,

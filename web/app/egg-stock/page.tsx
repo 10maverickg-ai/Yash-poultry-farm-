@@ -84,8 +84,8 @@ export default async function EggStockPage({
       {noPrice.rows.length > 0 && (
         <div className="flag-banner" aria-label="Sales with no price">
           {rate
-            ? <>The sale of {noPriceWords} on {dmy(date)} was saved before the day&apos;s rate, so it has no price yet and adds no money. <Link href={`/sales/reprice?date=${date}`}>Re-price this day →</Link></>
-            : <>No egg rate for {dmy(date)} (nor the 3 days before): the sale of {noPriceWords} is saved with no price, so it adds no money yet. Nothing is guessed. <Link href="/sales/rates">Enter the rate</Link>, then <Link href={`/sales/reprice?date=${date}`}>re-price this day</Link>.</>}
+            ? <>The sale of {noPriceWords} on {dmy(date)} has no price yet, so it adds no money. <Link href={`/sales/reprice?date=${date}`}>Re-price this day →</Link></>
+            : <>No egg rate for {dmy(date)} (nor the 3 days before): the sale of {noPriceWords} is saved with no price, so it adds no money yet. Nothing is guessed. <Link href="/sales/rates">Enter the rate</Link>: the sale gets its price the moment the rate is saved.</>}
         </div>
       )}
 

@@ -61,6 +61,7 @@ export async function addPurchase(formData: FormData) {
   );
   revalidatePath("/purchases");
   revalidatePath("/medicines");
+  revalidatePath("/medicines/older");
   back("Purchase saved.", true);
 }
 

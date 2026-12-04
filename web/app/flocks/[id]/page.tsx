@@ -155,8 +155,8 @@ export default async function FlockDetailPage({
       {flock.status === "active" && <DepleteFlockForm flockId={id} />}
 
       <h2>Medicines and vaccines</h2>
-      {medView ? <FlockMedicinesCard flock={medView.flock} cells={medView.cells} given={medView.given} today={todayIST()} link={false} /> : <p className="card muted">This flock has left the farm; its medicines are on the <Link href="/medicines">Medicines screen</Link>.</p>}
-      <p className="muted an-tiny"><Link href="/medicines">Enter a medicine or vaccine →</Link> · <Link href="/medicines/flocks">All flocks →</Link></p>
+      {medView ? <FlockMedicinesCard flock={medView.flock} cells={medView.cells} given={medView.given} today={todayIST()} link={false} boosters={false} /> : <p className="card muted">This flock has left the farm; its medicines are under <Link href="/medicines/older">Older medicine tools</Link>.</p>}
+      <p className="muted an-tiny"><Link href="/medicines/booster">Booster / top dressing given →</Link> · <Link href="/medicines/flocks">All flocks (older tools) →</Link></p>
 
       <h2>Lifecycle</h2>
       <div className="card stack">

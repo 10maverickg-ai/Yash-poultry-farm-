@@ -27,14 +27,14 @@ export default async function LinePage({ params }: { params: Promise<{ id: strin
   return (
     <>
       <h1>Change a line</h1>
-      <p className="muted"><Link href={`/medicines?month=${line.date.slice(0, 7)}#month`}>← Back to the month</Link> · {line.item} on {dmy(line.date)}{line.sourceTag !== "hand entry" ? ` · ${sourceTagWords(line.sourceTag)}` : ""}</p>
+      <p className="muted"><Link href={`/medicines/older?month=${line.date.slice(0, 7)}#month`}>← Back to the month</Link> · {line.item} on {dmy(line.date)}{line.sourceTag !== "hand entry" ? ` · ${sourceTagWords(line.sourceTag)}` : ""}</p>
       {together.length > 1 && (
         <div className="flag-banner">
           This line is one of {together.length} saved together for {together.map((l) => l.targetLabel).join(", ")}
           {line.costTotal != null ? `; the cost ${inr(line.costTotal)} was split ${line.splitBasis === "birds" ? "by the number of birds" : "equally"}` : ""}. Changing it changes only this line: the others stay as they are.
         </div>
       )}
-      <MedicineLineForm action={saveLineEdit.bind(null, line.id)} targets={targets} suppliers={suggestions.suppliers} options={options} defaults={defaultsFromLine(line)} backHref={`/medicines?month=${line.date.slice(0, 7)}#month`} />
+      <MedicineLineForm action={saveLineEdit.bind(null, line.id)} targets={targets} suppliers={suggestions.suppliers} options={options} defaults={defaultsFromLine(line)} backHref={`/medicines/older?month=${line.date.slice(0, 7)}#month`} />
       {line.photoUrl && <p className="card">Register page photo: <a href={line.photoUrl} target="_blank" rel="noreferrer">open the photo</a>. Choose a file above to replace it.</p>}
       <MedicineDelete action={removeLine.bind(null, line.id)} month={line.date.slice(0, 7)} />
       {line.entryGroup && together.length > 1 && <MedicineEntryDelete action={removeEntry.bind(null, line.entryGroup)} month={line.date.slice(0, 7)} count={together.length} />}

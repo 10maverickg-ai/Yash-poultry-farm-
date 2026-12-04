@@ -18,6 +18,18 @@
 // 360 and 390 px (iPhone) and 820 px (iPad, WIDTHS=360,390,820). It also fails when the farm switch is missing, does not have
 // three buttons, a button is under 44 px or its name is cut, the switch sticks out, the button that is on is not the farm
 // chosen, or the farm strip (the farm's name) is not at the top of the screen after scrolling.
+//
+// V23 (A5): it also fails when TEXT SITS ON TEXT, which the checks above never saw (the owner's iPhone, 4 Dec 2026: the
+// "Both farms" month table and the Meds list). On every page, farm choice and width (now 360, 390, 430 and 820 px), with the
+// page at the top, it takes the box of every line of visible text (text in buttons, table cells and chips included) and fails:
+//   - OVERLAP: two text boxes that are not the same text cover each other by more than 2 px both across and down. A box is the
+//     text's own line, its height cut to the font size (so tight line spacing is not an overlap). Text in a fixed bar or in a
+//     panel that floats over the page with its own background (a menu) is only compared with text in the same bar or panel;
+//   - CLIPPED: text cut by a parent that hides what does not fit (overflow hidden / clip, or a fixed height), by more than 2 px;
+//     a "…" on purpose (text-overflow: ellipsis) and the parts hidden on purpose for screen readers do not count; a box that
+//     scrolls (overflow auto / scroll) is not a cut;
+//   - OUT OF ITS BOX: text that runs out of its button, chip or table cell by more than 2 px.
+// OVERLAP=0 turns these three off (the older checks still run).
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright is loaded at run time, untyped here */
 import { createRequire } from "node:module";
 import { BOTH, BOTH_INFO, FARM_CODES, FARM_COOKIE, FARMS, parseFarmChoice, type FarmChoice } from "../lib/farm.ts";
@@ -25,7 +37,7 @@ import { BOTH, BOTH_INFO, FARM_CODES, FARM_COOKIE, FARMS, parseFarmChoice, type 
 const require = createRequire(import.meta.url);
 const BASE = process.argv[2] ?? process.env.BASE ?? "http://localhost:3111";
 const ENGINE = process.env.ENGINE ?? "chromium";
-const WIDTHS = (process.env.WIDTHS ?? "360,390,820").split(",").map(Number);
+const WIDTHS = (process.env.WIDTHS ?? "360,390,430,820").split(",").map(Number);
 const CHOICES: FarmChoice[] = (process.env.FARMS ?? [...FARM_CODES, BOTH].join(",")).split(",").map((c) => parseFarmChoice(c.trim()));
 const switchWords = (c: FarmChoice) => (c === "ALL" ? BOTH_INFO.short : FARMS[c].short);
 const TEXT = (process.env.TEXT ?? "100").split(",").map(Number);
@@ -81,6 +93,86 @@ const MEASURE = `(() => {
     strip: (() => { const e = document.querySelector(".farm-strip"); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.textContent.trim(), top: r.top, h: r.height }; })(),
   };
 })()`;
+// V23: text on text, cut text, text out of its button / chip / cell (in-page code as plain JavaScript text)
+const OVERLAP = `(() => {
+  const TOL = 2;
+  const closed = (e) => { const d = e.closest("details:not([open])"); return !!d && !e.closest("details:not([open]) > summary"); };
+  const srOnly = (e) => { for (let a = e; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.position === "absolute" && (s.clip === "rect(0px, 0px, 0px, 0px)" || s.clipPath === "inset(50%)")) return true; } return false; };
+  const hiddenEl = (e) => { for (let a = e; a && a !== document.documentElement; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === "none" || s.visibility === "hidden" || s.opacity === "0") return true; } return false; };
+  const opaque = (s) => s.backgroundColor && s.backgroundColor !== "transparent" && !/rgba\\([^)]*,\\s*0\\)$/.test(s.backgroundColor);
+  // the layer a text is drawn in: a fixed bar, or a panel floating over the page with its own background (a menu); else the page
+  const layerOf = (e) => { for (let a = e; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.position === "fixed" || (s.position === "absolute" && opaque(s) && a.getBoundingClientRect().width > 60)) return a; } return null; };
+  const name = (e, t) => e.tagName.toLowerCase() + (e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\\s+/)[0] : "") + ' "' + t.replace(/\\s+/g, " ").trim().slice(0, 34) + '"';
+  const boxSel = "button, a.btn, .btn, [role=button], td, th, .chip, .badge, .farm-switch button, .pv-switch a";
+  const rects = [];
+  const cut = [];
+  const outBox = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let id = 0;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n.nodeValue || "";
+    if (!t.trim()) continue;
+    const el = n.parentElement;
+    if (!el || el.closest("script, style, noscript, template, select, option, title, svg")) continue;
+    if (closed(el) || hiddenEl(el) || srOnly(el)) continue;
+    const cs = getComputedStyle(el);
+    const fs = parseFloat(cs.fontSize) || 16;
+    const lh = cs.lineHeight === "normal" ? fs * 1.2 : parseFloat(cs.lineHeight) || fs * 1.2;
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    const layer = layerOf(el);
+    id++;
+    for (const r of range.getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      const h = Math.min(r.height, lh, fs);
+      const cy = (r.top + r.bottom) / 2;
+      const box = { id, el, t, layer, l: r.left, r: r.right, top: cy - h / 2, bot: cy + h / 2 };
+      rects.push(box);
+      // cut by a parent that hides what does not fit
+      for (let a = el; a && a !== document.body; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        const hx = s.overflowX === "hidden" || s.overflowX === "clip";
+        const hy = s.overflowY === "hidden" || s.overflowY === "clip";
+        const scrolls = /auto|scroll/.test(s.overflowX + " " + s.overflowY);
+        if (hx || hy) {
+          const ar = a.getBoundingClientRect();
+          const bl = parseFloat(s.borderLeftWidth) || 0, br = parseFloat(s.borderRightWidth) || 0, bt = parseFloat(s.borderTopWidth) || 0, bb = parseFloat(s.borderBottomWidth) || 0;
+          const ell = s.textOverflow === "ellipsis" || cs.textOverflow === "ellipsis" || s.webkitLineClamp && s.webkitLineClamp !== "none";
+          const outX = hx && !ell && (r.left < ar.left + bl - TOL || r.right > ar.right - br + TOL);
+          const outY = hy && !ell && (box.top < ar.top + bt - TOL || box.bot > ar.bottom - bb + TOL);
+          if (outX || outY) { cut.push(name(el, t) + " cut by " + a.tagName.toLowerCase() + "." + String(a.className || "").split(" ")[0]); break; }
+        }
+        if (scrolls) break;
+      }
+      // out of its button, chip or table cell
+      const owner = el.closest(boxSel);
+      if (owner) {
+        const or = owner.getBoundingClientRect();
+        const os = getComputedStyle(owner);
+        const ell = os.textOverflow === "ellipsis" || cs.textOverflow === "ellipsis";
+        if (!ell && (r.left < or.left - TOL || r.right > or.right + TOL || box.top < or.top - TOL || box.bot > or.bottom + TOL)) outBox.push(name(el, t) + " runs out of its " + owner.tagName.toLowerCase());
+      }
+    }
+  }
+  rects.sort((a, b) => a.top - b.top);
+  const over = [];
+  for (let i = 0; i < rects.length; i++) {
+    const a = rects[i];
+    for (let j = i + 1; j < rects.length && rects[j].top < a.bot - TOL; j++) {
+      const b = rects[j];
+      if (a.id === b.id || a.layer !== b.layer) continue;
+      const w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+      const h = Math.min(a.bot, b.bot) - Math.max(a.top, b.top);
+      if (w > TOL && h > TOL && !a.el.contains(b.el) && !b.el.contains(a.el)) { // (text of an element and of its own child is not compared)
+        over.push(name(a.el, a.t) + " × " + name(b.el, b.t) + " (" + Math.round(w) + "×" + Math.round(h) + "px at y " + Math.round(a.top + scrollY) + ")");
+        if (over.length > 40) break;
+      }
+    }
+    if (over.length > 40) break;
+  }
+  const uniq = (xs) => [...new Set(xs)];
+  return { over: uniq(over), cut: uniq(cut), outBox: uniq(outBox), texts: rects.length };
+})()`;
 const SCROLL = (where: string) => `window.scrollTo(0, ${where === "top" ? "0" : where === "middle" ? "document.documentElement.scrollHeight / 2" : "document.documentElement.scrollHeight"})`;
 
 const b = await pw[ENGINE].launch();
@@ -93,6 +185,15 @@ const check = async (p: any, label: string, w: number, choice: FarmChoice) => {
   }
   const [t, , e] = pos;
   const problems: string[] = [];
+  // V23: text on text / cut / out of its box, measured with the page at the top (nothing sticky has moved yet)
+  if (process.env.OVERLAP !== "0") {
+    await p.evaluate(SCROLL("top"));
+    await p.waitForTimeout(80);
+    const o = await p.evaluate(OVERLAP);
+    if (o.over.length) problems.push(`TEXT ON TEXT (${o.over.length}): ${o.over.slice(0, 3).join(" ; ")}`);
+    if (o.cut.length) problems.push(`TEXT CUT (${o.cut.length}): ${o.cut.slice(0, 3).join(" ; ")}`);
+    if (o.outBox.length) problems.push(`TEXT OUT OF ITS BOX (${o.outBox.length}): ${o.outBox.slice(0, 3).join(" ; ")}`);
+  }
   const text = Number(/text (\d+)%/.exec(label)?.[1] ?? 100);
   if (t.overflow > 0 || t.offenders.length) problems.push(`page ${t.overflow}px wider than the screen: ${t.offenders.join(" ; ")}`);
   if (t.innerW !== w) problems.push(`layout viewport widened to ${t.innerW}px`);

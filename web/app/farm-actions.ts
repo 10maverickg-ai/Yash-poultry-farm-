@@ -10,7 +10,8 @@ import { FARM_COOKIE, parseFarmChoice } from "@/lib/farm";
 const ONE_RECORD: [RegExp, string][] = [
   [/^\/flocks\/[0-9a-f-]{36}(\/.*)?$/i, "/flocks"],
   [/^\/sales\/\d+(\/.*)?$/, "/sales"],
-  [/^\/medicines\/line\/\d+$/, "/medicines"],
+  [/^\/medicines\/line\/\d+$/, "/medicines/older"],
+  [/^\/medicines\/plan\/\d+$/, "/medicines"],
   [/^\/medicines\/list\/\d+$/, "/medicines/list"],
   [/^\/admin\/reader-benchmark\/[^/]+$/, "/admin/reader-benchmark"],
 ];
