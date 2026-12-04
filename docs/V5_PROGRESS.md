@@ -987,3 +987,62 @@ Branch `claude/v22` from main. It also carries the V21 commits (V21 #34 was not 
 - **Real phones** (iPhone Safari, Android Chrome, iPad): only Chromium and WebKit with iPhone 13 and iPad (gen 7) sizes.
 - **Vercel**: the preview build and the twice-a-day job on Vercel. **Real WhatsApp** (no credentials yet).
 - **Anil farm's real data**: only a temporary local dataset, deleted afterwards. The live database was read once (Anil farm's cost rows) and not written.
+
+# V22b — Anil farm as its real register is written (3 Dec 2026)
+
+Same branch `claude/v22`, PR #35 (draft, not merged). The points come from the real Anil farm register (1 Sep – 2 Dec 2026), which was entered by hand into the live database.
+- **One new migration, `0055_chick_death_batch_link.sql`**: additive (one nullable column `chick_daily_mortality.chick_batch_id` and an index). Applied to the local copy only; the SQL is in the PR for the live database.
+- No RLS / auth / password change. `READER_V2_ENABLED` not touched. No environment variable or secret set.
+- The live database was only read (how the real register was entered: categories, links, the chick batch), never written. Every test ran on the local copy with a temporary Anil farm dataset in the real layout, which was deleted afterwards.
+
+| Item | Built | Tested | Not tested |
+|---|---|---|---|
+| 1 Feed box order | One list (`FEED_STOCKS`): Layer \| New bird \| Grower \| Chick on Feed bag stock, Analytics → Feed stocks, the board, alerts and WhatsApp lines, Records. Stored values unchanged. | Screen test: the cards' order on Feed bag stock and the order of Analytics → Feed stocks. | Downloads: the Analytics workbook has no per-stock list (only the lowest stock's days left); the backup is a raw copy of the tables. |
+| 2 Register layout | Anil's two ledgers checked together (big laid + small laid = all flock rows, wherever a flock is written). A two-shed flock is one row ("one row for sheds 5+2"), its note shown. The page a flock is on is only a note (BAB-IV left page until 1 Dec, right page 2 Dec). Page totals never flagged; the rows are added up. Egg stock: "eggs I / eggs II of every flock row", no flock checklist. | Screen test: Day 1 Dec "left page", 2 Dec "right page"; 5+2 and 1+6 one row each with the shed detail; egg check ✓ on 20 Nov; no checklist. | The photo reader: it reads Yash farm's register only. |
+| 3 Feed stocks | Flocks of a stock only from `daily_feed_bag_stock_flocks`. Anil check: Layer + New bird used vs the flock rows linked to them; Grower and Chick "not compared", said plainly. Days left, low-feed alert and FCR per stock. | 25 Nov: ✗ 62 vs 59 (3 bags) on Feed bag stock and as an Analytics alert; 24 Nov ✓. Feed stocks: each stock with its flocks, days left, FCR; Chick "no flock linked", no FCR. `feed-check`. | The live link rows (the local dataset has the same links). |
+| 4 Chick batches | Migration 0055. Flocks → Chick batches: a suggestion per stretch of a line only when the rows point to one batch, with the reason; when several batches could fit, "Choose the batch" with nothing preselected. Link, "Link all as suggested", Unlink. Nothing counted until linked; rows with no batch listed apart. A typed new day keeps a line's batch link (never copies a note to another day). Chick feed per batch only through a link, else "not linked". Works before 0055. | `chickbatch-check` 26 / 26 (Anil's pattern and Yash farm's real one). Screen test: 453 suggested (413 "Chicks" + 40 "Grower" with a note), 132 with no card; Link all → 80 rows linked, 453 on the card, written as "Chicks" then "Grower"; register deaths still 585; Unlink → 64; Link one → 80; Day shows the batch; typed 3 Dec keeps the link and copies no note; saving 3 Dec again keeps its own note; chick feed with a link (temporary). Before-0055 test 11 / 11 (column dropped on the local copy, then put back with the migration file, run twice). | 0055 on the live database, and the owner's confirmation of the real lines. |
+| 5 Other facts | `labour_take` and `cross_farm_adjustment` read as stored and shown apart (week / month views, Sales, Egg stock). Anil sale types read as stored (category decides), sales rows only from the big ledger. Current views: active flocks only. Group names "Main flocks" / "Young flocks". Rate used as stored (net for Anil). | Month views: "labour took …", Nov "out to Yash farm", Oct "in from Yash farm". Sales: Javed 14,400 Farmfresh, Sharma 3,000 local, eggs moved listed. A rate save makes 0 sales rows for Anil's small-ledger lines. Old BAB-I not on Today; once under "no longer on the register". `rates-check`. | Money totals on the real data. |
+| 6 Tests | Temporary dataset (below); screen tests; all checks; Yash vs main. | See below. | Real phones; Vercel. |
+
+**The temporary Anil farm dataset (local copy only, deleted afterwards):**
+- Sheds "3", "5+2", "1+6", "4", "Chicks shed". Flocks BAB-I (shed 3), BAB-II (5+2, one row), BAB-III (1+6, one row), BAB-IV (shed 4, young), all BV300 with the confirmed placement dates. The old BAB-I: rows 1–10 Sep, sold 10 Sep, depleted.
+- 1 Sep – 2 Dec: 379 flock rows, each with eggs I + eggs II and its notes. BAB-IV: "left page" until 1 Dec, "right page" 2 Dec, no row on a few days, feed mostly blank.
+- The four stocks a day, linked as live (Layer = BAB-I + BAB-II, New bird = BAB-III, Grower = BAB-IV, Chick = none); Layer written 3 bags over the rows on 25 Nov.
+- Big and small ledgers: breakage, labour take (named people and "Lever gay"), "Yash (+)" on 15 Oct and "Yash (-)" on 20 Nov. 103 stored big-ledger sales (Javed Farmfresh, including 14,400 on 18 Nov; Sharma local). Three small-ledger "Small sale (-)" lines with no sales row.
+- The chick batch of 14 Sep (10,000, "Chicks shed"). 146 chick rows: an older "Grower" with no card (1 Sep – 5 Nov), "Chicks" (14 Sep – 16 Nov), "Grower" with a note (17 Nov – 2 Dec).
+
+**Checks run (3 Dec 2026, local copy):**
+- `tsc` clean, `eslint` 0 problems, `next build` passes. The build stopped twice on Next.js's notice that this Next.js version has a known security advisory, and passed on retry. The upgrade it suggests was not run (outside this task).
+- `farm-code-check`: no farm code outside `lib/farm.ts`.
+- `chickbatch-check` (new, in `run-all`): 26 / 26.
+- Screen test on the temporary Anil data (not kept in the repository, because it needs that data): **61 / 61 in Chromium and 61 / 61 in WebKit**, for Anil farm, Yash farm and Both.
+  - WebKit also reported a few link prefetches cut off when the test moved to the next page ("… due to access control checks"). This is WebKit's wording for a cancelled request; they land on different pages each run and are not page errors.
+- Before-0055 test (the app as on the live database today): 11 / 11.
+- `layout-check`, with the temporary Anil data, every page × Yash farm / Anil farm / Both × 360 / 390 / 820 px: **Chromium 450 / 450 and WebKit 450 / 450.** After the last change to the Chick batches screen, Chromium ran again on the changed screens (Chick batches, Day, Feed bag stock, Egg stock, Sales, Analytics, Today): 63 / 63. The last two changes after that were save actions only (no layout).
+- `run-all` (every check script, Anil data deleted, app running): **41 of 45 pass.** The 4 that fail are the same old ones as before V22b, left as they are as asked: `fcr-check` (1), `share-check` (1), `feedprice-check` (8) and `overhead-check` (5). The new `chickbatch-check` passes 26 / 26. The layout run inside it (Anil farm empty, as it will be live) passes 441 / 441 in Chromium.
+- **Yash farm's numbers:** the text of 74 Yash farm pages (every fold opened) on this branch was compared with **main** on the same local data, with and without the Anil data.
+  - **No Yash number changed.** Every total is the same.
+  - The differences are new words only:
+    - the week / month / year views break "labour take, gifts and other" into labour took / eggs moved between the farms / gifts and other (the three add up to the same total), and "-0 sold" now reads "0 sold";
+    - Egg stock and Sales list the egg moves between the farms;
+    - Chick batches has the new "Chick deaths by batch" section (Yash's own per-batch lines are unchanged; the 18 Sep batch's suggested 2,710 matches its "row 4 since 19 Sep" 2,710);
+    - V22's shed in flock headings and the "costs in force" panel, and V21's WhatsApp screen;
+    - the weather screen's last-try time.
+  - On this branch, Yash pages with and without the Anil data: 73 / 74 the same. The one difference is Sales, which lists the two egg moves written in Anil farm's ledger ("Yash (+)", "Yash (-)"), as asked.
+
+**The table the owner asked for is above** (item, built, tested, not tested).
+
+## V22b Needs owner
+- **Apply migration 0055 on the live database** (SQL in the PR). Then on Anil farm open Flocks → Chick batches and confirm the suggested lines (or "Link all as suggested"). On the live data the batch of 14 Sep is batch id 5.
+- **Yash farm's chick lines from July to early October** are under "Choose the batch". The 23 May and 6 Jun batches were in the shed together, and only the margin notes say which row was which. Link them only if you want those batches' deaths counted by batch; Yash's old per-batch lines stay as before until you do.
+- **Anil farm's small-egg ledger sale lines get no sales row** (as in its books), so they add no revenue. If those eggs are sold and should count as revenue, say so.
+- **Eggs I / eggs II:** the app reads each Anil flock row's eggs as eggs I (big-egg ledger) + eggs II (small-egg ledger). If the register means something else, say so.
+- **The photo reader reads Yash farm's register only.** Anil farm's days are typed (Enter a day by hand, Feed bag stock, Egg stock).
+- **Sale type for Anil:** the stored type is read, so V22's 500-tray rule is no longer used for Anil farm. It can be put back in one line (`localSaleMaxEggs` in `lib/farm.ts`) if wanted.
+- If both farms write the same egg move in their own ledgers, the "Eggs moved between the farms" list shows both lines. This is display only: no total counts it twice.
+
+## V22b Could not test
+- **The live database:** nothing was written there. 0055 is not applied there, and the real Anil lines are not linked.
+- **Real phones** (iPhone Safari, iPad): only Chromium and WebKit at iPhone and iPad sizes.
+- **Vercel:** the preview build.
+- **Money totals on the real Anil data:** only the temporary local dataset (made-up numbers in the real layout).
