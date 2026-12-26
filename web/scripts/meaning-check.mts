@@ -41,7 +41,8 @@ is("group: falling alone is Watch", groupEggsMeaning({ now: 70, prev: 73, wellBe
 is("deaths: rupees only when the bird cost is known", deathsMeaning({ per1000: 2, deaths: 10, normalPer1000: 2, normalFrom: "learned", bookPer1000: null, birdCost: 300 }), "ok", "2 deaths per 1,000 birds this week (10 birds, about ₹3,000 at ₹300 a bird). Normal here is 2 a week, so it is normal.");
 is("deaths: worked out from the 4-week normal with the engine's multiples (1.5× = above normal)", deathsMeaning({ per1000: 3.2, deaths: 30, normalPer1000: 2, normalFrom: "own4weeks", bookPer1000: null }), "watch", /so it is above normal\. Look at the dead birds, water and feed today\.$/);
 is("deaths: 2.5× the normal is high", deathsMeaning({ per1000: 5.1, deaths: 30, normalPer1000: 2, normalFrom: "own4weeks", bookPer1000: null }), "act", /so it is high\. Worth a vet look\.$/);
-is("deaths: no normal yet", deathsMeaning({ per1000: 1, deaths: 3, normalPer1000: null, normalFrom: null, bookPer1000: null }), "ok", "1 deaths per 1,000 birds this week (3 birds). No normal to compare yet.");
+is("deaths: no normal yet (and 1 death, not '1 deaths')", deathsMeaning({ per1000: 1, deaths: 3, normalPer1000: null, normalFrom: null, bookPer1000: null }), "ok", "1 death per 1,000 birds this week (3 birds). No normal to compare yet.");
+is("deaths: while not learned, the starting limits are named", deathsMeaning({ per1000: 6.8, deaths: 63, normalPer1000: null, normalFrom: "starting", bookPer1000: null, status: "red", limits: { amber: 3.5, red: 6 }, highDays: [{ date: "2026-12-19", deaths: 14 }, { date: "2026-12-20", deaths: 12 }] }), "act", "6.8 deaths per 1,000 birds this week (63 birds). The starting limit is 3.5 a week (high above 6), so it is high: 14 on 19 Dec and 12 on 20 Dec. Worth a vet look.");
 is("deaths: not enough days entered", deathsMeaning({ per1000: null, deaths: null, normalPer1000: 2, normalFrom: "learned", bookPer1000: null }), "watch", /not entered/);
 
 // ---- egg stock: Yash big ledger 458,970 on 25 Dec, no sale 21–24 Dec, rate 6.89 → 6.22
@@ -71,11 +72,12 @@ ok("cost: missing inputs are named in the why", /Not entered: interest/.test(cos
 is("cost: nothing sold → no per-egg comparison, the cost per tray still shown", costMeaning({ revenuePerEgg: null, costPerEgg: 5.2, eggsSold: 0, missing: [], unpricedEggs: 0 }), "ok", /No priced eggs sold.*₹156 a tray, estimate/);
 
 // ---- verdict sentence
-ok("verdict: the brief's example", verdictSentence({ eggs: ["ok", "ok"], deaths: ["ok"], stock: ["ok"], needs: 2, animals: 0 }).text === "Eggs are normal. 2 things need you today.");
-ok("verdict: nothing needs you", verdictSentence({ eggs: ["ok"], deaths: ["ok"], stock: ["ok"], needs: 0, animals: 0 }).text === "Eggs are normal. Nothing needs you today." && verdictSentence({ eggs: ["ok"], deaths: ["ok"], stock: ["ok"], needs: 0, animals: 0 }).tone === "ok");
+ok("verdict: the brief's example", verdictSentence({ eggs: ["ok", "ok"], deaths: ["ok"], stock: ["ok"], needs: 2, needsTone: "watch" }).text === "Eggs are normal. 2 things need you today.");
+ok("verdict: nothing needs you", verdictSentence({ eggs: ["ok"], deaths: ["ok"], stock: ["ok"], needs: 0, needsTone: "ok" }).text === "Eggs are normal. Nothing needs you today." && verdictSentence({ eggs: ["ok"], deaths: ["ok"], stock: ["ok"], needs: 0, needsTone: "ok" }).tone === "ok");
 {
-  const v = verdictSentence({ eggs: ["watch"], deaths: ["act"], stock: ["act"], needs: 1, animals: 1, when: "this week" });
-  ok("verdict: deaths and stock join the sentence; animals at risk make it Act", v.tone === "act" && v.text === "Eggs are a little low. Deaths are high. Eggs are piling up. 1 thing needs you this week.", v.text);
+  const v = verdictSentence({ eggs: ["watch"], deaths: ["act"], stock: ["act"], needs: 1, needsTone: "watch", when: "this week" });
+  ok("verdict: deaths and stock join the sentence; the worst tone wins", v.tone === "act" && v.text === "Eggs are a little low. Deaths are high. Egg stock is piling up. 1 thing needs you this week.", v.text);
+  ok("verdict: an Act item in Needs you makes the verdict Act even when the groups are OK", verdictSentence({ eggs: ["ok"], deaths: ["ok"], stock: ["ok"], needs: 1, needsTone: "act" }).tone === "act");
 }
 ok("worst tone", worstTone(["ok", "watch", null]) === "watch" && worstTone([]) === "ok" && worstTone(["act", "ok"]) === "act");
 

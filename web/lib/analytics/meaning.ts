@@ -127,6 +127,8 @@ export interface DeathsIn {
   seasonLabel?: string;
   /** the breeder's book weekly depletion per 1,000 (BV300 only) */
   bookPer1000: number | null;
+  /** while "normal" is not learned: the starting limits (per 1,000 a week) the engine uses */
+  limits?: { amber: number; red: number } | null;
   /** the engine's verdict when there is one (a flock's card); else it is worked out from the normal with the engine's multiples */
   status?: "green" | "amber" | "red" | "none" | null;
   /** days with deaths above the usual, to name them */
@@ -142,10 +144,14 @@ export function deathsMeaning(i: DeathsIn): Meaning {
     status = i.per1000 > i.normalPer1000 * REALISTIC_CONFIG.deathRedMultiple ? "red" : i.per1000 > i.normalPer1000 * REALISTIC_CONFIG.deathAmberMultiple ? "amber" : "green";
   }
   const lost = i.deaths != null ? ` (${n0(i.deaths)} bird${i.deaths === 1 ? "" : "s"}${i.birdCost != null && i.birdCost > 0 ? `, about ₹${n0(i.deaths * i.birdCost)} at ₹${n0(i.birdCost)} a bird` : ""})` : "";
-  const head = `${n1(i.per1000)} deaths per 1,000 birds this week${lost}.`;
+  const head = `${n1(i.per1000)} death${n1(i.per1000) === "1" ? "" : "s"} per 1,000 birds this week${lost}.`;
   const days = i.highDays?.length ? `: ${listDays(i.highDays)}` : "";
   const word = status === "red" ? "high" : status === "amber" ? "above normal" : "normal";
-  const normal = i.normalPer1000 != null ? ` Normal here is ${n1(i.normalPer1000)} a week, so it is ${word}${status === "green" ? "" : days}.` : status ? ` It is ${word}${status === "green" ? "" : days}.` : " No normal to compare yet.";
+  const normal = i.normalPer1000 != null
+    ? ` Normal here is ${n1(i.normalPer1000)} a week, so it is ${word}${status === "green" ? "" : days}.`
+    : i.limits && status
+      ? ` The starting limit is ${n1(i.limits.amber)} a week (high above ${n1(i.limits.red)}), so it is ${word}${status === "green" ? "" : days}.`
+      : " No normal to compare yet.";
   const tone: Tone = status === "red" ? "act" : status === "amber" ? "watch" : "ok";
   const next = tone === "act" ? "Worth a vet look." : tone === "watch" ? "Look at the dead birds, water and feed today." : undefined;
   const from = i.normalFrom === "learned" ? `Normal is this farm's own level for this age${i.seasonLabel ? ` in the ${i.seasonLabel} season` : ""}.` : i.normalFrom === "owner" ? "Normal is set by the owner." : i.normalFrom === "own4weeks" ? "Normal is the same birds' own 4 weeks before." : i.normalFrom === "starting" ? "Normal is not learned yet: the starting limits apply (confirm them with the vet)." : "";
@@ -238,15 +244,15 @@ export function costMeaning(i: CostIn): Meaning {
 
 // ---- the verdict ------------------------------------------------------------------------------------------------------------
 /** "Eggs are normal. 2 things need you today." — built from the group meanings and the Needs-you count, never free text. */
-export function verdictSentence(i: { eggs: Tone[]; deaths: Tone[]; stock: Tone[]; needs: number; animals: number; when?: string }): { tone: Tone; text: string } {
+export function verdictSentence(i: { eggs: Tone[]; deaths: Tone[]; stock: Tone[]; needs: number; needsTone: Tone; when?: string }): { tone: Tone; text: string } {
   const when = i.when ?? "today";
   const e = worstTone(i.eggs);
   const d = worstTone(i.deaths);
   const parts = [e === "act" ? "Eggs are well below target." : e === "watch" ? "Eggs are a little low." : "Eggs are normal."];
   if (d !== "ok") parts.push(d === "act" ? "Deaths are high." : "Deaths are above normal.");
   const s = worstTone(i.stock);
-  if (s !== "ok") parts.push(s === "act" ? "Eggs are piling up." : "Egg stock is building.");
+  if (s !== "ok") parts.push(s === "act" ? "Egg stock is piling up." : "Egg stock is building.");
   parts.push(i.needs === 0 ? `Nothing needs you ${when}.` : `${i.needs} thing${i.needs === 1 ? "" : "s"} need${i.needs === 1 ? "s" : ""} you ${when}.`);
-  const tone = i.animals > 0 ? "act" : worstTone([e, d, s, i.needs > 0 ? "watch" : "ok"]);
+  const tone = worstTone([e, d, s, i.needs > 0 ? i.needsTone : "ok"]);
   return { tone, text: parts.join(" ") };
 }

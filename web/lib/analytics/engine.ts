@@ -952,7 +952,7 @@ export interface FlockHealth {
 }
 
 /** The usual deaths per day for a flock on a date. */
-function usualDeathsPerDay(ctx: Ctx, flockId: string, date: string, pop: number): { v: number; from: FlockHealth["usualFrom"] } {
+export function usualDeathsPerDay(ctx: Ctx, flockId: string, date: string, pop: number): { v: number; from: FlockHealth["usualFrom"] } {
   const d = ctx.realisticDeath?.(flockId, date);
   if (d && d.usual != null && d.source !== "starting") return { v: (d.usual / 100 / 7) * pop, from: "farm's own learned level" };
   const prior = priorRowsBefore(ctx, flockId, addDays(date, -(HEALTH_RULE.days - 1)), 28).map((r) => r.mort).filter((x): x is number => x != null).sort((a, b) => a - b);
