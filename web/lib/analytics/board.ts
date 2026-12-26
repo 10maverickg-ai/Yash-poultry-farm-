@@ -153,7 +153,7 @@ export function buildBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, asOf
 
   const groups: GroupVerdict[] = panels.map((p) => {
     const mine = live.filter((c) => c.segment === p.segment);
-    const eggs = groupEggsMeaning({ now: p.hd7, prev: p.hdPrev7, wellBelow: mine.filter((c) => c.status === "red").map((c) => c.label), below: mine.filter((c) => c.status === "amber").map((c) => c.label), ramping: mine.filter((c) => c.status === "ramping").length });
+    const eggs = groupEggsMeaning({ now: p.hd7, prev: p.hdPrev7, wellBelow: mine.filter((c) => c.status === "red").map((c) => c.label), below: mine.filter((c) => c.status === "amber").map((c) => c.label), ramping: mine.filter((c) => c.status === "ramping").length, figures: Object.fromEntries(mine.map((c) => [c.label, { hd: c.hd7, ours: c.realisticHd, book: c.stdHd }])) });
     const gd = groupDeaths(ctx, asOf, p.segment);
     const deaths = deathsMeaning({ per1000: gd.per1000, deaths: gd.deaths, normalPer1000: gd.normalPer1000, normalFrom: gd.normalPer1000 != null ? "own4weeks" : null, bookPer1000: null, highDays: gd.highDays, birdCost: null });
     const facts = stock[p.segment];

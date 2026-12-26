@@ -28,6 +28,10 @@ ok("trend: under 1 point is steady; 1 or more is a change", trendOf(80, 80.9) ==
 
 // ---- a group (main / young) of flocks
 is("group: names the flocks well below our target", groupEggsMeaning({ now: 75, prev: 75.1, wellBelow: ["BAB-5"], below: [], ramping: 0 }), "act", "75 eggs per 100 birds. Last week 75.1: about the same. 1 flock (BAB-5) well below our target.");
+// V24: with each flock's own figure, the line says how far below (the year view, Yash: BAB-10 and BAB-11 against our target)
+is("group: the low flocks' own numbers", groupEggsMeaning({ now: 66.7, prev: null, wellBelow: ["BAB-10", "BAB-11"], below: [], ramping: 0, prevWord: "The year before", figures: { "BAB-10": { hd: 66.4, ours: 87.3, book: 98 }, "BAB-11": { hd: 60.3, ours: 87.3, book: 98 } } }), "act", "66.7 eggs per 100 birds. 2 flocks well below target: BAB-10 at 66.4 (our target 87.3), BAB-11 at 60.3 (our target 87.3).");
+is("group: our target not learned → the book is named", groupEggsMeaning({ now: 80, prev: 80, wellBelow: [], below: ["BAB-I"], ramping: 0, figures: { "BAB-I": { hd: 71.4, ours: null, book: 90.1 } } }), "watch", "80 eggs per 100 birds. Last week 80: about the same. 1 flock a little below target: BAB-I at 71.4 (the book 90.1).");
+is("group: a figure missing → names only, never a guessed number", groupEggsMeaning({ now: 80, prev: 80, wellBelow: [], below: ["BAB-I"], ramping: 0, figures: { "BAB-I": { hd: null, ours: 85, book: 90 } } }), "watch", "80 eggs per 100 birds. Last week 80: about the same. 1 flock (BAB-I) a little below our target.");
 is("group: all on target and steady → OK", groupEggsMeaning({ now: 85.4, prev: 85, wellBelow: [], below: [], ramping: 3 }), "ok", "85.4 eggs per 100 birds. Last week 85: about the same.");
 is("group: falling alone is Watch", groupEggsMeaning({ now: 70, prev: 73, wellBelow: [], below: [], ramping: 0 }), "watch", /falling/);
 

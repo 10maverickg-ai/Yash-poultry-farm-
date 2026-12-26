@@ -58,7 +58,7 @@ export function periodBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, ran
     const p0 = summarizePeriod(ctx, cost, extras, before, g);
     const prev = p0.daysWithData > 0 ? p0 : null;
     const fl = now.flocks;
-    const eggs = groupEggsMeaning({ now: now.eggs.hdPooled, prev: prev?.eggs.hdPooled ?? null, wellBelow: fl.filter((f) => f.status === "red").map((f) => f.label), below: fl.filter((f) => f.status === "amber").map((f) => f.label), ramping: fl.filter((f) => f.status === "ramping").length, prevWord });
+    const eggs = groupEggsMeaning({ now: now.eggs.hdPooled, prev: prev?.eggs.hdPooled ?? null, wellBelow: fl.filter((f) => f.status === "red").map((f) => f.label), below: fl.filter((f) => f.status === "amber").map((f) => f.label), ramping: fl.filter((f) => f.status === "ramping").length, prevWord, figures: Object.fromEntries(fl.map((f) => [f.label, { hd: f.hd, ours: f.realisticHd, book: f.stdHd }])) });
     const dpw = perWeek(now);
     const deaths = deathsMeaning({ per1000: dpw, deaths: now.daysWithData ? now.birds.deaths : null, normalPer1000: perWeek(prev), normalFrom: prev ? "prevPeriod" : null, bookPer1000: null, birdCost: null, span });
     const bg = board?.groups.find((x) => x.segment === g);

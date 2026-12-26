@@ -105,12 +105,22 @@ export function productionMeaning(i: ProductionIn): Meaning {
 }
 
 /** A group of flocks (main / young): its own week on week, and which flocks are below our target. */
-export function groupEggsMeaning(i: { now: number | null; prev: number | null; wellBelow: string[]; below: string[]; ramping: number; /** a period: "the week before" (default "Last week" for the 7-day board) */ prevWord?: string }): Meaning {
+export function groupEggsMeaning(i: { now: number | null; prev: number | null; wellBelow: string[]; below: string[]; ramping: number; /** a period: "the week before" (default "Last week" for the 7-day board) */ prevWord?: string; /** each named flock's own figure and the target it is judged against (ours, or the book when ours is not learned) */ figures?: Record<string, { hd: number | null; ours: number | null; book: number | null }> }): Meaning {
   if (i.now == null) return mk("watch", `No eggs-per-100-birds figure ${i.prevWord ? "in these days" : "in the last 7 days"}: not entered.`, "Eggs or birds are not entered for these days.");
   const t = trendOf(i.now, i.prev);
   const tr = t == null ? "" : ` ${i.prevWord ?? "Last week"} ${n1(i.prev)}${t === "falling" ? ": falling." : t === "rising" ? ": going up." : ": about the same."}`;
-  const fl = (xs: string[]) => (xs.length === 1 ? `1 flock (${xs[0]})` : `${xs.length} flocks (${xs.join(", ")})`);
-  const who = i.wellBelow.length ? ` ${fl(i.wellBelow)} well below our target.` : i.below.length ? ` ${fl(i.below)} a little below our target.` : "";
+  const fig = (x: string) => {
+    const f = i.figures?.[x];
+    if (!f || f.hd == null || (f.ours == null && f.book == null)) return null;
+    return `${x} at ${n1(f.hd)} (${f.ours != null ? `our target ${n1(f.ours)}` : `the book ${n1(f.book)}`})`;
+  };
+  const fl = (xs: string[], words: string) => {
+    const each = xs.map(fig);
+    // each figure names its own target (ours, or the book's), so the words do not say "our" here
+    if (each.every((e) => e != null)) return ` ${xs.length === 1 ? "1 flock" : `${xs.length} flocks`} ${words.replace("our ", "")}: ${each.join(", ")}.`;
+    return ` ${xs.length === 1 ? `1 flock (${xs[0]})` : `${xs.length} flocks (${xs.join(", ")})`} ${words}.`;
+  };
+  const who = i.wellBelow.length ? fl(i.wellBelow, "well below our target") : i.below.length ? fl(i.below, "a little below our target") : "";
   const tone: Tone = i.wellBelow.length ? "act" : i.below.length || t === "falling" ? "watch" : "ok";
   return mk(tone, `${n1(i.now)} eggs per 100 birds.${tr}${who}`, `Pooled over all the group's flocks: eggs ÷ birds × 100, ${i.prevWord ? "over the days of the period with figures" : "last 7 days with figures"}.${i.ramping ? ` ${i.ramping} flock${i.ramping === 1 ? " is" : "s are"} still climbing to peak and not judged.` : ""}`);
 }

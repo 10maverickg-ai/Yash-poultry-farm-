@@ -130,4 +130,3 @@ export function BothTrendsBlock({ sides, t }: { sides: Side[]; t: BothTrends }) 
   );
 }
 
-export { ToneChip };

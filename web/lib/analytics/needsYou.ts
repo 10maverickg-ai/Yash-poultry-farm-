@@ -245,7 +245,7 @@ export function needsYou(ctx: Ctx, asOf: string, extra: NeedsExtra = {}): NeedIt
     for (const w of watchList(ctx, asOf, g)) {
       if (w.kind === "feed_days") {
         const fd = feedDaysLeft(ctx, asOf);
-        if (fd && fd.days < 1) add({ rank: 2, tone: "watch", cause: "feed-stock", flockId: null, segment: "main", who: segWho("main"), title: "Feed is running out", text: `${feedStockWords(fd.stock)}: ${n0(fd.closing)} bags = about ${n1(fd.days)} days at ${n0(fd.perDay)} bags a day.`, why: "Bags in stock ÷ the bags used a day (average of the last 7 days). The mill delivers every day, so about 1 day is normal.", next: "Order or collect feed today.", href: "/feed-bag-stock", from: "watch list" });
+        if (fd && fd.days < 1) add({ rank: 2, tone: "watch", cause: "feed-stock", flockId: null, segment: "main", who: segWho("main"), title: "Feed is running out", text: `${feedStockWords(fd.stock)}: ${n0(fd.closing)} bags = about ${n1(fd.days)} days at ${n1(fd.perDay)} bags a day.`, why: "Bags in stock ÷ the bags used a day (average of the last 7 days). The mill delivers every day, so about 1 day is normal.", next: "Order or collect feed today.", href: "/feed-bag-stock", from: "watch list" });
         continue;
       }
       const c = w.flockId ? byId.get(w.flockId) : undefined;
