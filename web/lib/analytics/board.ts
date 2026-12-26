@@ -58,11 +58,20 @@ export function noSaleRun(ctx: Ctx, extras: PeriodExtras, asOf: string, seg: Seg
   return best;
 }
 
-/** The stock line of a group, with the rate and the days without a sale. Null when the group keeps no egg ledger of its own. */
-export function stockFacts(ctx: Ctx, extras: PeriodExtras, rates: readonly RatePoint[], p: SegmentPanel): StockIn | null {
-  if (p.wholeFarmLedgers && p.segment === "young") return null; // Anil farm: one stock for all flocks, shown with the main group
-  const what = p.wholeFarmLedgers ? "Egg stock" : p.segment === "main" ? "Big egg stock" : "Small egg stock";
-  return { days: p.stock?.days ?? null, eggs: p.stock?.closing ?? null, what, noSale: noSaleRun(ctx, extras, p.asOf, p.segment), rate: rateWindow(rates, p.asOf) };
+/** The stock lines shown with a group, one per egg ledger (V24 fix: each ledger's closing ÷ the eggs added to that same
+ * ledger; the big and the small ledger are never added), with the rate and the days without a sale. Empty when the group
+ * keeps no egg ledger (Anil farm's young flocks: both ledgers are shown with the main group). */
+export function stockFacts(ctx: Ctx, extras: PeriodExtras, rates: readonly RatePoint[], p: SegmentPanel): StockIn[] {
+  return p.eggLedgers.map((l) => ({
+    section: l.section,
+    days: l.days,
+    eggs: l.closing,
+    perDay: l.perDay,
+    addedDays: l.addedDays,
+    what: l.section === "big" ? "Big egg stock" : "Small egg stock",
+    noSale: noSaleRun(ctx, extras, p.asOf, p.segment),
+    rate: rateWindow(rates, p.asOf),
+  }));
 }
 
 /** A group's deaths this week per 1,000 birds, against its own 4 weeks before (deaths, birds: the same day totals as the panel). */
@@ -111,8 +120,10 @@ export interface GroupVerdict {
   panel: SegmentPanel;
   eggs: { value: number | null; meaning: Meaning };
   deaths: { per1000: number | null; meaning: Meaning };
-  stock: { days: number | null; meaning: Meaning; facts: StockIn } | null;
+  /** one per egg ledger shown with the group (big, and small when it has a balance) */
+  stocks: StockLine[];
 }
+export interface StockLine { segment: Segment; days: number | null; meaning: Meaning; facts: StockIn }
 
 export interface FlockRow {
   card: FlockCard;
@@ -132,7 +143,7 @@ export interface Board {
   groups: GroupVerdict[];
   needs: NeedItem[];
   /** the day, the last 7 days (money at risk is judged on the 7 days, as the old board's watch line was), the per-tray line */
-  money: { day: DayEconomics; week: ReturnType<typeof rangeEconomics>; neverEntered: string[]; cost: Meaning; stock: GroupVerdict["stock"] };
+  money: { day: DayEconomics; week: ReturnType<typeof rangeEconomics>; neverEntered: string[]; cost: Meaning; stocks: StockLine[] };
   flocks: { segment: Segment; name: string; rows: FlockRow[] }[];
   gone: FlockCard[];
 }
@@ -147,8 +158,7 @@ export function buildBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, asOf
   const never = costsNeverEntered(cost);
   const week = rangeEconomics(cost, addDays(asOf, -6), asOf);
   const money = { revenuePerEgg: week.revenuePerEgg, costPerEgg: week.costPerEgg, eggsSold: week.eggsSold, missing: [...never, ...day.missing.filter((m) => !never.includes(m))], unpricedEggs: week.unpricedEggsSold, days: week.days, eggsLaid: week.eggsProduced };
-  const stock: Partial<Record<Segment, StockIn>> = {};
-  for (const p of panels) { const s = p.hasData ? stockFacts(ctx, extras, more.rates, p) : null; if (s) stock[p.segment] = s; }
+  const stock: { segment: Segment; facts: StockIn }[] = panels.flatMap((p) => (p.hasData ? stockFacts(ctx, extras, more.rates, p).map((facts) => ({ segment: p.segment, facts })) : []));
   const needs = needsYou(ctx, asOf, { ...more, today: more.today, stock, money });
 
   const groups: GroupVerdict[] = panels.map((p) => {
@@ -156,7 +166,6 @@ export function buildBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, asOf
     const eggs = groupEggsMeaning({ now: p.hd7, prev: p.hdPrev7, wellBelow: mine.filter((c) => c.status === "red").map((c) => c.label), below: mine.filter((c) => c.status === "amber").map((c) => c.label), ramping: mine.filter((c) => c.status === "ramping").length, figures: Object.fromEntries(mine.map((c) => [c.label, { hd: c.hd7, ours: c.realisticHd, book: c.stdHd }])) });
     const gd = groupDeaths(ctx, asOf, p.segment);
     const deaths = deathsMeaning({ per1000: gd.per1000, deaths: gd.deaths, normalPer1000: gd.normalPer1000, normalFrom: gd.normalPer1000 != null ? "own4weeks" : null, bookPer1000: null, highDays: gd.highDays, birdCost: null });
-    const facts = stock[p.segment];
     return {
       segment: p.segment,
       name: segmentName(ctx, p.segment),
@@ -164,12 +173,12 @@ export function buildBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, asOf
       panel: p,
       eggs: { value: p.hd7, meaning: eggs },
       deaths: { per1000: gd.per1000, meaning: deaths },
-      stock: facts ? { days: facts.days, meaning: stockMeaning(facts), facts } : null,
+      stocks: stock.filter((x) => x.segment === p.segment).map(({ facts }) => ({ segment: p.segment, days: facts.days, meaning: stockMeaning(facts), facts })),
     };
   });
   const shown = groups.filter((g) => g.hasData);
   const c = needsCount(needs);
-  const verdict = verdictSentence({ eggs: shown.map((g) => g.eggs.meaning.tone), deaths: shown.map((g) => g.deaths.meaning.tone), stock: shown.map((g) => g.stock?.meaning.tone ?? "ok"), needs: c.total, needsTone: worstTone(needs.map((n) => n.tone)), when: asOf === latest ? "today" : `on ${dmy(asOf).slice(0, 6)}` });
+  const verdict = verdictSentence({ eggs: shown.map((g) => g.eggs.meaning.tone), deaths: shown.map((g) => g.deaths.meaning.tone), stock: shown.flatMap((g) => g.stocks.filter((x) => x.days != null).map((x) => x.meaning.tone)), needs: c.total, needsTone: worstTone(needs.map((n) => n.tone)), when: asOf === latest ? "today" : `on ${dmy(asOf).slice(0, 6)}` });
 
   const needFor = new Map<string, NeedItem>();
   for (const n of needs) if (n.flockId && !needFor.has(n.flockId)) needFor.set(n.flockId, n);
@@ -195,7 +204,7 @@ export function buildBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, asOf
     verdict,
     groups,
     needs,
-    money: { day, week, neverEntered: never, cost: costMeaning(money), stock: groups.find((g) => g.stock)?.stock ?? null },
+    money: { day, week, neverEntered: never, cost: costMeaning(money), stocks: groups.flatMap((g) => g.stocks) },
     flocks,
     gone: all.filter((x) => !isLive(x)),
   };

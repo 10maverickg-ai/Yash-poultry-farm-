@@ -1,5 +1,5 @@
 // V24: the meaning lines. A table of numbers → the exact sentence and tone the screen shows.   npx tsx scripts/meaning-check.mts
-import { productionMeaning, groupEggsMeaning, deathsMeaning, stockMeaning, feedMeaning, costMeaning, verdictSentence, trendOf, rateWords, worstTone, type Meaning } from "../lib/analytics/meaning.ts";
+import { productionMeaning, groupEggsMeaning, deathsMeaning, stockMeaning, stockShort, feedMeaning, costMeaning, verdictSentence, trendOf, rateWords, worstTone, type Meaning } from "../lib/analytics/meaning.ts";
 
 let failed = 0;
 const ok = (n: string, c: boolean, x = "") => { if (!c) failed++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ? "" : "  " + x}`); };
@@ -49,16 +49,19 @@ is("deaths: no normal yet (and 1 death, not '1 deaths')", deathsMeaning({ per100
 is("deaths: while not learned, the starting limits are named", deathsMeaning({ per1000: 6.8, deaths: 63, normalPer1000: null, normalFrom: "starting", bookPer1000: null, status: "red", limits: { amber: 3.5, red: 6 }, highDays: [{ date: "2026-12-19", deaths: 14 }, { date: "2026-12-20", deaths: 12 }] }), "act", "6.8 deaths per 1,000 birds this week (63 birds). The starting limit is 3.5 a week (high above 6), so it is high: 14 on 19 Dec and 12 on 20 Dec. Worth a vet look.");
 is("deaths: not enough days entered", deathsMeaning({ per1000: null, deaths: null, normalPer1000: 2, normalFrom: "learned", bookPer1000: null }), "watch", /not entered/);
 
-// ---- egg stock: Yash big ledger 458,970 on 25 Dec, no sale 21–24 Dec, rate 6.89 → 6.22
+// ---- egg stock: Yash big ledger 458,970 on 25 Dec ÷ the 72,133 eggs a day added to that same ledger (V24 fix; it read 9.42 days
+//      by the main flocks' eggs), no sale 21–24 Dec, rate 6.89 → 6.22
 {
   const rate = { first: 6.68, firstDate: "2026-12-19", high: 6.89, highDate: "2026-12-21", last: 6.22, lastDate: "2026-12-25" };
-  const m = stockMeaning({ days: 9.42, eggs: 458970, what: "Big egg stock", noSale: { from: "2026-12-21", to: "2026-12-24", days: 4 }, rate });
-  is("stock: the brief's case, linked to the falling rate and the days with no sale", m, "act", "Big egg stock is about 9.4 days of eggs, 4,58,970 eggs (15,299 trays). Normal is 1 to 3 days. The rate fell from ₹6.89 on 21 Dec to ₹6.22 on 25 Dec while nothing was sold 21 Dec–24 Dec. Arrange a pick-up or sale soon: unsold eggs are losing value.");
+  const m = stockMeaning({ days: 458970 / 72132.86, eggs: 458970, perDay: 72132.86, addedDays: 7, what: "Big egg stock", section: "big", noSale: { from: "2026-12-21", to: "2026-12-24", days: 4 }, rate });
+  is("stock: the brief's case, linked to the falling rate and the days with no sale", m, "act", "Big egg stock is about 6.4 days of eggs: 4,58,970 eggs (15,299 trays), and about 72,133 eggs go into it a day. Normal is 1 to 3 days. The rate fell from ₹6.89 on 21 Dec to ₹6.22 on 25 Dec while nothing was sold 21 Dec–24 Dec. Arrange a pick-up or sale soon: unsold eggs are losing value.");
   ok("rate words: from the 7-day high when it fell from there", rateWords(rate).dir === "fell" && /6\.89/.test(rateWords(rate).text));
   ok("rate words: steady when it moved less than 5 paise", rateWords({ first: 6.2, firstDate: "2026-12-19", high: 6.22, highDate: "2026-12-20", last: 6.22, lastDate: "2026-12-25" }).dir === "steady");
 }
-is("stock: Anil closing 203,130 (about 6 days) is Act", stockMeaning({ days: 6.1, eggs: 203130, what: "Egg stock" }), "act", /^Egg stock is about 6\.1 days of eggs, 2,03,130 eggs \(6,771 trays\)\. Normal is 1 to 3 days\./);
-is("stock: 2 days is normal", stockMeaning({ days: 2, eggs: 100000, what: "Big egg stock" }), "ok", "Big egg stock is about 2 days of eggs, 1,00,000 eggs (3,333 trays). Normal is 1 to 3 days.");
+is("stock: Anil closing 203,130 ÷ 33,137 a day (about 6.1 days) is Act", stockMeaning({ days: 203130 / 33137.14, eggs: 203130, perDay: 33137.14, addedDays: 7, what: "Big egg stock" }), "act", /^Big egg stock is about 6\.1 days of eggs: 2,03,130 eggs \(6,771 trays\), and about 33,137 eggs go into it a day\. Normal is 1 to 3 days\./);
+is("stock: 2 days is normal", stockMeaning({ days: 2, eggs: 100000, what: "Big egg stock" }), "ok", "Big egg stock is about 2 days of eggs: 1,00,000 eggs (3,333 trays). Normal is 1 to 3 days.");
+is("stock: fewer than 3 days of 'eggs added' is 'not enough days to tell', never a guessed number", stockMeaning({ days: null, eggs: 1650, perDay: 5040, addedDays: 2, what: "Small egg stock" }), "watch", "Small egg stock: 1,650 eggs (55 trays), not enough days to tell how many days of eggs this is.");
+ok("stock: the short line says it too", stockShort({ days: null, eggs: 1650, what: "Small egg stock", addedDays: 2 }).text === "1,650 eggs: not enough days to tell.");
 is("stock: 4 days is Watch (above normal, under the alert)", stockMeaning({ days: 4, eggs: 200000, what: "Big egg stock" }), "watch", /Plan a sale in the next day or two\.$/);
 is("stock: no ledger row is 'not entered', never 0 days", stockMeaning({ days: null, eggs: null, what: "Small egg stock" }), "watch", "Small egg stock: not entered for this day. Enter the egg stock page.");
 

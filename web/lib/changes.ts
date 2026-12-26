@@ -17,7 +17,8 @@ export const CHANGES: Change[] = [
       "Then the flocks, worst first, one short row each (tap a row for feed, eggs per kg, FCR and more), four small charts of the last 14 days, and Details (closed) with the month table and the rest. “How to read this page” explains the words and the order.",
       "Week, Month, Year and Dates start the same way. Both farms shows each farm's answer side by side, which farm to look at first and why, one list of what needs you on both farms, the two farms per bird, and four charts with both farms.",
       "Share / Download: the file starts with the same answer, in the same order.",
-      "No number was changed. A few numbers that were shown twice are now shown once.",
+      "Egg stock in days is now counted for each egg ledger by itself: the ledger's eggs ÷ the eggs added to that same ledger a day (its last 7 days). Before, the big ledger was divided by the main flocks' eggs only, but the young flock BAB-11 also lays into it. So on 25 Dec Yash farm's big eggs are about 6.4 days, not 9.4. The big and the small ledger are shown apart, never added. With fewer than 3 days of figures it says “not enough days to tell”. The egg build-up alert uses the same days.",
+      "No other number was changed. A few numbers that were shown twice are now shown once.",
     ],
   },
   {

@@ -176,11 +176,17 @@ export function deathsMeaning(i: DeathsIn): Meaning {
 
 // ---- egg stock --------------------------------------------------------------------------------------------------------------
 export interface StockIn {
-  /** days of laying in stock (closing ÷ eggs a day); null = no ledger row that day */
+  /** days of eggs in stock: the ledger's closing ÷ the eggs added to that same ledger a day; null = not entered, or not enough days */
   days: number | null;
+  /** the ledger's closing balance; null = not entered (never 0) */
   eggs: number | null;
-  /** "Big egg stock" / "Egg stock" */
+  /** "Big egg stock" / "Small egg stock" */
   what: string;
+  /** which egg ledger (V24 fix: one ledger at a time, never added together) */
+  section?: "big" | "small";
+  /** eggs added to this same ledger a day (average of its last 7 days), and on how many of the 7 days there is a figure */
+  perDay?: number | null;
+  addedDays?: number;
   /** days in a row with no sale of these eggs before the day (oldest, newest), null = there was a sale */
   noSale?: { from: string; to: string; days: number } | null;
   /** the egg rate over the last 7 days: first, highest and last (₹ an egg) */
@@ -197,11 +203,25 @@ export function rateWords(r: NonNullable<StockIn["rate"]>): { dir: "fell" | "ros
   return { dir: d < 0 ? "fell" : "rose", text: `${d < 0 ? "fell" : "rose"} from ₹${n2(top.v)} on ${day(top.d)} to ₹${n2(r.last)} on ${day(r.lastDate)}` };
 }
 
+/** V24 fix: a ledger's stock is told in days only with this many days of "eggs added" figures (engine LEDGER_MIN_ADDED_DAYS). */
+export const STOCK_MIN_ADDED_DAYS = 3;
+
 export function stockMeaning(i: StockIn): Meaning {
-  if (i.days == null) return mk("watch", `${i.what}: not entered for this day.`, "The egg stock ledger has no row for this day, so stock in days cannot be worked out.", "Enter the egg stock page.");
+  if (i.eggs == null) return mk("watch", `${i.what}: not entered for this day.`, "The egg stock ledger has no row for this day, so stock in days cannot be worked out.", "Enter the egg stock page.");
+  const trays = `${n0(i.eggs)} eggs (${n0(i.eggs / EGGS_PER_TRAY)} trays)`;
+  if (i.days == null) {
+    const none = i.perDay === 0 && (i.addedDays ?? 0) >= STOCK_MIN_ADDED_DAYS;
+    return mk(
+      "watch",
+      `${i.what}: ${trays}, not enough days to tell how many days of eggs this is.`,
+      none
+        ? "No eggs were added to this ledger in the last 7 days, so its stock cannot be told in days."
+        : `Days of eggs need the "eggs added" figure of this ledger on at least ${STOCK_MIN_ADDED_DAYS} of the last 7 days; it has ${i.addedDays ?? 0}.`
+    );
+  }
   const limit = i.limit ?? EGG_LIMITS.main.stockDays;
-  const trays = i.eggs != null ? `${n0(i.eggs)} eggs (${n0(i.eggs / EGGS_PER_TRAY)} trays)` : "";
-  const head = `${i.what} is about ${n1(i.days)} days of eggs${trays ? `, ${trays}` : ""}. Normal is ${STOCK_NORMAL_DAYS.from} to ${STOCK_NORMAL_DAYS.to} days.`;
+  const added = i.perDay != null && i.perDay > 0 ? `, and about ${n0(i.perDay)} eggs go into it a day` : "";
+  const head = `${i.what} is about ${n1(i.days)} days of eggs: ${trays}${added}. Normal is ${STOCK_NORMAL_DAYS.from} to ${STOCK_NORMAL_DAYS.to} days.`;
   const tone: Tone = i.days > limit ? "act" : i.days > STOCK_NORMAL_DAYS.to ? "watch" : "ok";
   const rw = i.rate ? rateWords(i.rate) : null;
   const ns = i.noSale ? (i.noSale.days === 1 ? `nothing was sold on ${day(i.noSale.from)}` : `nothing was sold ${day(i.noSale.from)}–${day(i.noSale.to)}`) : "";
@@ -210,13 +230,14 @@ export function stockMeaning(i: StockIn): Meaning {
   else if (ns && tone !== "ok") link = ` ${ns[0].toUpperCase()}${ns.slice(1)}.`;
   else if (rw) link = ` The rate ${rw.text}.`;
   const next = tone === "act" ? (rw?.dir === "fell" ? "Arrange a pick-up or sale soon: unsold eggs are losing value." : "Arrange a pick-up or sale soon.") : tone === "watch" ? "Plan a sale in the next day or two." : undefined;
-  return mk(tone, `${head}${link}`, `Days of eggs = eggs in the ledger ÷ eggs laid a day (average of the last 7 days). The alert starts above ${limit} days. The rate is the day's egg rate, one rate for both farms.`, next);
+  return mk(tone, `${head}${link}`, `Days of eggs = the eggs in this ledger ÷ the eggs added to the same ledger a day (average of its last 7 days). The big and the small ledger are counted apart, never added. The alert starts above ${limit} days. The rate is the day's egg rate, one rate for both farms.`, next);
 }
 
 /** The short stock line of the verdict (the full line, with the rate and the next step, is in Money and stock or Needs you). */
 export function stockShort(i: StockIn): Meaning {
   const full = stockMeaning(i);
-  if (i.days == null) return mk(full.tone, `${i.what}: not entered for this day.`, full.why);
+  if (i.eggs == null) return mk(full.tone, `${i.what}: not entered for this day.`, full.why);
+  if (i.days == null) return mk(full.tone, `${n0(i.eggs)} eggs: not enough days to tell.`, full.why);
   return mk(full.tone, `About ${n1(i.days)} days of eggs in stock. Normal is ${STOCK_NORMAL_DAYS.from} to ${STOCK_NORMAL_DAYS.to} days.`, full.why);
 }
 

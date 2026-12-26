@@ -127,7 +127,6 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
   const monthFcr = new Map([...ctx.byFlock].map(([id, rs]) => [id, fcrOf(ctx, rs.filter((r) => r.date.startsWith(month)))]));
   const monthEff = new Map([...ctx.byFlock].map(([id, rs]) => [id, feedEfficiency(rs.filter((r) => r.date.startsWith(month)).map((r) => ({ date: r.date, eggs: r.eggs, feed: r.feed })))]));
   const monthDates = ctx.dates.filter((d) => d.startsWith(month));
-  const stockNeed = board.needs.find((n) => n.cause === "egg-stock") ?? null;
   const when = asOf === latest ? "today" : `on ${pretty(asOf)}`;
   const wk = board.money.week;
 
@@ -161,7 +160,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
       {/* 2. what needs the owner, most important first, each fact once */}
       <NeedsBlock items={board.needs} returnTo={returnTo} verdicts={verdicts} when={when} />
       {/* 3. money and egg stock */}
-      <MoneyStockBlock day={board.money.day} week={{ revenue: wk.revenue, cost: wk.cost, profit: wk.revenue - wk.cost, days: wk.days, unpricedEggsSold: wk.unpricedEggsSold }} neverEntered={noProfit} cost={board.money.cost} stock={board.money.stock} stockNeed={stockNeed} moneyNeeds={board.needs.filter((n) => n.from.includes("missing") && (n.href === "/purchases" || n.href === "/sales/rates"))} laid={laid} asOf={asOf} />
+      <MoneyStockBlock day={board.money.day} week={{ revenue: wk.revenue, cost: wk.cost, profit: wk.revenue - wk.cost, days: wk.days, unpricedEggsSold: wk.unpricedEggsSold }} neverEntered={noProfit} cost={board.money.cost} stocks={board.money.stocks} needs={board.needs} moneyNeeds={board.needs.filter((n) => n.from.includes("missing") && (n.href === "/purchases" || n.href === "/sales/rates"))} laid={laid} asOf={asOf} />
       {/* 4. the flocks, worst first */}
       <FlocksBlock flocks={board.flocks} gone={board.gone} more={more} />
       {/* 5. two weeks of trend */}

@@ -64,8 +64,9 @@ export interface NeedItem {
 export interface NeedsExtra {
   /** the real date today (forecast weather is only shown on the latest day of data) */
   today?: string;
-  /** per group: the stock meaning input (with the rate and the days without a sale), built by the board */
-  stock?: Partial<Record<Segment, StockIn>>;
+  /** per egg ledger (V24 fix: one ledger at a time), with the group it is shown with: the stock meaning input (with the rate
+   * and the days without a sale), built by the board */
+  stock?: { segment: Segment; facts: StockIn }[];
   /** the day's money: a loss per tray is money at risk */
   money?: CostIn | null;
   /** open items on the Review flags screen (egg entries and sales with an assumed price are named one by one) */
@@ -93,6 +94,9 @@ const ALERT_WORD: Record<AlertKind, string> = {
   bird_count_anomaly: "bird-count alert", feed_anomaly: "feed-figure alert", missing_day: "missing-data alert", flock_health: "flock-health alert",
   feed_efficiency: "eggs-per-kg alert", fcr: "FCR alert",
 };
+
+/** The id of an egg ledger's stock item in Needs you (the group it is shown with, and the ledger): the money block links to it. */
+export const stockNeedId = (segment: Segment, section: "big" | "small" = "big") => `${segment}-${section}|egg-stock`;
 
 const toneRank = (t: Tone) => (t === "act" ? 0 : t === "watch" ? 1 : 2);
 
@@ -157,9 +161,9 @@ export function needsYou(ctx: Ctx, asOf: string, extra: NeedsExtra = {}): NeedIt
   const order: string[] = [];
   // the engine's alert words write a day as 2026-12-25; the owner reads "25 Dec 2026" (words only, the alert is unchanged)
   const days = (t: string) => t.replace(/\b(20\d\d-\d\d-\d\d)\b/g, (d) => dmy(d));
-  const add = (x0: Omit<NeedItem, "id" | "alerts" | "from" | "detail"> & { alerts?: Alert[]; from: string; detail?: string[] }) => {
+  const add = ({ key, ...x0 }: Omit<NeedItem, "id" | "alerts" | "from" | "detail"> & { alerts?: Alert[]; from: string; detail?: string[]; /** the "who" of the merge key when it is not the flock or group (an egg ledger) */ key?: string }) => {
     const x = { ...x0, text: days(x0.text), detail: x0.detail?.map(days) };
-    const who = x.flockId ?? x.segment ?? "farm";
+    const who = key ?? x.flockId ?? x.segment ?? "farm";
     const id = `${who}|${x.cause}`;
     const cur = items.get(id);
     if (!cur) {
@@ -192,14 +196,16 @@ export function needsYou(ctx: Ctx, asOf: string, extra: NeedsExtra = {}): NeedIt
     if (hl) m = { tone: "act", text: healthText(hl), why: `Deaths above the usual ${HEALTH_RULE.days} days running AND eggs down more than ${HEALTH_RULE.eggFallPct}% in a week. Usual is ${hl.usualFrom}.` };
     if (c && (a.kind === "high_mortality")) m = flockDeathMeaning(ctx, c, asOf);
     if (c && a.kind === "production_drop") m = flockEggsMeaning(ctx, c, asOf);
-    const st = a.kind === "egg_buildup" ? extra.stock?.[a.segment ?? "main"] : undefined;
+    // the egg build-up alert names its ledger (facts.small); its item is that ledger's stock line
+    const section = a.kind === "egg_buildup" ? (a.facts?.small ? "small" : "big") : null;
+    const st = section ? extra.stock?.find((x) => x.segment === (a.segment ?? "main") && x.facts.section === section)?.facts : undefined;
     if (st && st.days != null) m = stockMeaning({ ...st, limit: EGG_LIMITS[a.segment ?? "main"].stockDays });
     const title =
       a.kind === "flock_health" ? `${who} may be sick` :
       a.kind === "high_mortality" ? `${who}: more deaths than usual` :
       a.kind === "production_drop" ? `${who}: fewer eggs than usual` :
       a.kind === "low_feed_stock" ? "Feed is running out" :
-      a.kind === "egg_buildup" ? `${stockNoun(extra.stock?.[a.segment ?? "main"]?.what)} are piling up` :
+      a.kind === "egg_buildup" ? `${stockNoun(st?.what ?? (section === "small" ? "Small egg stock" : "Big egg stock"))} are piling up` :
       a.kind === "feed_efficiency" ? `${who}: fewer eggs from each kg of feed` :
       a.kind === "fcr" ? `${who}: more feed for each kg of eggs` :
       a.kind === "missing_day" ? "Figures are missing" :
@@ -214,6 +220,7 @@ export function needsYou(ctx: Ctx, asOf: string, extra: NeedsExtra = {}): NeedIt
       a.kind === "feed_efficiency" || a.kind === "fcr" ? "Check for spilt feed, the feeder level, a change in the feed mix, and heat." :
       m?.next ?? null;
     add({
+      key: section ? `${a.segment ?? "main"}-${section}` : undefined,
       rank: k.rank,
       tone: k.tone,
       cause: a.kind === "missing_day" || a.kind === "feed_anomaly" ? "data" : k.cause,
@@ -269,12 +276,11 @@ export function needsYou(ctx: Ctx, asOf: string, extra: NeedsExtra = {}): NeedIt
   }
 
   // ---- 5. money: egg stock against the 1–3 day normal (with the rate), a loss on each tray sold
-  for (const g of SEGMENTS) {
-    const st = extra.stock?.[g];
-    if (!st || st.days == null) continue;
+  for (const { segment: g, facts: st } of extra.stock ?? []) {
+    if (st.days == null) continue; // not entered, or not enough days to tell: never a stock alarm
     const m = stockMeaning({ ...st, limit: EGG_LIMITS[g].stockDays });
     if (m.tone === "ok") continue;
-    add({ rank: 2, tone: m.tone, cause: "egg-stock", flockId: null, segment: g, who: segWho(g), title: `${stockNoun(st.what)} are ${m.tone === "act" ? "piling up" : "building up"}`, text: m.text.replace(m.next ? ` ${m.next}` : "", ""), why: m.why, next: m.next ?? null, href: `/egg-stock?date=${asOf}`, from: "money" });
+    add({ key: `${g}-${st.section ?? "big"}`, rank: 2, tone: m.tone, cause: "egg-stock", flockId: null, segment: g, who: segWho(g), title: `${stockNoun(st.what)} are ${m.tone === "act" ? "piling up" : "building up"}`, text: m.text.replace(m.next ? ` ${m.next}` : "", ""), why: m.why, next: m.next ?? null, href: `/egg-stock?date=${asOf}`, from: "money" });
   }
   if (extra.money) {
     const m = costMeaning(extra.money);

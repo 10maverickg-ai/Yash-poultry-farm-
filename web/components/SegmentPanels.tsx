@@ -99,7 +99,7 @@ export function SegmentPanelView({ p, detailHref, proof = false }: { p: SegmentP
           <Cell title="Birds" value={n0(t.birds)} sub={`${t.flocks} flock${t.flocks === 1 ? "" : "s"}`} />
           <Cell title="Deaths today" value={n0(t.mort)} sub={proof ? (p.deathsPerDay7 != null ? `last 7 days: ${n1(p.deathsPerDay7)} a day on average` : undefined) : p.deathsPerDay7 != null ? `last 7 days: ${n1(p.deathsPerDay7)} a day on average · ${p.mortPct7 != null ? p.mortPct7.toFixed(2) : "–"}% of birds` : undefined} />
           <FeedCells f={p.feed.pair} daysLeft={p.feed.daysLeft} />
-          {!proof && <Cell title={p.wholeFarmLedgers ? "Eggs in stock (big + small ledgers)" : p.segment === "main" ? "Big eggs in stock" : "Small eggs in stock"} value={p.stock ? `${n1(p.stock.days)} days` : "–"} sub={p.stock ? `${n0(p.stock.closing)} eggs` : "no ledger row"} />}
+          {!proof && p.eggLedgers.map((l) => <Cell key={l.section} title={l.section === "big" ? "Big eggs in stock" : "Small eggs in stock"} value={l.days != null ? `${n1(l.days)} days` : "–"} sub={!l.entered || l.closing == null ? "no ledger row" : l.days == null ? `${n0(l.closing)} eggs · not enough days to tell` : `${n0(l.closing)} eggs`} />)}
           <EggsPerKgCell e={p.eff} />
           <HenHousedCell p={p} />
           <FcrCell f={p.fcr} />

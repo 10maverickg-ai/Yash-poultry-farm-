@@ -69,7 +69,7 @@ const rawF = rawRows("2026-09-01", "2026-09-15", BAB3);
 ok("BAB-3 1-15 Sep: eggs = its own raw rows only", f15.eggs.total === sum(rawF.map((r) => r.eggs_total ?? 0)), String(f15.eggs.total));
 near("BAB-3 1-15 Sep: HD % = its own eggs ÷ its own bird-days", f15.eggs.hdPooled, (sum(rawF.map((r) => r.eggs_total ?? 0)) / sum(rawF.map((r) => r.bird_population ?? 0))) * 100);
 ok("BAB-3 1-15 Sep: deaths and feed are its own", f15.birds.deaths === sum(rawF.map((r) => r.mortality ?? 0)) && f15.feed.bags === sum(rawF.map((r) => r.feed_bags ?? 0)));
-ok("one flock: sales, costs, profit, ledger breakage left out (not split by flock), never zero-filled as a number to show", !f15.farmLevel && !f15.money.costSplit && f15.money.profit == null && f15.money.eggsSold === 0 && f15.eggs.breakagePct == null && f15.eggs.otherOutPct == null && f15.feed.daysLeftAtEnd == null && f15.feed.eggStockDaysAtEnd == null);
+ok("one flock: sales, costs, profit, ledger breakage left out (not split by flock), never zero-filled as a number to show", !f15.farmLevel && !f15.money.costSplit && f15.money.profit == null && f15.money.eggsSold === 0 && f15.eggs.breakagePct == null && f15.eggs.otherOutPct == null && f15.feed.daysLeftAtEnd == null && f15.feed.eggStockAtEnd.length === 0);
 ok("one flock: the per-flock table has only that flock", f15.flocks.length === 1 && f15.flocks[0].flockId === BAB3);
 ok("one flock: every alert counted is about that flock", (() => {
   const s = summarizeRange(ctx, cost, extras, makeRange("2026-09-01", "2026-10-28"), { flocks: [BAB3] });

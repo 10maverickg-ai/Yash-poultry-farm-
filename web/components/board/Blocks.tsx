@@ -8,7 +8,7 @@ import { FeedPriceLine } from "@/components/FeedPriceLine";
 import { markAlertReviewed, saveAlertFeedback } from "@/app/analytics/actions";
 import { breedName, type Alert, type AlertKind, type CardStatus } from "@/lib/analytics/engine";
 import { chip } from "@/lib/analytics/chips";
-import { RANK_WORDS, type NeedItem } from "@/lib/analytics/needsYou";
+import { RANK_WORDS, stockNeedId, type NeedItem } from "@/lib/analytics/needsYou";
 import { stockShort, type Meaning } from "@/lib/analytics/meaning";
 import type { Board, FlockRow, Trends } from "@/lib/analytics/board";
 import type { VerdictGroup } from "@/lib/analytics/periodBoard";
@@ -38,7 +38,7 @@ export function GroupLines({ g, heading = true, span = "last 7 days" }: { g: Ver
       {heading && <h3 className="bd-group-h">{g.name}</h3>}
       <MeaningLine label={`Eggs per 100 birds, ${span}`} m={g.eggs.meaning} />
       <MeaningLine label={`Deaths per 1,000 birds, ${span}`} m={g.deaths.meaning} />
-      {g.stock && <MeaningLine label={span === "last 7 days" ? "Egg stock" : "Egg stock at the end"} m={stockShort(g.stock.facts)} />}
+      {g.stocks.map((x) => <MeaningLine key={x.facts.section ?? "big"} label={span === "last 7 days" ? x.facts.what : `${x.facts.what} at the end`} m={stockShort(x.facts)} />)}
     </div>
   );
 }
@@ -170,21 +170,40 @@ function moneyCell(v: number | null, blank: string | null) {
   return v == null ? "–" : inr(v);
 }
 
-export function MoneyStockBlock({ day, week, neverEntered, cost, stock, stockNeed, moneyNeeds = [], laid, asOf }: {
+/** One egg ledger's stock (V24 fix: its own days, never added to the other ledger): eggs, trays, days of eggs, the rate, and
+ * either its meaning or a link to its item in Needs you. */
+export function LedgerStockBox({ s, needs, heading, rate }: { s: Board["money"]["stocks"][number]; needs: NeedItem[]; heading: string; rate: ReactNode }) {
+  const st = s.facts;
+  const need = needs.find((n) => n.id === stockNeedId(s.segment, st.section)) ?? null;
+  return (
+    <div className="bd-stock">
+      <h3 className="bd-group-h">{heading}</h3>
+      <dl className="bd-stock-nums">
+        <div><dt>Eggs</dt><dd>{st.eggs != null ? n0(st.eggs) : "not entered"}</dd></div>
+        <div><dt>Trays</dt><dd>{st.eggs != null ? n0(st.eggs / 30) : "–"}</dd></div>
+        <div><dt>Days of eggs</dt><dd>{st.days != null ? n1(st.days) : st.eggs != null ? "not enough days to tell" : "–"}</dd></div>
+        {rate}
+      </dl>
+      {need ? <p className="an-tiny"><a href={`#${needAnchor(need)}`}>This needs you: see “{need.title}” above ↑</a></p> : <MeaningLine m={s.meaning} />}
+    </div>
+  );
+}
+
+export function MoneyStockBlock({ day, week, neverEntered, cost, stocks, needs, moneyNeeds = [], laid, asOf }: {
   day: DayEconomics;
   week: { revenue: number; cost: number; profit: number | null; days: number; unpricedEggsSold: number };
   neverEntered: string[];
   cost: Meaning;
-  stock: Board["money"]["stock"];
-  stockNeed: NeedItem | null;
+  stocks: Board["money"]["stocks"];
+  /** Needs you: a ledger with its own item there is linked, not repeated */
+  needs: NeedItem[];
   /** the "not entered" items of Needs you about money (no rate, costs never entered): linked here, not repeated */
   moneyNeeds?: NeedItem[];
   laid: number | null;
   asOf: string;
 }) {
   const noProfit = neverEntered.length ? "not entered" : null;
-  const st = stock?.facts;
-  const rate = st?.rate;
+  const rate = stocks[0]?.facts.rate;
   return (
     <section className="card bd-money" aria-labelledby="bd-money-h">
       <h2 id="bd-money-h" className="bd-h">Money and stock <span className="badge badge-flagged">estimate</span></h2>
@@ -203,22 +222,16 @@ export function MoneyStockBlock({ day, week, neverEntered, cost, stock, stockNee
         Revenue is the eggs <b>sold</b> that day, not laid: {n0(day.eggsSold)} sold{laid != null ? ` of ${n0(laid)} laid` : ""}.{day.eggsSold > 0 && laid != null && day.eggsSold < laid / 2 ? " So one day's profit is not a fair picture: look at the 7 days." : ""}
       </p>
       <MeaningLine label={`Money per tray (30 eggs), last ${week.days} days`} m={cost} />
-      {st && (
-        <div className="bd-stock">
-          <h3 className="bd-group-h">{st.what}</h3>
-          <dl className="bd-stock-nums">
-            <div><dt>Eggs</dt><dd>{st.eggs != null ? n0(st.eggs) : "not entered"}</dd></div>
-            <div><dt>Trays</dt><dd>{st.eggs != null ? n0(st.eggs / 30) : "–"}</dd></div>
-            <div><dt>Days of eggs</dt><dd>{st.days != null ? n1(st.days) : "–"}</dd></div>
-            <div><dt>Egg rate, 7 days</dt><dd>{rate ? <>₹{n2(rate.first)} <span className="muted an-tiny">({dmy(rate.firstDate).slice(0, 6)})</span> → ₹{n2(rate.last)} <span className="muted an-tiny">({dmy(rate.lastDate).slice(0, 6)})</span></> : "not entered"}</dd></div>
-          </dl>
-          {stockNeed ? (
-            <p className="an-tiny"><a href={`#${needAnchor(stockNeed)}`}>This needs you: see “{stockNeed.title}” above ↑</a></p>
-          ) : (
-            <MeaningLine m={stock!.meaning} />
-          )}
-        </div>
-      )}
+      {stocks.map((x, i) => (
+        <LedgerStockBox
+          key={`${x.segment}-${x.facts.section}`}
+          s={x}
+          needs={needs}
+          heading={x.facts.what}
+          // one egg rate for both farms and both ledgers: shown once
+          rate={i === 0 ? <div><dt>Egg rate, 7 days</dt><dd>{rate ? <>₹{n2(rate.first)} <span className="muted an-tiny">({dmy(rate.firstDate).slice(0, 6)})</span> → ₹{n2(rate.last)} <span className="muted an-tiny">({dmy(rate.lastDate).slice(0, 6)})</span></> : "not entered"}</dd></div> : null}
+        />
+      ))}
       {moneyNeeds.map((n) => <p key={n.id} className="an-tiny bd-uplink"><span aria-hidden="true">⚠</span> {n.text} <a href={`#${needAnchor(n)}`}>In Needs you ↑</a></p>)}
       {day.unpricedEggsSold > 0 && !moneyNeeds.some((n) => n.href.startsWith("/sales/rates")) && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>{n0(day.unpricedEggsSold)} eggs were sold this day with no BAFTA rate entered, so revenue and profit are left out rather than guessed. <Link href="/sales/rates">Enter the rates</Link></div>}
       {neverEntered.length > 0 && !moneyNeeds.some((n) => n.href === "/purchases") && <div className="flag-banner" style={{ marginTop: "0.6rem" }}>Profit is left blank: {neverEntered.join(", ")} {neverEntered.length === 1 ? "has" : "have"} never been entered for this farm. <Link href="/purchases">Enter the costs</Link></div>}

@@ -21,7 +21,8 @@ export interface Side {
   verdict: { tone: Tone; text: string } | null;
   groups: VerdictGroup[];
   needs: NeedItem[];
-  stock: Board["money"]["stock"];
+  /** one per egg ledger (V24 fix: each its own days, never added together) */
+  stocks: Board["money"]["stocks"];
   /** the numbers compared: the board's last 7 days (day view) or the period */
   main: PeriodSummary | null;
   all: PeriodSummary | null;

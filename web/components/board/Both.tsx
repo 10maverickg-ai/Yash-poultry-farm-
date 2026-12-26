@@ -72,14 +72,21 @@ export function BothMoneyBlock({ sides, children, rate }: { sides: Side[]; child
       <h2 id="bd-bmoney-h" className="bd-h">Money and stock <span className="badge badge-flagged">estimate</span></h2>
       {children}
       <h3 className="bd-group-h" style={{ marginTop: "0.6rem" }}>Egg stock</h3>
-      {sides.map((s) => {
-        const st = s.stock;
-        return (
-          <div key={s.farm} className="bd-stock" style={{ borderTop: "none", paddingTop: 0 }}>
-            <p className="an-tiny" style={{ margin: "0.2rem 0" }}><FarmTag farm={s.farm} /> {st ? <><ToneChip tone={stockShort(st.facts).tone} small /> </> : null}{st?.facts.eggs != null ? <><b>{n0(st.facts.eggs)}</b> eggs = <b>{n0(st.facts.eggs / 30)}</b> trays{st.facts.days != null ? <> = about <b>{n1(st.facts.days)}</b> days of eggs</> : null}</> : "egg stock: not entered"}</p>
-          </div>
-        );
-      })}
+      {sides.map((s) => (
+        <div key={s.farm} className="bd-stock" style={{ borderTop: "none", paddingTop: 0 }}>
+          {s.stocks.length === 0 && <p className="an-tiny" style={{ margin: "0.2rem 0" }}><FarmTag farm={s.farm} /> egg stock: not entered</p>}
+          {/* one line per egg ledger: its own days (closing ÷ the eggs added to that ledger), the two ledgers never added */}
+          {s.stocks.map((x) => {
+            const st = x.facts;
+            return (
+              <p key={`${x.segment}-${st.section}`} className="an-tiny" style={{ margin: "0.2rem 0" }}>
+                <FarmTag farm={s.farm} /> <ToneChip tone={stockShort(st).tone} small /> {st.what.replace(/ egg stock$/, " eggs")}:{" "}
+                {st.eggs != null ? <><b>{n0(st.eggs)}</b> eggs = <b>{n0(st.eggs / 30)}</b> trays = {st.days != null ? <>about <b>{n1(st.days)}</b> days of eggs</> : "not enough days to tell"}</> : "not entered"}
+              </p>
+            );
+          })}
+        </div>
+      ))}
       <p className="an-tiny" style={{ marginBottom: 0 }}>
         <b>Egg rate:</b> one rate for both farms. {rate ? <>₹{n2(rate.first)} on {dmy(rate.firstDate).slice(0, 6)} → ₹{n2(rate.last)} on {dmy(rate.lastDate).slice(0, 6)}.</> : "Not entered for these days."}
       </p>

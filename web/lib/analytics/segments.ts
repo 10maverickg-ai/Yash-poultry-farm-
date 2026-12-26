@@ -6,7 +6,7 @@ import {
   addDays,
   alertsFor,
   dayTotals,
-  eggStockDays,
+  ledgerStocks,
   farmToday,
   feedDaysLeft,
   ledgerSegment,
@@ -15,6 +15,7 @@ import {
   rampingUp,
   SEGMENTS,
   type Alert,
+  type LedgerStock,
   type Ctx,
   type DayTotals,
   type Segment,
@@ -40,7 +41,8 @@ export interface SegmentPanel {
   deathsPerDay7: number | null;
   mortPct7: number | null; // deaths over the 7 days / average birds
   feed: { recorded: boolean; daysRecorded: number; daysInWindow: number; bagsPerDay7: number | null; gPerBird7: number | null; daysLeft: number | null; daysLeftStock: string | null; pair: FeedPair }; // V22 daysLeftStock: the stock with the fewest days (Anil farm), null = the one box
-  stock: { days: number; closing: number; perDay: number } | null;
+  /** V24 fix: the egg ledgers shown with the group, each with its own days (closing ÷ eggs added to that ledger); never added */
+  eggLedgers: LedgerStock[];
   revenue: { dayBig: number; daySmall: number; day: number; weekBig: number; weekSmall: number; week: number; pricedEggsWeek: number; unpricedEggsWeek: number };
   alerts: Alert[];
   flocks: number;
@@ -95,7 +97,6 @@ export function segmentPanel(ctx: Ctx, extras: PeriodExtras, asOf: string, seg: 
     sum(extras.sales.filter((x) => (onDay ? x.date === asOf : week(x.date)) && x.grade === grade && ledgerSegment(ctx, grade === "small" ? "small" : "big", x.date) === seg).map((x) => x.amount ?? 0));
   const weekSales = extras.sales.filter((x) => week(x.date) && ledgerSegment(ctx, x.grade === "small" ? "small" : "big", x.date) === seg);
   const rows = rowsOn(ctx, asOf, seg);
-  const stock = eggStockDays(ctx, asOf, seg);
   return {
     feedStocks: ctx.input.farm ? FARMS[ctx.input.farm].feedStocks : [],
     wholeFarmLedgers: wholeFarmLedgers(ctx),
@@ -119,7 +120,7 @@ export function segmentPanel(ctx: Ctx, extras: PeriodExtras, asOf: string, seg: 
       daysLeftStock: seg === "main" ? (feedDaysLeft(ctx, asOf)?.stock ?? null) : null,
       pair: segmentFeed(ctx, asOf, seg), // V16: the board day's own feed AND the last 7 days, each labelled on screen
     },
-    stock: stock ? { days: stock.days, closing: stock.closing, perDay: stock.perDay } : null,
+    eggLedgers: ledgerStocks(ctx, asOf, seg),
     revenue: {
       dayBig: sale("big", true),
       daySmall: sale("small", true),

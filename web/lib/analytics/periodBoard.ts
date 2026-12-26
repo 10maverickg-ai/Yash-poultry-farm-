@@ -15,7 +15,8 @@ export interface VerdictGroup {
   hasData: boolean;
   eggs: { meaning: Meaning };
   deaths: { meaning: Meaning };
-  stock: { facts: StockIn; meaning: Meaning } | null;
+  /** one per egg ledger shown with the group, at the period's last day with figures */
+  stocks: { segment: Segment; days: number | null; facts: StockIn; meaning: Meaning }[];
 }
 
 export interface PeriodBoard {
@@ -30,7 +31,7 @@ export interface PeriodBoard {
   needs: NeedItem[];
   /** the board of the last day (its stock and Needs you) */
   board: Board | null;
-  money: { cost: Meaning; stock: Board["money"]["stock"] };
+  money: { cost: Meaning; stocks: Board["money"]["stocks"] };
 }
 
 /** deaths per 1,000 birds a week, averaged over the period's days with figures (the period engine's own rate, scaled to 7 days) */
@@ -62,7 +63,7 @@ export function periodBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, ran
     const dpw = perWeek(now);
     const deaths = deathsMeaning({ per1000: dpw, deaths: now.daysWithData ? now.birds.deaths : null, normalPer1000: perWeek(prev), normalFrom: prev ? "prevPeriod" : null, bookPer1000: null, birdCost: null, span });
     const bg = board?.groups.find((x) => x.segment === g);
-    return { segment: g, name: segmentName(ctx, g), hasData: now.daysWithData > 0, now, prev, deathsPerWeek: dpw, eggs: { meaning: eggs }, deaths: { meaning: deaths }, stock: bg?.stock ? { facts: bg.stock.facts, meaning: stockMeaning(bg.stock.facts) } : null };
+    return { segment: g, name: segmentName(ctx, g), hasData: now.daysWithData > 0, now, prev, deathsPerWeek: dpw, eggs: { meaning: eggs }, deaths: { meaning: deaths }, stocks: (bg?.stocks ?? []).map((x) => ({ segment: g, days: x.days, facts: x.facts, meaning: stockMeaning(x.facts) })) };
   });
 
   const shown = groups.filter((g) => g.hasData);
@@ -70,9 +71,9 @@ export function periodBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, ran
   const latest = ctx.dates.length ? lastDayOfData(ctx) : null;
   const when = !lastDate ? "in these days" : lastDate === latest ? "today" : `on ${dmy(lastDate).slice(0, 6)}`;
   const c = needsCount(needs);
-  const verdict = verdictSentence({ eggs: shown.map((g) => g.eggs.meaning.tone), deaths: shown.map((g) => g.deaths.meaning.tone), stock: shown.map((g) => g.stock?.meaning.tone ?? "ok"), needs: c.total, needsTone: worstTone(needs.map((n) => n.tone)), when });
+  const verdict = verdictSentence({ eggs: shown.map((g) => g.eggs.meaning.tone), deaths: shown.map((g) => g.deaths.meaning.tone), stock: shown.flatMap((g) => g.stocks.filter((x) => x.days != null).map((x) => x.meaning.tone)), needs: c.total, needsTone: worstTone(needs.map((n) => n.tone)), when });
   const m = all.money;
   const over = range.kind === "custom" ? `From ${dmy(range.from).slice(0, 6)} to ${dmy(range.to).slice(0, 6)}` : range.kind === "week" ? `In the week ${range.label}` : `In ${range.label}`;
   const perTray = costMeaning({ revenuePerEgg: m.revenuePerEgg, costPerEgg: m.costPerEgg, eggsSold: m.eggsSold, missing: [...m.neverEntered, ...m.missing.filter((x) => !m.neverEntered.includes(x))], unpricedEggs: m.unpricedEggs, eggsLaid: all.eggs.total, over });
-  return { range, before, lastDate, verdict, groups, all, allPrev, needs, board, money: { cost: perTray, stock: board?.money.stock ?? null } };
+  return { range, before, lastDate, verdict, groups, all, allPrev, needs, board, money: { cost: perTray, stocks: board?.money.stocks ?? [] } };
 }

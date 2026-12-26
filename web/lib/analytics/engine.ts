@@ -155,7 +155,7 @@ export const RULES = {
   mortMinDeaths: 5, // ... and at least 5 deaths that day
   feedDaysMin: 0.5, // low feed: closing stock under 0.5 day of consumption (the mill delivers daily; ~1 day is normal)
   feedShortfallDays: 3, // ... or feed received below consumption 3 days in a row
-  eggDaysMax: 5, // egg build-up: closing stock (big + small) above 5 days of production (the farm normally holds 3-6 days; Farmfresh collects every 3-4 days)
+  eggDaysMax: 5, // egg build-up: a ledger's closing stock above 5 days of the eggs added to that same ledger (V24 fix; the farm normally holds 3-6 days; Farmfresh collects every 3-4 days)
   eggNoSaleDays: 4, // ... or 4+ days with no Farmfresh sale (main group; the young group's small eggs use EGG_LIMITS below)
   birdTolerance: 2, // bird-count chain: |residual| <= 2 is register rounding
   // Choices the brief did not specify (flagged in the PR description):
@@ -894,23 +894,59 @@ function lastFarmfreshOnOrBefore(ctx: Ctx, date: string, seg: SegFilter = "all")
   return best;
 }
 
-/** Closing egg stock (all sections recorded that day) / average daily eggs laid over the last 7 days. */
-export function eggStockDays(ctx: Ctx, date: string, seg: SegFilter = "all"): { days: number; closing: number; perDay: number; sections: number } | null {
-  // V22b: whole-farm ledgers (Anil farm): both ledgers' stock against the eggs of ALL flocks; a ledger is not tied to one group
-  // (a flock lays into the ledger of the page it is written on, and can move between the pages)
-  const whole = wholeFarmLedgers(ctx);
-  if (whole && seg === "young") return null;
-  const es = (ctx.eggByDate.get(date) ?? []).filter((e) => seg === "all" || ledgerSegment(ctx, e.section, date) === seg);
-  if (es.length === 0) return null;
-  const laid: number[] = [];
+/** V24 fix: a ledger's stock is told in days only when it has at least this many "eggs added" figures in its last 7 days. */
+export const LEDGER_MIN_ADDED_DAYS = 3;
+export type LedgerSection = "big" | "small";
+
+/** One egg ledger's stock on a day, in days of the eggs added to THAT ledger. */
+export interface LedgerStock {
+  section: LedgerSection;
+  /** the group the ledger is shown with (display only: the days never use a group's flocks) */
+  segment: Segment;
+  /** false = no ledger row that day */
+  entered: boolean;
+  /** closing balance; null = not entered (never 0) */
+  closing: number | null;
+  /** eggs added to this same ledger a day: the average of its "produced" figures in the 7 days to the date */
+  perDay: number | null;
+  /** how many of those 7 days have a "produced" figure */
+  addedDays: number;
+  /** closing ÷ perDay; null = not entered, fewer than 3 days of figures, or nothing added */
+  days: number | null;
+  reviewed: boolean;
+}
+
+/**
+ * V24 fix (owner, 26 Dec 2026): days of egg stock = the ledger's closing balance ÷ the eggs added to that SAME ledger a day
+ * (daily_egg_stock_summary.total_eggs_produced of the section, average of the last 7 days up to the date). Not tied to
+ * groups or flock lists: a flock's eggs go to the ledger they are written into (on Yash farm the young flock BAB-11 lays
+ * into the big ledger since 14 Dec). The big and the small ledger are never added together.
+ */
+export function ledgerStock(ctx: Ctx, date: string, section: LedgerSection): LedgerStock {
+  const on = (d: string) => (ctx.eggByDate.get(d) ?? []).find((e) => e.section === section);
+  const row = on(date);
+  const added: number[] = [];
   for (let i = 0; i < 7; i++) {
-    const t = dayTotals(ctx, addDays(date, -i), whole ? "all" : seg);
-    if (t) laid.push(t.eggs);
+    const r = on(addDays(date, -i));
+    if (r && r.produced != null) added.push(r.produced);
   }
-  const perDay = mean(laid);
-  if (!perDay) return null;
-  const closing = es.reduce((s, e) => s + (e.closing ?? 0), 0);
-  return { days: closing / perDay, closing, perDay, sections: es.length };
+  const perDay = mean(added);
+  const closing = row?.closing ?? null;
+  const days = closing != null && perDay != null && perDay > 0 && added.length >= LEDGER_MIN_ADDED_DAYS ? closing / perDay : null;
+  return { section, segment: ledgerSegment(ctx, section, date), entered: !!row, closing, perDay, addedDays: added.length, days, reviewed: row?.reviewed ?? false };
+}
+
+/** The egg ledgers shown with a group on a day (all groups by default): the big ledger always (a missing row reads "not
+ * entered"), the small ledger only when it has a balance that day. Each is its own stock; they are never added. */
+export function ledgerStocks(ctx: Ctx, date: string, seg: SegFilter = "all"): LedgerStock[] {
+  const out: LedgerStock[] = [];
+  for (const section of ["big", "small"] as const) {
+    const l = ledgerStock(ctx, date, section);
+    if (seg !== "all" && l.segment !== seg) continue;
+    if (section === "small" && !(l.closing != null && l.closing > 0)) continue;
+    out.push(l);
+  }
+  return out;
 }
 
 /** HD points under the flock's own 7-day average on `date` (positive = below), or null if not enough history. */
@@ -1254,26 +1290,30 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
     }
   }
 
-  // egg stock build-up, per segment (the farm does not pool mature and young birds):
-  // closing stock of the segment's own ledger above 5 days of ITS production, OR 4 or more days with
-  // no Farmfresh sale of that ledger section. The farm normally holds eggs 3-6 days because
-  // Farmfresh collects every 3-4 days, so 3-5 days alone is not an alert.
+  // egg stock build-up, per group (the farm does not pool mature and young birds): a ledger shown with the group holds more
+  // than 5 days of the eggs added to THAT ledger (V24 fix: not the group's own flocks), OR 4 or more days with no Farmfresh
+  // sale of that ledger section. The farm normally holds eggs 3-6 days because Farmfresh collects every 3-4 days, so 3-5
+  // days alone is not an alert.
   for (const seg of SEGMENTS) {
-    const es = eggStockDays(ctx, date, seg);
     const eggRows = (ctx.eggByDate.get(date) ?? []).filter((e) => ledgerSegment(ctx, e.section, date) === seg);
-    if (!es || eggRows.every((e) => e.reviewed)) continue;
+    if (eggRows.every((e) => e.reviewed)) continue;
+    const known = ledgerStocks(ctx, date, seg).filter((l): l is LedgerStock & { closing: number; perDay: number; days: number } => l.days != null);
+    if (known.length === 0) continue;
     const last = lastFarmfreshOnOrBefore(ctx, date, seg);
     const gap = last ? diffDays(date, last) : null;
     const lim = EGG_LIMITS[seg];
-    const tooMuch = es.days > lim.stockDays;
+    const over = known.filter((l) => l.days > lim.stockDays);
+    const tooMuch = over.length > 0;
     const noSale = gap != null && gap >= lim.noSaleDays;
     if (tooMuch || noSale) {
+      const word = (l: LedgerStock) => (l.section === "small" ? "small" : "big");
       const parts: string[] = [];
-      if (tooMuch) parts.push(`${fmt(es.closing)} eggs (${fmt(es.closing / 30)} trays) in stock vs ${fmt(es.perDay)} laid/day = ${round(es.days, 2)} days (limit ${lim.stockDays})`);
+      for (const l of over) parts.push(`${word(l) === "small" ? "Small" : "Big"} egg ledger: ${fmt(l.closing)} eggs (${fmt(l.closing / 30)} trays) in stock vs ${fmt(l.perDay)} added a day = ${round(l.days, 2)} days (limit ${lim.stockDays})`);
       if (noSale) parts.push(`${gap} days since the last Farmfresh sale of ${wholeFarmLedgers(ctx) ? "" : seg === "young" ? "small " : "big "}eggs (${last}; limit ${lim.noSaleDays} days)`);
+      const worst = (tooMuch ? over : known).reduce((a, b) => (b.days > a.days ? b : a));
       out.push({
         kind: "egg_buildup",
-        facts: { eggs: es.closing, trays: Math.round(es.closing / 30), days: round(es.days), sinceSale: noSale ? gap : null, small: seg === "young" ? 1 : 0, ...(wholeFarmLedgers(ctx) ? { all: 1 } : {}) },
+        facts: { eggs: worst.closing, trays: Math.round(worst.closing / 30), days: round(worst.days), sinceSale: noSale ? gap : null, small: worst.section === "small" ? 1 : 0 },
         segment: seg,
         date,
         flockId: null,
@@ -1281,7 +1321,7 @@ function alertsForRaw(ctx: Ctx, date: string, opts: { includeCleared?: boolean }
         registerLabel: null,
         flockTag: null,
         source: null,
-        reason: `${wholeFarmLedgers(ctx) ? "All flocks (big and small egg ledgers together)" : `${SEGMENT_SHORT[seg]} flocks`}: ${parts.join("; ")}${noSale && !tooMuch ? `; stock is ${fmt(es.closing)} eggs = ${round(es.days)} days` : ""}.`,
+        reason: `${parts.join("; ")}${noSale && !tooMuch ? `; stock: ${known.map((l) => `${word(l)} egg ledger ${fmt(l.closing)} eggs = ${round(l.days)} days`).join(", ")}` : ""}.`,
       });
     }
   }

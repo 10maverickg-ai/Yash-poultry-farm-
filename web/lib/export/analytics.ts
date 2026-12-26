@@ -17,9 +17,9 @@ import { compareSheet, HD_NOTE } from "./compareSheet";
 import { feedPriceChanges } from "@/lib/costs/feedPrice";
 import { BLOCK_LABEL, BLOCKS, parseInc, SHARE_VIEWS, shareFileStem, VIEW_LABEL, type Block, type ShareView } from "./shareOptions";
 import type { Col, Dataset } from "./types";
-import { buildBoard, missingInputs, type RatePoint } from "@/lib/analytics/board";
+import { buildBoard, missingInputs, type Board, type RatePoint } from "@/lib/analytics/board";
 import { periodBoard } from "@/lib/analytics/periodBoard";
-import { RANK_WORDS, type NeedItem, type NeedsExtra } from "@/lib/analytics/needsYou";
+import { RANK_WORDS, stockNeedId, type NeedItem, type NeedsExtra } from "@/lib/analytics/needsYou";
 import { stockShort, TONE_WORD, type Meaning, type Tone } from "@/lib/analytics/meaning";
 import type { VerdictGroup } from "@/lib/analytics/periodBoard";
 
@@ -511,35 +511,39 @@ function answerSheet(ctx: Ctx, cost: CostInput, extras: PeriodExtras, c: ShareCh
   let groups: VerdictGroup[];
   let needs: NeedItem[];
   let money: Meaning;
-  let stock: { meaning: Meaning; facts: Parameters<typeof stockShort>[0] } | null;
+  let stocks: Board["money"]["stocks"];
   let span: string;
   if (c.view === "board") {
     if (!ctx.dates.includes(c.range.to)) return null;
     const b = buildBoard(ctx, extras, cost, c.range.to, { rates: a.rates, today: a.today, flags: a.flags, missing: missingInputs(cost, a.rates, c.range.to) });
     ({ verdict, groups, needs } = b);
     money = b.money.cost;
-    stock = b.money.stock;
+    stocks = b.money.stocks;
     span = "last 7 days";
   } else {
     const p = periodBoard(ctx, extras, cost, c.range, { rates: a.rates, today: a.today, flags: a.flags, missing: [] });
     if (!p.lastDate) return null;
     ({ verdict, groups, needs } = p);
     money = p.money.cost;
-    stock = p.money.stock;
+    stocks = p.money.stocks;
     span = c.range.kind === "custom" ? "these days" : `in ${c.range.label}`;
   }
   rows.push({ block: "1 The answer", about: "The farm", tone: tw(verdict.tone), text: verdict.text, next: "", why: "" });
   for (const g of groups.filter((x) => x.hasData)) {
     line("1 The answer", `${g.name}: eggs per 100 birds, ${span}`, g.eggs.meaning);
     line("1 The answer", `${g.name}: deaths per 1,000 birds, ${span}`, g.deaths.meaning);
-    if (g.stock) line("1 The answer", `${g.name}: egg stock`, stockShort(g.stock.facts));
+    for (const x of g.stocks) line("1 The answer", `${g.name}: ${x.facts.what.toLowerCase()}`, stockShort(x.facts));
   }
   if (!needs.length) rows.push({ block: "2 Needs you", about: "", tone: tw("ok"), text: "Nothing needs you.", next: "", why: "" });
   needs.forEach((n, i) => rows.push({ block: `2 Needs you (${i + 1} of ${needs.length})`, about: `${RANK_WORDS[n.rank]}: ${n.who}`, tone: tw(n.tone), text: `${n.title}. ${n.text}`, next: n.next ?? "", why: n.why }));
   line("3 Money and stock", "Money per tray (30 eggs), estimate", money);
-  const stockNeed = needs.findIndex((n) => n.cause === "egg-stock");
-  if (stock && stockNeed >= 0) rows.push({ block: "3 Money and stock", about: stock.facts.what, tone: tw(needs[stockNeed].tone), text: `${stock.facts.eggs != null ? `${n0(stock.facts.eggs)} eggs, ` : ""}${stock.facts.days != null ? `about ${n1(stock.facts.days)} days of eggs` : "days not known"}: see Needs you (${stockNeed + 1} of ${needs.length}).`, next: "", why: "" });
-  else if (stock) line("3 Money and stock", stock.facts.what, stock.meaning);
+  // one row per egg ledger (V24 fix: its own days, never added to the other ledger); a ledger with its own item in Needs you links to it
+  for (const x of stocks) {
+    const st = x.facts;
+    const k = needs.findIndex((n) => n.id === stockNeedId(x.segment, st.section));
+    if (k >= 0) rows.push({ block: "3 Money and stock", about: st.what, tone: tw(needs[k].tone), text: `${st.eggs != null ? `${n0(st.eggs)} eggs, ` : ""}${st.days != null ? `about ${n1(st.days)} days of eggs` : st.eggs != null ? "not enough days to tell" : "not entered"}: see Needs you (${k + 1} of ${needs.length}).`, next: "", why: "" });
+    else line("3 Money and stock", st.what, x.meaning);
+  }
   const defs: Def[] = [
     { key: "block", header: "Block", type: "text", width: 22, value: (i) => rows[i].block },
     { key: "about", header: "About", type: "text", width: 34, value: (i) => rows[i].about },

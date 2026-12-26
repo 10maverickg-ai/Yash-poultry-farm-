@@ -7,7 +7,7 @@
 //   node scripts/alerts-report.mts <fixture-dir> <from> <to> <out.md>
 import { writeFileSync } from "node:fs";
 import { loadInput } from "./fixtureInput.mts";
-import { buildCtx, alertsFor, addDays, diffDays, moultOn, feedDaysLeft, eggStockDays, RULES, type Alert, type Ctx } from "../lib/analytics/engine.ts";
+import { buildCtx, alertsFor, addDays, diffDays, moultOn, feedDaysLeft, ledgerStock, RULES, type Alert, type Ctx } from "../lib/analytics/engine.ts";
 
 const [dir, from, to, out] = process.argv.slice(2);
 if (!out) throw new Error("usage: alerts-report.mts <fixture-dir> <from> <to> <out.md>");
@@ -54,12 +54,14 @@ function judge(a: Alert): { known: string; guess: string } {
     };
   }
   if (a.kind === "egg_buildup") {
-    const es = eggStockDays(ctx, a.date);
+    // V24 fix: the alert's own ledger (big, or small when facts.small), one ledger at a time
+    const sec = a.facts?.small ? "small" : "big";
+    const es = ledgerStock(ctx, a.date, sec);
     const nextSale = input.farmfreshDates.filter((d) => d > a.date && diffDays(d, a.date) <= 2).sort()[0];
-    const after = eggStockDays(ctx, addDays(a.date, 1));
+    const after = ledgerStock(ctx, addDays(a.date, 1), sec);
     return {
       known: "Farmfresh collects every 3–4 days" + (nextSale ? `; a Farmfresh sale followed on ${date(nextSale)}` : "; no Farmfresh sale in the next 2 days"),
-      guess: nextSale ? `probably noise: collected ${diffDays(nextSale, a.date)} day(s) later (stock ${es ? es.closing.toLocaleString("en-IN") : "?"} → ${after ? after.closing.toLocaleString("en-IN") : "?"})` : "real: no collection followed within 2 days",
+      guess: nextSale ? `probably noise: collected ${diffDays(nextSale, a.date)} day(s) later (stock ${es.closing != null ? es.closing.toLocaleString("en-IN") : "?"} → ${after.closing != null ? after.closing.toLocaleString("en-IN") : "?"})` : "real: no collection followed within 2 days",
     };
   }
   if (a.kind === "high_mortality" && f) {

@@ -373,7 +373,7 @@ function Headline({ s, c }: { s: PeriodSummary; c: Change[] }) {
             <li>Breakage and labour take: written in the egg ledger for the whole page, not split by flock.</li>
           )}
           {s.eggs.best && s.eggs.worst && <li>Best day {pretty(s.eggs.best.date)} ({n1(s.eggs.best.hd)}%), worst day {pretty(s.eggs.worst.date)} ({n1(s.eggs.worst.hd)}%).</li>}
-          <li>{s.feed.recorded ? `Feed ${periodWord(s)}: ${n0(s.feed.kg)} kg in total (${n0(s.feed.bags)} bags of ${BAG_KG} kg).` : "Feed is not recorded for these flocks."} {s.farmLevel ? <>Feed left at period end: {s.feed.daysLeftAtEnd != null ? `${n1(s.feed.daysLeftAtEnd)} days` : "–"}. Egg stock: {s.feed.eggStockDaysAtEnd != null ? `${n1(s.feed.eggStockDaysAtEnd)} days` : "–"}.</> : "Feed stock and egg stock are kept for the whole farm, not per flock."}</li>
+          <li>{s.feed.recorded ? `Feed ${periodWord(s)}: ${n0(s.feed.kg)} kg in total (${n0(s.feed.bags)} bags of ${BAG_KG} kg).` : "Feed is not recorded for these flocks."} {s.farmLevel ? <>Feed left at period end: {s.feed.daysLeftAtEnd != null ? `${n1(s.feed.daysLeftAtEnd)} days` : "–"}. Egg stock: {s.feed.eggStockAtEnd.length ? s.feed.eggStockAtEnd.map((l) => `${l.section} eggs ${l.days != null ? `${n1(l.days)} days` : l.closing != null ? "not enough days to tell" : "not entered"}`).join(", ") : "–"}.</> : "Feed stock and egg stock are kept for the whole farm, not per flock."}</li>
           {s.eggs.hdMeanOfDaily != null && s.eggs.hdPooled != null && <li>Mean of the daily percentages would be {n1(s.eggs.hdMeanOfDaily)}%; the pooled figure above is the correct one.</li>}
         </ul>
       </details>

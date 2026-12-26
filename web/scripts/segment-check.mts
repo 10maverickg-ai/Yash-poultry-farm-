@@ -1,7 +1,7 @@
 // Segment engine on the exported live rows (V8 S0): tsx scripts/segment-check.mts <fixture-dir>
 import { loadInput } from "./fixtureInput.mts";
 import { isPlaceholderDate, moultOn } from "../lib/analytics/engine";
-import { buildCtx, dayTotals, alertsFor, flockCards, eggStockDays, feedDaysLeft, rampingUp, segmentOn, ledgerSegment, firstYoungDate, SEGMENTS, EGG_LIMITS, addDays, type Segment } from "../lib/analytics/engine";
+import { buildCtx, dayTotals, alertsFor, flockCards, ledgerStocks, feedDaysLeft, rampingUp, segmentOn, ledgerSegment, firstYoungDate, SEGMENTS, EGG_LIMITS, addDays, type Segment } from "../lib/analytics/engine";
 
 const dir = process.argv[2];
 const input = loadInput(dir);
@@ -105,9 +105,11 @@ ok("every alert carries a segment or is a flock with no segment", alertsFor(ctx,
 }
 
 // stock
-const es = { main: eggStockDays(ctx, D, "main"), young: eggStockDays(ctx, D, "young"), all: eggStockDays(ctx, D) };
-console.log("\nEgg stock days 26 Oct:", n(es.main?.days, 2), n(es.young?.days, 2), "whole", n(es.all?.days, 2), "| closing", es.main?.closing, es.young?.closing, es.all?.closing);
-ok("egg stock: main (big ledger) + young (small ledger) closing = whole farm", es.main!.closing + es.young!.closing === es.all!.closing);
+// V24 fix: each egg ledger is its own stock (closing ÷ the eggs added to that same ledger); the two are never added
+const ls = ledgerStocks(ctx, D);
+console.log("\nEgg stock days 26 Oct:", ls.map((l) => `${l.section} (${l.segment}) ${l.closing} ÷ ${n(l.perDay, 0)} = ${n(l.days, 2)}`).join("; "));
+ok("egg stock: the big ledger is shown with main, the small with young (26 Oct)", ls.find((l) => l.section === "big")?.segment === "main" && ls.filter((l) => l.section === "small").every((l) => l.segment === "young"));
+ok("egg stock: each ledger's days = its own closing ÷ the eggs added to it", ls.every((l) => l.days == null || Math.abs(l.days - l.closing! / l.perDay!) < 1e-9) && ledgerStocks(ctx, D, "main").every((l) => l.section === "big"));
 ok("feed days left is the main flocks' box", feedDaysLeft(ctx, D) != null);
 
 // moving a flock between segments re-evaluates from that date

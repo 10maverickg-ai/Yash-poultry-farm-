@@ -83,13 +83,13 @@ export async function BothAnalytics({ sp }: { sp: Sp }) {
     const more = { rates, today, flags: openFlags(flagsAll[i]) };
     if (view === "day") {
       const day = range.from;
-      if (!d.ctx.dates.includes(day)) return { farm: d.farm, ctx: d.ctx, extras, asOf: null, verdict: null, groups: [], needs: [], stock: null, main: null, all: null, allPrev: null, mainAge: null };
+      if (!d.ctx.dates.includes(day)) return { farm: d.farm, ctx: d.ctx, extras, asOf: null, verdict: null, groups: [], needs: [], stocks: [], main: null, all: null, allPrev: null, mainAge: null };
       const board = buildBoard(d.ctx, extras, d.cost, day, { ...more, missing: missingInputs(d.cost, rates, day) });
       const seven = sevenDays(d.ctx, d.cost, extras, day);
-      return { farm: d.farm, ctx: d.ctx, extras, asOf: day, verdict: board.verdict, groups: board.groups, needs: board.needs, stock: board.money.stock, ...seven, mainAge: mainAge(board) };
+      return { farm: d.farm, ctx: d.ctx, extras, asOf: day, verdict: board.verdict, groups: board.groups, needs: board.needs, stocks: board.money.stocks, ...seven, mainAge: mainAge(board) };
     }
     const pb = periodBoard(d.ctx, extras, d.cost, range, { ...more, missing: pb0Missing(d.cost, rates, d.ctx.dates, range) });
-    return { farm: d.farm, ctx: d.ctx, extras, asOf: pb.lastDate, verdict: pb.lastDate ? pb.verdict : null, groups: pb.groups, needs: pb.needs, stock: pb.money.stock, main: pb.groups.find((g) => g.segment === "main")?.now ?? null, all: pb.all, allPrev: pb.allPrev, mainAge: mainAge(pb.board) };
+    return { farm: d.farm, ctx: d.ctx, extras, asOf: pb.lastDate, verdict: pb.lastDate ? pb.verdict : null, groups: pb.groups, needs: pb.needs, stocks: pb.money.stocks, main: pb.groups.find((g) => g.segment === "main")?.now ?? null, all: pb.all, allPrev: pb.allPrev, mainAge: mainAge(pb.board) };
   });
   const first = firstLook(sides);
   const needs = combinedNeeds(sides);
