@@ -10,7 +10,10 @@ import { breedName, type Alert, type AlertKind, type CardStatus } from "@/lib/an
 import { chip } from "@/lib/analytics/chips";
 import { RANK_WORDS, type NeedItem } from "@/lib/analytics/needsYou";
 import { stockShort, type Meaning } from "@/lib/analytics/meaning";
-import type { Board, FlockRow, GroupVerdict, Trends } from "@/lib/analytics/board";
+import type { Board, FlockRow, Trends } from "@/lib/analytics/board";
+import type { VerdictGroup } from "@/lib/analytics/periodBoard";
+import { chooseFarm } from "@/app/farm-actions";
+import { FARMS } from "@/lib/farm";
 import type { DayEconomics } from "@/lib/costs/engine";
 import { BAG_KG } from "@/lib/costs/engine";
 import type { FarmCode } from "@/lib/farm";
@@ -19,17 +22,17 @@ import { Lead, MeaningLine, ToneChip, TrendChart } from "./parts";
 import { FlockEffLine, FlockFcrLine, FlockFeedLines, FlockHHLine } from "./FlockLines";
 
 // ---- Block 1 -----------------------------------------------------------------------------------------------------------------
-export function VerdictBlock({ verdict, groups, title }: { verdict: Board["verdict"]; groups: GroupVerdict[]; title: ReactNode }) {
+export function VerdictBlock({ verdict, groups, title, id = "bd-verdict-h" }: { verdict: Board["verdict"]; groups: VerdictGroup[]; title: ReactNode; id?: string }) {
   return (
-    <section className={`card bd-verdict bd-${verdict.tone}`} aria-labelledby="bd-verdict-h">
-      <h2 id="bd-verdict-h" className="bd-h">{title}</h2>
+    <section className={`card bd-verdict bd-${verdict.tone}`} aria-labelledby={id}>
+      <h2 id={id} className="bd-h">{title}</h2>
       <p className="bd-sentence"><ToneChip tone={verdict.tone} /> {verdict.text}</p>
       {groups.filter((g) => g.hasData).map((g) => <GroupLines key={g.segment} g={g} />)}
     </section>
   );
 }
 
-export function GroupLines({ g, heading = true }: { g: GroupVerdict; heading?: boolean }) {
+export function GroupLines({ g, heading = true }: { g: VerdictGroup; heading?: boolean }) {
   return (
     <div className="bd-group">
       {heading && <h3 className="bd-group-h">{g.name}</h3>}
@@ -93,7 +96,7 @@ function AlertFeedback({ a, returnTo, verdict, named }: { a: Alert; returnTo: st
 
 export const needAnchor = (n: Pick<NeedItem, "id">) => `need-${n.id.replace(/[^a-z0-9]+/gi, "-").slice(0, 60)}`;
 
-function NeedRow({ n, returnTo, verdicts, farm, readOnly }: { n: NeedItem; returnTo: string; verdicts?: Map<string, string>; farm?: FarmCode; readOnly?: boolean }) {
+function NeedRow({ n, returnTo, verdicts, farm, readOnly, openOn }: { n: NeedItem; returnTo: string; verdicts?: Map<string, string>; farm?: FarmCode; readOnly?: boolean; openOn?: { farm: FarmCode; back: string } }) {
   return (
     <li id={needAnchor(n)} className={`bd-need bd-${n.tone}`}>
       <div className="bd-need-head">
@@ -104,7 +107,15 @@ function NeedRow({ n, returnTo, verdicts, farm, readOnly }: { n: NeedItem; retur
       <p className="bd-need-title"><b>{n.title}</b></p>
       <p className="bd-need-text"><Lead text={n.text} /></p>
       {n.next && <p className="bd-next"><b>Next:</b> {n.next}</p>}
-      <p className="bd-need-link"><Link href={n.href}>{linkWord(n.href)} →</Link></p>
+      {openOn ? (
+        // "Both" is look-only: the button switches to the item's farm and opens that farm's board at this item
+        <form action={chooseFarm} className="bd-need-link">
+          <input type="hidden" name="back" value={openOn.back} />
+          <button type="submit" name="farm" value={openOn.farm} className="btn-secondary an-small">Open on {FARMS[openOn.farm].short} →</button>
+        </form>
+      ) : (
+        <p className="bd-need-link"><Link href={n.href}>{linkWord(n.href)} →</Link></p>
+      )}
       {(n.why || n.detail.length > 0) && (
         <details className="bd-why">
           <summary>Why? and the numbers behind it</summary>
@@ -124,7 +135,7 @@ function NeedRow({ n, returnTo, verdicts, farm, readOnly }: { n: NeedItem; retur
   );
 }
 
-export function NeedsBlock({ items, returnTo, verdicts, farmOf, readOnly, max = 5, when = "today", heading = "Needs you" }: { items: NeedItem[]; returnTo: string; verdicts?: Map<string, string>; farmOf?: (n: NeedItem) => FarmCode | undefined; readOnly?: boolean; max?: number; when?: string; heading?: string }) {
+export function NeedsBlock({ items, returnTo, verdicts, farmOf, openOn, readOnly, max = 5, when = "today", heading = "Needs you", lead }: { items: NeedItem[]; returnTo: string; verdicts?: Map<string, string>; farmOf?: (n: NeedItem) => FarmCode | undefined; openOn?: (n: NeedItem) => { farm: FarmCode; back: string } | undefined; readOnly?: boolean; max?: number; when?: string; heading?: ReactNode; lead?: ReactNode }) {
   const top = items.slice(0, max);
   const rest = items.slice(max);
   return (
@@ -134,15 +145,16 @@ export function NeedsBlock({ items, returnTo, verdicts, farmOf, readOnly, max = 
         <p className="bd-empty"><span aria-hidden="true">✔</span> Nothing needs you {when}.</p>
       ) : (
         <>
+          {lead}
           <p className="muted an-tiny" style={{ marginTop: 0 }}>Most important first: animals, then money, then eggs, then figures to check.</p>
           <ol className="bd-needs-list">
-            {top.map((n) => <NeedRow key={n.id + (farmOf?.(n) ?? "")} n={n} returnTo={returnTo} verdicts={verdicts} farm={farmOf?.(n)} readOnly={readOnly} />)}
+            {top.map((n) => <NeedRow key={n.id + (farmOf?.(n) ?? "")} n={n} returnTo={returnTo} verdicts={verdicts} farm={farmOf?.(n)} readOnly={readOnly} openOn={openOn?.(n)} />)}
           </ol>
           {rest.length > 0 && (
             <details className="bd-more">
               <summary>Show all ({items.length})</summary>
               <ol className="bd-needs-list" start={max + 1}>
-                {rest.map((n) => <NeedRow key={n.id + (farmOf?.(n) ?? "")} n={n} returnTo={returnTo} verdicts={verdicts} farm={farmOf?.(n)} readOnly={readOnly} />)}
+                {rest.map((n) => <NeedRow key={n.id + (farmOf?.(n) ?? "")} n={n} returnTo={returnTo} verdicts={verdicts} farm={farmOf?.(n)} readOnly={readOnly} openOn={openOn?.(n)} />)}
               </ol>
             </details>
           )}

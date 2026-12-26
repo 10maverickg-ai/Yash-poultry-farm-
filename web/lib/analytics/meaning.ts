@@ -105,14 +105,14 @@ export function productionMeaning(i: ProductionIn): Meaning {
 }
 
 /** A group of flocks (main / young): its own week on week, and which flocks are below our target. */
-export function groupEggsMeaning(i: { now: number | null; prev: number | null; wellBelow: string[]; below: string[]; ramping: number }): Meaning {
-  if (i.now == null) return mk("watch", "No eggs-per-100-birds figure in the last 7 days: not entered.", "Eggs or birds are not entered for these days.");
+export function groupEggsMeaning(i: { now: number | null; prev: number | null; wellBelow: string[]; below: string[]; ramping: number; /** a period: "the week before" (default "Last week" for the 7-day board) */ prevWord?: string }): Meaning {
+  if (i.now == null) return mk("watch", `No eggs-per-100-birds figure ${i.prevWord ? "in these days" : "in the last 7 days"}: not entered.`, "Eggs or birds are not entered for these days.");
   const t = trendOf(i.now, i.prev);
-  const tr = t == null ? "" : ` Last week ${n1(i.prev)}${t === "falling" ? ": falling." : t === "rising" ? ": going up." : ": about the same."}`;
+  const tr = t == null ? "" : ` ${i.prevWord ?? "Last week"} ${n1(i.prev)}${t === "falling" ? ": falling." : t === "rising" ? ": going up." : ": about the same."}`;
   const fl = (xs: string[]) => (xs.length === 1 ? `1 flock (${xs[0]})` : `${xs.length} flocks (${xs.join(", ")})`);
   const who = i.wellBelow.length ? ` ${fl(i.wellBelow)} well below our target.` : i.below.length ? ` ${fl(i.below)} a little below our target.` : "";
   const tone: Tone = i.wellBelow.length ? "act" : i.below.length || t === "falling" ? "watch" : "ok";
-  return mk(tone, `${n1(i.now)} eggs per 100 birds.${tr}${who}`, `Pooled over all the group's flocks: eggs ÷ birds × 100, last 7 days with figures.${i.ramping ? ` ${i.ramping} flock${i.ramping === 1 ? " is" : "s are"} still climbing to peak and not judged.` : ""}`);
+  return mk(tone, `${n1(i.now)} eggs per 100 birds.${tr}${who}`, `Pooled over all the group's flocks: eggs ÷ birds × 100, ${i.prevWord ? "over the days of the period with figures" : "last 7 days with figures"}.${i.ramping ? ` ${i.ramping} flock${i.ramping === 1 ? " is" : "s are"} still climbing to peak and not judged.` : ""}`);
 }
 
 // ---- deaths -----------------------------------------------------------------------------------------------------------------
@@ -123,7 +123,9 @@ export interface DeathsIn {
   deaths: number | null;
   /** the normal weekly rate per 1,000 birds, and where it comes from */
   normalPer1000: number | null;
-  normalFrom: "learned" | "owner" | "own4weeks" | "starting" | null;
+  normalFrom: "learned" | "owner" | "own4weeks" | "starting" | "prevPeriod" | null;
+  /** a period longer than the board's 7 days: the rate is a week's average over it ("a week on average over these 31 days") */
+  span?: string;
   seasonLabel?: string;
   /** the breeder's book weekly depletion per 1,000 (BV300 only) */
   bookPer1000: number | null;
@@ -138,23 +140,25 @@ export interface DeathsIn {
 }
 
 export function deathsMeaning(i: DeathsIn): Meaning {
-  if (i.per1000 == null) return mk("watch", "Deaths are not entered for enough days to judge this week.", "A weekly rate needs deaths and birds on at least 5 of the 7 days.", "Enter the missing days.");
+  if (i.per1000 == null) return mk("watch", `Deaths are not entered for enough days to judge ${i.span ? "these days" : "this week"}.`, "A weekly rate needs deaths and birds on at least 5 of the 7 days.", "Enter the missing days.");
   let status = i.status && i.status !== "none" ? i.status : null;
   if (!status && i.normalPer1000 != null && i.normalPer1000 > 0) {
     status = i.per1000 > i.normalPer1000 * REALISTIC_CONFIG.deathRedMultiple ? "red" : i.per1000 > i.normalPer1000 * REALISTIC_CONFIG.deathAmberMultiple ? "amber" : "green";
   }
   const lost = i.deaths != null ? ` (${n0(i.deaths)} bird${i.deaths === 1 ? "" : "s"}${i.birdCost != null && i.birdCost > 0 ? `, about ₹${n0(i.deaths * i.birdCost)} at ₹${n0(i.birdCost)} a bird` : ""})` : "";
-  const head = `${n1(i.per1000)} death${n1(i.per1000) === "1" ? "" : "s"} per 1,000 birds this week${lost}.`;
+  const head = `${n1(i.per1000)} death${n1(i.per1000) === "1" ? "" : "s"} per 1,000 birds ${i.span ?? "this week"}${lost}.`;
   const days = i.highDays?.length ? `: ${listDays(i.highDays)}` : "";
   const word = status === "red" ? "high" : status === "amber" ? "above normal" : "normal";
-  const normal = i.normalPer1000 != null
+  const normal = i.normalPer1000 != null && i.normalFrom === "prevPeriod"
+    ? ` The period before had ${n1(i.normalPer1000)} a week, so it is ${word}${status === "green" ? "" : days}.`
+    : i.normalPer1000 != null
     ? ` Normal here is ${n1(i.normalPer1000)} a week, so it is ${word}${status === "green" ? "" : days}.`
     : i.limits && status
       ? ` The starting limit is ${n1(i.limits.amber)} a week (high above ${n1(i.limits.red)}), so it is ${word}${status === "green" ? "" : days}.`
       : " No normal to compare yet.";
   const tone: Tone = status === "red" ? "act" : status === "amber" ? "watch" : "ok";
   const next = tone === "act" ? "Worth a vet look." : tone === "watch" ? "Look at the dead birds, water and feed today." : undefined;
-  const from = i.normalFrom === "learned" ? `Normal is this farm's own level for this age${i.seasonLabel ? ` in the ${i.seasonLabel} season` : ""}.` : i.normalFrom === "owner" ? "Normal is set by the owner." : i.normalFrom === "own4weeks" ? "Normal is the same birds' own 4 weeks before." : i.normalFrom === "starting" ? "Normal is not learned yet: the starting limits apply (confirm them with the vet)." : "";
+  const from = i.normalFrom === "learned" ? `Normal is this farm's own level for this age${i.seasonLabel ? ` in the ${i.seasonLabel} season` : ""}.` : i.normalFrom === "owner" ? "Normal is set by the owner." : i.normalFrom === "own4weeks" ? "Normal is the same birds' own 4 weeks before." : i.normalFrom === "prevPeriod" ? `Compared with the period of the same length just before (above ${REALISTIC_CONFIG.deathAmberMultiple} times it is above normal, above ${REALISTIC_CONFIG.deathRedMultiple} times high).` : i.normalFrom === "starting" ? "Normal is not learned yet: the starting limits apply (confirm them with the vet)." : "";
   const book = i.bookPer1000 != null ? ` The breeder's book says ${n1(i.bookPer1000)} per 1,000 a week (perfect conditions).` : "";
   const money = i.birdCost == null ? " No rupees shown: the cost of one bird is not entered." : "";
   return mk(tone, `${head}${normal}`, `${from}${book}${money}`.trim(), next);
@@ -238,12 +242,14 @@ export interface CostIn {
   unpricedEggs: number;
   /** the window, when it is more than one day ("Over the last 7 days, …") */
   days?: number;
+  /** or the period's own words ("In December", "From 12 Dec to 25 Dec") */
+  over?: string;
   /** eggs laid in the window: when far fewer were sold, the window's profit is low because eggs wait in stock */
   eggsLaid?: number;
 }
 
 export function costMeaning(i: CostIn): Meaning {
-  const over = i.days && i.days > 1 ? `Over the last ${i.days} days, e` : "E";
+  const over = i.over ? `${i.over}, e` : i.days && i.days > 1 ? `Over the last ${i.days} days, e` : "E";
   const inc = i.missing.length ? ` Not entered: ${i.missing.join(", ")}, so the real cost is higher.` : "";
   if (i.costPerEgg == null) return mk("watch", "The cost per egg cannot be worked out: costs are not entered.", `Cost per egg needs the feed and the monthly costs.${inc}`);
   if (i.eggsSold === 0 || i.revenuePerEgg == null) {

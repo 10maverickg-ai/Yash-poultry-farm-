@@ -1335,3 +1335,14 @@ a.md-big-link { display: flex; width: 100%; }
 .bd-cmp-table th[scope="row"] { text-align: left; font-weight: 600; }
 .bd-sides { display: grid; gap: 0.7rem; }
 @media (min-width: 700px) { .bd-sides { grid-template-columns: 1fr 1fr; align-items: start; } .bd-sides > .card { margin: 0; } }
+.bd-first { border-left: 6px solid var(--an-amber); }
+.bd-first.bd-ok { border-left-color: var(--an-green); }
+.bd-cmp-table td { white-space: nowrap; }
+.bd-cmp-table th[scope="row"] { overflow-wrap: anywhere; }
+.bd-cmp-table th, .bd-money-table th { text-transform: none; letter-spacing: normal; }
+.bd-cmp-table { table-layout: fixed; }
+.bd-cmp-table th[scope="row"], .bd-cmp-table thead th:first-child { white-space: normal; width: 52%; }
+.bd-cmp-table thead th { white-space: normal; }
+.bd-cmp-table .farm-tag { white-space: normal; margin-right: 0; }
+.bd-money-table th[scope="row"] { white-space: normal; }
+.bd-cmp-table th[scope="row"], .bd-money-table th[scope="row"] { color: var(--ink); font-size: 0.85rem; }
