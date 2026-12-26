@@ -199,6 +199,13 @@ export function stockMeaning(i: StockIn): Meaning {
   return mk(tone, `${head}${link}`, `Days of eggs = eggs in the ledger ÷ eggs laid a day (average of the last 7 days). The alert starts above ${limit} days. The rate is the day's egg rate, one rate for both farms.`, next);
 }
 
+/** The short stock line of the verdict (the full line, with the rate and the next step, is in Money and stock or Needs you). */
+export function stockShort(i: StockIn): Meaning {
+  const full = stockMeaning(i);
+  if (i.days == null) return mk(full.tone, `${i.what}: not entered for this day.`, full.why);
+  return mk(full.tone, `About ${n1(i.days)} days of eggs in stock. Normal is ${STOCK_NORMAL_DAYS.from} to ${STOCK_NORMAL_DAYS.to} days.`, full.why);
+}
+
 // ---- feed -------------------------------------------------------------------------------------------------------------------
 export interface FeedIn {
   /** grams of feed per bird a day (last 7 days with feed) */
@@ -229,17 +236,25 @@ export interface CostIn {
   eggsSold: number;
   missing: string[]; // cost inputs not entered
   unpricedEggs: number;
+  /** the window, when it is more than one day ("Over the last 7 days, …") */
+  days?: number;
+  /** eggs laid in the window: when far fewer were sold, the window's profit is low because eggs wait in stock */
+  eggsLaid?: number;
 }
 
 export function costMeaning(i: CostIn): Meaning {
+  const over = i.days && i.days > 1 ? `Over the last ${i.days} days, e` : "E";
   const inc = i.missing.length ? ` Not entered: ${i.missing.join(", ")}, so the real cost is higher.` : "";
   if (i.costPerEgg == null) return mk("watch", "The cost per egg cannot be worked out: costs are not entered.", `Cost per egg needs the feed and the monthly costs.${inc}`);
   if (i.eggsSold === 0 || i.revenuePerEgg == null) {
     return mk("ok", `No priced eggs sold, so there is no money per egg to compare. Each egg costs about ₹${n2(i.costPerEgg)} to produce (₹${n0(i.costPerEgg * EGGS_PER_TRAY)} a tray, estimate).`, `Cost per egg = all costs ÷ eggs laid.${i.unpricedEggs ? ` ${n0(i.unpricedEggs)} eggs sold have no rate yet.` : ""}${inc}`);
   }
   const gap = (i.revenuePerEgg - i.costPerEgg) * EGGS_PER_TRAY;
-  const head = `Each tray sold earned ₹${n0(i.revenuePerEgg * EGGS_PER_TRAY)} and cost about ₹${n0(i.costPerEgg * EGGS_PER_TRAY)} to produce: ${gap >= 0 ? `₹${n0(gap)} a tray left` : `₹${n0(-gap)} a tray lost`} (estimate).`;
-  return mk(gap < 0 ? "act" : "ok", head, `Revenue per egg = money from eggs sold ÷ eggs sold; cost per egg = all costs ÷ eggs laid. A tray is 30 eggs.${i.unpricedEggs ? ` ${n0(i.unpricedEggs)} eggs sold have no rate yet.` : ""}${inc}`, gap < 0 ? "Look at the costs and the sale price." : undefined);
+  const head = `${over}ach tray sold earned ₹${n0(i.revenuePerEgg * EGGS_PER_TRAY)} and cost about ₹${n0(i.costPerEgg * EGGS_PER_TRAY)} to produce: ${gap >= 0 ? `₹${n0(gap)} a tray left` : `₹${n0(-gap)} a tray lost`} (estimate).`;
+  const waiting = gap >= 0 && i.eggsLaid != null && i.eggsSold < i.eggsLaid * 0.9
+    ? ` Only ${n0(i.eggsSold)} of the ${n0(i.eggsLaid)} eggs laid were sold, so the money for the rest comes only when they are sold.`
+    : "";
+  return mk(gap < 0 ? "act" : "ok", head + waiting, `Revenue per egg = money from eggs sold ÷ eggs sold; cost per egg = all costs ÷ eggs laid. A tray is 30 eggs.${i.unpricedEggs ? ` ${n0(i.unpricedEggs)} eggs sold have no rate yet.` : ""}${inc}`, gap < 0 ? "Look at the costs and the sale price." : undefined);
 }
 
 // ---- the verdict ------------------------------------------------------------------------------------------------------------

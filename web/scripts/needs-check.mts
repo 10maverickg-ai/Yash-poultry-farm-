@@ -42,7 +42,7 @@ if (fx) {
     ok("now BAB-4 is ONE item in Needs you", mine.length === 1, mine.map((x) => x.id).join(", "));
     const it = mine[0];
     ok("it is the top rank: animals at risk, Act", it?.rank === 1 && it.tone === "act" && list[0].id === it.id, `${it?.rank} ${it?.tone} first=${list[0]?.id}`);
-    ok("it names the deaths (14 and 12) and the usual, and the egg fall", !!it && /14 and 12/.test(it.text) && /usual is about \d+ a day/.test(it.text) && /eggs fell \d+%/.test(it.text), it?.text);
+    ok("it names the deaths with their days (14 on 19 Dec and 12 on 20 Dec), the usual and the egg fall", !!it && /14 on 19 Dec and 12 on 20 Dec/.test(it.text) && /usual is about \d+ a day/.test(it.text) && /eggs fell \d+%/.test(it.text), it?.text);
     ok("the next step is 'worth a vet look' (no diagnosis)", !!it && /^Worth a vet look/.test(it.next ?? "") && !/disease|infection|virus/i.test(it.text + it.next), it?.next ?? "");
     const kinds = new Set(it?.alerts.map((a) => a.kind));
     ok("it carries both of the day's alerts (flock health AND production drop) for the feedback buttons", kinds.has("flock_health") && kinds.has("production_drop"), [...kinds].join(","));

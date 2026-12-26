@@ -26,7 +26,7 @@ import {
 } from "./engine";
 import { slipItems } from "./realistic";
 import { forecastAlerts } from "./heat";
-import { deathsMeaning, productionMeaning, stockMeaning, costMeaning, type Meaning, type StockIn, type Tone } from "./meaning";
+import { deathsMeaning, productionMeaning, stockMeaning, costMeaning, type Meaning, type StockIn, type Tone, type CostIn } from "./meaning";
 import { n0, n1, dmy } from "../format";
 
 export type NeedRank = 1 | 2 | 3 | 4;
@@ -67,7 +67,7 @@ export interface NeedsExtra {
   /** per group: the stock meaning input (with the rate and the days without a sale), built by the board */
   stock?: Partial<Record<Segment, StockIn>>;
   /** the day's money: a loss per tray is money at risk */
-  money?: { revenuePerEgg: number | null; costPerEgg: number | null; eggsSold: number; missing: string[]; unpricedEggs: number } | null;
+  money?: CostIn | null;
   /** open items on the Review flags screen (egg entries and sales with an assumed price are named one by one) */
   flags?: { count: number; named: { date: string; text: string }[] } | null;
   /** missing inputs (no photo, no rate, costs not entered), as on Today */
@@ -95,6 +95,13 @@ const ALERT_WORD: Record<AlertKind, string> = {
 };
 
 const toneRank = (t: Tone) => (t === "act" ? 0 : t === "watch" ? 1 : 2);
+
+/** The flock-health sentence with the day of each high count ("14 on 19 Dec and 12 on 20 Dec"); "worth a vet look" is the next step. */
+export function healthText(h: NonNullable<ReturnType<typeof flockHealth>>): string {
+  const days = h.deathDays.map((d) => `${n0(d.deaths)} on ${dmy(d.date).slice(0, 6)}`);
+  const list = days.length <= 2 ? days.join(" and ") : `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}`;
+  return `Deaths were above its usual ${h.deathDays.length} days running (${list}; usual is about ${n0(h.usualPerDay)} a day), and eggs fell ${n0(h.fallPct)}% in a week (${n1(h.hdPrev)} to ${n1(h.hdNow)} eggs per 100 birds).`;
+}
 
 /** Days of the last 7 on which a flock lost more birds than its usual: the flock-health rule's own day test and usual. */
 export function highDeathDays(ctx: Ctx, flockId: string, asOf: string): { date: string; deaths: number }[] {
@@ -178,6 +185,8 @@ export function needsYou(ctx: Ctx, asOf: string, extra: NeedsExtra = {}): NeedIt
     const c = a.flockId ? byId.get(a.flockId) : undefined;
     const who = a.flockLabel ?? segWho(a.segment);
     let m: Meaning | null = null;
+    const hl = a.kind === "flock_health" && a.flockId ? flockHealth(ctx, a.flockId, a.date) : null;
+    if (hl) m = { tone: "act", text: healthText(hl), why: `Deaths above the usual ${HEALTH_RULE.days} days running AND eggs down more than ${HEALTH_RULE.eggFallPct}% in a week. Usual is ${hl.usualFrom}.` };
     if (c && (a.kind === "high_mortality")) m = flockDeathMeaning(ctx, c, asOf);
     if (c && a.kind === "production_drop") m = flockEggsMeaning(ctx, c, asOf);
     const st = a.kind === "egg_buildup" ? extra.stock?.[a.segment ?? "main"] : undefined;
@@ -222,7 +231,7 @@ export function needsYou(ctx: Ctx, asOf: string, extra: NeedsExtra = {}): NeedIt
   // ---- 2. each flock: still sick (shown while it lasts), deaths judged against our usual, our realistic target
   for (const c of cards) {
     const h = flockHealth(ctx, c.flockId, asOf);
-    if (h) add({ rank: 1, tone: "act", cause: "health", flockId: c.flockId, segment: c.segment, who: c.label, title: `${c.label} may be sick`, text: h.text.replace(/ — call the vet\.$/, "."), why: `Deaths above the usual ${HEALTH_RULE.days} days running AND eggs down more than ${HEALTH_RULE.eggFallPct}% in a week. Usual is ${h.usualFrom}.`, next: "Worth a vet look today. Walk the shed: dead birds, drinkers and water, feed, shed temperature.", href: href(c.flockId, ""), from: "flock card" });
+    if (h) add({ rank: 1, tone: "act", cause: "health", flockId: c.flockId, segment: c.segment, who: c.label, title: `${c.label} may be sick`, text: healthText(h), why: `Deaths above the usual ${HEALTH_RULE.days} days running AND eggs down more than ${HEALTH_RULE.eggFallPct}% in a week. Usual is ${h.usualFrom}.`, next: "Worth a vet look today. Walk the shed: dead birds, drinkers and water, feed, shed temperature.", href: href(c.flockId, ""), from: "flock card" });
     const dm = flockDeathMeaning(ctx, c, asOf);
     if (dm && dm.tone !== "ok") add({ rank: 1, tone: dm.tone, cause: "deaths", flockId: c.flockId, segment: c.segment, who: c.label, title: `${c.label}: deaths ${dm.tone === "act" ? "are high" : "are above normal"}`, text: dm.text.replace(dm.next ? ` ${dm.next}` : "", ""), why: dm.why, next: dm.next ?? null, href: href(c.flockId, ""), from: "flock card" });
     if (c.status === "red" || c.status === "amber") {
