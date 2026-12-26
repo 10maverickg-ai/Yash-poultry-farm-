@@ -81,7 +81,7 @@ export function FeedCells({ f, daysLeft, onDay = false }: { f: FeedPair; daysLef
   );
 }
 
-export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHref?: string }) {
+export function SegmentPanelView({ p, detailHref, proof = false }: { p: SegmentPanel; detailHref?: string; /** V24: the group figures under Details: without the numbers the verdict and Needs you already show */ proof?: boolean }) {
   const t = p.today;
   return (
     <section className={`card seg-panel seg-${p.segment}`} aria-label={panelName(p)}>
@@ -94,12 +94,12 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
         <p className="muted">No rows for this group on this day.</p>
       ) : (
         <div className="an-grid seg-grid">
-          <Cell title="Eggs per 100 birds (HD %), last 7 days" value={p.hd7 != null ? n1(p.hd7) : "–"} sub={trend(p.hd7, p.hdPrev7) ?? (t.hd != null ? `today ${n1(t.hd)}` : undefined)} />
+          {!proof && <Cell title="Eggs per 100 birds (HD %), last 7 days" value={p.hd7 != null ? n1(p.hd7) : "–"} sub={trend(p.hd7, p.hdPrev7) ?? (t.hd != null ? `today ${n1(t.hd)}` : undefined)} />}
           <Cell title="Eggs laid today" value={n0(t.eggs)} sub={p.eggsAvg7 != null ? `usual: ${n0(p.eggsAvg7)} a day` : undefined} />
           <Cell title="Birds" value={n0(t.birds)} sub={`${t.flocks} flock${t.flocks === 1 ? "" : "s"}`} />
-          <Cell title="Deaths today" value={n0(t.mort)} sub={p.deathsPerDay7 != null ? `last 7 days: ${n1(p.deathsPerDay7)} a day on average · ${p.mortPct7 != null ? p.mortPct7.toFixed(2) : "–"}% of birds` : undefined} />
+          <Cell title="Deaths today" value={n0(t.mort)} sub={proof ? (p.deathsPerDay7 != null ? `last 7 days: ${n1(p.deathsPerDay7)} a day on average` : undefined) : p.deathsPerDay7 != null ? `last 7 days: ${n1(p.deathsPerDay7)} a day on average · ${p.mortPct7 != null ? p.mortPct7.toFixed(2) : "–"}% of birds` : undefined} />
           <FeedCells f={p.feed.pair} daysLeft={p.feed.daysLeft} />
-          <Cell title={p.wholeFarmLedgers ? "Eggs in stock (big + small ledgers)" : p.segment === "main" ? "Big eggs in stock" : "Small eggs in stock"} value={p.stock ? `${n1(p.stock.days)} days` : "–"} sub={p.stock ? `${n0(p.stock.closing)} eggs` : "no ledger row"} />
+          {!proof && p.eggLedgers.map((l) => <Cell key={l.section} title={l.section === "big" ? "Big eggs in stock" : "Small eggs in stock"} value={l.days != null ? `${n1(l.days)} days` : "–"} sub={!l.entered || l.closing == null ? "no ledger row" : l.days == null ? `${n0(l.closing)} eggs · not enough days to tell` : `${n0(l.closing)} eggs`} />)}
           <EggsPerKgCell e={p.eff} />
           <HenHousedCell p={p} />
           <FcrCell f={p.fcr} />
@@ -127,7 +127,7 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
         {p.revenue.unpricedEggsWeek > 0 ? ` ${n0(p.revenue.unpricedEggsWeek)} eggs unpriced.` : ""}
       </p>
       )}
-      <div style={{ marginTop: "0.5rem" }}>
+      {!proof && <div style={{ marginTop: "0.5rem" }}>
         <b>Alerts: {p.alerts.length}</b>
         {p.alerts.length > 0 && (
           <ul className="an-list">
@@ -135,7 +135,7 @@ export function SegmentPanelView({ p, detailHref }: { p: SegmentPanel; detailHre
           </ul>
         )}
         {p.alerts.length > 3 && detailHref && <p className="muted an-tiny"><Link href={detailHref}>{p.alerts.length - 3} more →</Link></p>}
-      </div>
+      </div>}
     </section>
   );
 }

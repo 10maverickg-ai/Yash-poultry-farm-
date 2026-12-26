@@ -30,6 +30,9 @@
 //     scrolls (overflow auto / scroll) is not a cut;
 //   - OUT OF ITS BOX: text that runs out of its button, chip or table cell by more than 2 px.
 // OVERLAP=0 turns these three off (the older checks still run).
+//
+// V24: a fold inside a closed fold (the Analytics "Why?" inside a closed flock row or the closed Details) is not shown, its title
+// included; before, its title was measured as if it were on screen.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright is loaded at run time, untyped here */
 import { createRequire } from "node:module";
 import { BOTH, BOTH_INFO, FARM_CODES, FARM_COOKIE, FARMS, parseFarmChoice, type FarmChoice } from "../lib/farm.ts";
@@ -43,6 +46,8 @@ const switchWords = (c: FarmChoice) => (c === "ALL" ? BOTH_INFO.short : FARMS[c]
 const TEXT = (process.env.TEXT ?? "100").split(",").map(Number);
 // PAGES=/analytics/targets,/sales checks only those pages again (the extra menu checks are skipped then)
 const ONLY = process.env.PAGES ? process.env.PAGES.split(",").map((x) => x.trim()) : null;
+// OPEN=1 (V24) opens every fold (<details>) on the page before checking it
+const OPEN = process.env.OPEN === "1";
 
 let pw: any;
 try { pw = require("playwright"); } catch { console.log("SKIP  Playwright is not installed here: the layout check did not run"); process.exit(0); }
@@ -52,7 +57,7 @@ let bad = 0;
 const ok = (name: string, cond: boolean, detail = "") => { if (!cond) bad++; console.log(`${cond ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`); };
 
 // every page of the app; pages that need an id take the first one linked from their list page
-const STATIC = ["/", "/today", "/analytics", "/analytics?view=week", "/analytics?view=month", "/analytics?view=year", "/analytics?view=custom", "/analytics/compare", "/analytics/reference", "/analytics/targets",
+const STATIC = ["/", "/today", "/analytics", "/analytics?view=week", "/analytics?view=month", "/analytics?view=year", "/analytics?view=custom", "/analytics/help", "/analytics/compare", "/analytics/reference", "/analytics/targets",
   "/admin/reader-benchmark", "/changes", "/chick-batches", "/day", "/day/enter", "/egg-stock", "/export", "/export/backup", "/feed-bag-stock", "/feed-formulas", "/feed-stock", "/flagged", "/flocks", "/flocks/batches",
   "/flocks/moulting", "/flocks/new", "/flocks/renumber", "/formulation", "/import", "/knowledge", "/medicines", "/medicines/booster", "/medicines/older", "/medicines/chicks", "/medicines/flocks", "/medicines/import", "/medicines/list", "/production",
   "/purchases", "/records", "/sales", "/sales/rates", "/sales/reprice", "/settings", "/settings/whatsapp", "/sheds", "/upload", "/upload/single"];
@@ -61,7 +66,9 @@ const DYNAMIC: [string, RegExp][] = [["/flocks", /^\/flocks\/[0-9a-f-]{36}$/], [
 // in-page code as plain JavaScript text (the TypeScript runner adds helpers that do not exist inside the page)
 const MEASURE = `(() => {
   const W = document.documentElement.clientWidth;
-  const closed = (e) => { const d = e.closest("details:not([open])"); return !!d && !e.closest("summary"); }; // inside a folded section: laid out, never shown
+  // inside a folded section: laid out, never shown. V24: a fold inside a closed fold (a "Why?" inside a closed flock row) is hidden
+  // too, its title included: only the title of a fold whose every closed parent shows it (it is in their own title) is seen
+  const closed = (e) => { for (let d = e.closest("details:not([open])"); d; d = d.parentElement && d.parentElement.closest("details:not([open])")) { const t = d.querySelector(":scope > summary"); if (!t || !t.contains(e)) return true; } return false; };
   const vis = (e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0 && !closed(e); };
   const contained = (e) => { for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) { if (getComputedStyle(a).overflowX !== "visible") { const r = a.getBoundingClientRect(); return r.right <= W + 0.5; } } return false; };
   const out = [];
@@ -99,7 +106,7 @@ const MEASURE = `(() => {
 // V23: text on text, cut text, text out of its button / chip / cell (in-page code as plain JavaScript text)
 const OVERLAP = `(() => {
   const TOL = 2;
-  const closed = (e) => { const d = e.closest("details:not([open])"); return !!d && !e.closest("details:not([open]) > summary"); };
+  const closed = (e) => { for (let d = e.closest("details:not([open])"); d; d = d.parentElement && d.parentElement.closest("details:not([open])")) { const t = d.querySelector(":scope > summary"); if (!t || !t.contains(e)) return true; } return false; };
   const srOnly = (e) => { for (let a = e; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.position === "absolute" && (s.clip === "rect(0px, 0px, 0px, 0px)" || s.clipPath === "inset(50%)")) return true; } return false; };
   const hiddenEl = (e) => { for (let a = e; a && a !== document.documentElement; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === "none" || s.visibility === "hidden" || s.opacity === "0") return true; } return false; };
   const opaque = (s) => s.backgroundColor && s.backgroundColor !== "transparent" && !/rgba\\([^)]*,\\s*0\\)$/.test(s.backgroundColor);
@@ -256,6 +263,8 @@ for (const w of WIDTHS) {
     const open = async (path: string) => {
       const r = await p.goto(BASE + path, { waitUntil: "networkidle", timeout: 60000 });
       if (text !== 100) { await p.addStyleTag({ content: `html { font-size: ${(16 * text) / 100}px !important }` }); await p.waitForTimeout(150); }
+      // V24: OPEN=1 opens every fold first (each "Why?", each flock row, Details), so what is inside is checked too
+      if (OPEN) { await p.evaluate(`document.querySelectorAll("details").forEach((d) => { d.open = true; })`); await p.waitForTimeout(150); }
       return r?.status() ?? 0;
     };
     const list = ONLY ? [...ONLY] : [...STATIC];

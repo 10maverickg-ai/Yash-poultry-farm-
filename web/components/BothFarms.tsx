@@ -77,7 +77,16 @@ export function BothFarmsTable({ caption, figures, total, notes }: { caption: st
 }
 
 /** The explanation at the top of every "Both" screen. */
-export function BothIntro({ day, latest }: { day: string | null; latest: { farm: FarmCode; date: string | null }[] }) {
+export function BothIntro({ day, latest, short }: { day: string | null; latest: { farm: FarmCode; date: string | null }[]; /** V24 Analytics: one line, the rest is on "How to read this page" */ short?: boolean }) {
+  if (short)
+    return (
+      <p className="muted an-sub">
+        Read-only: to enter or change anything, {CHOOSE_FARM_FIRST.charAt(0).toLowerCase() + CHOOSE_FARM_FIRST.slice(1)} at the top.{" "}
+        {latest.map((l) => (
+          <span key={l.farm}>{FARMS[l.farm].short}: {l.date ? `figures up to ${dmy(l.date)}` : "no figures yet"}. </span>
+        ))}
+      </p>
+    );
   return (
     <p className="muted an-sub">
       Both farms, side by side, with the total. Read-only: to enter or change anything, {CHOOSE_FARM_FIRST.charAt(0).toLowerCase() + CHOOSE_FARM_FIRST.slice(1)} at the top.

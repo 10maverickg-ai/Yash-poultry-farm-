@@ -25,7 +25,7 @@ import {
   breedName,
   dayTotals,
   diffDays,
-  eggStockDays,
+  ledgerStocks,
   feedDaysLeft,
   ledgerSegment,
   moultOn,
@@ -35,6 +35,7 @@ import {
   segmentOn,
   stdFor,
   type AlertKind,
+  type LedgerStock,
   type CardStatus,
   type Ctx,
   type RefReason,
@@ -296,7 +297,8 @@ export interface PeriodSummary {
     fcrWhy: string | null; // why fcrEstimated is empty
     fcrLeftOut: string | null; // flock-days with feed but no egg weight, left out of the FCR
     daysLeftAtEnd: number | null;
-    eggStockDaysAtEnd: number | null;
+    /** V24 fix: each egg ledger at the period's last day, its own days (closing ÷ eggs added to it); empty below farm level */
+    eggStockAtEnd: LedgerStock[];
   };
   money: {
     eggsSold: number;
@@ -630,7 +632,7 @@ export function summarizeRange(ctx: Ctx, cost: CostInput, extras: PeriodExtras, 
         return { fcrEstimated: f.fcr, feedPerEggG: f.feedPerEggG, standardFcr: f.standardFcr, fcrGap: f.gap, fcrLabel: fcrLabel(f), fcrWhy: f.why, fcrLeftOut: f.leftOut };
       })(),
       daysLeftAtEnd: lastDate && seg !== "young" && farmLevel ? (feedDaysLeft(ctx, lastDate)?.days ?? null) : null,
-      eggStockDaysAtEnd: lastDate && farmLevel ? (eggStockDays(ctx, lastDate, seg)?.days ?? null) : null,
+      eggStockAtEnd: lastDate && farmLevel ? ledgerStocks(ctx, lastDate, seg) : [],
     },
     money,
     flocks,

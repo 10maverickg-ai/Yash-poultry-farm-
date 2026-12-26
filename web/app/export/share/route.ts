@@ -10,6 +10,9 @@ import { buildBook, buildCsv, buildCsvZip, XLSX_TYPE } from "@/lib/export/build"
 import type { Param } from "@/lib/analytics/rangeParams";
 import { CHOOSE_FARM_FIRST } from "@/lib/farm";
 import { getFarm } from "@/lib/farmRequest";
+import { listRates } from "@/lib/rates/store";
+import { loadFlagReview } from "@/lib/flagReview";
+import { openFlags } from "@/lib/analytics/board";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +27,19 @@ export async function GET(req: NextRequest) {
   const sp: Record<string, Param> = { view: q.get("view") ?? undefined, from: q.get("from") ?? undefined, to: q.get("to") ?? undefined, f: q.getAll("f"), inc: q.get("inc") ?? undefined };
   for (const k of COMPARE_KEYS) sp[k] = q.get(k) ?? undefined;
   const format = q.get("format") === "csv" ? "csv" : "xlsx";
-  const [input, cost, extras] = await Promise.all([loadEngineInput(farm), loadCostInput(farm), loadPeriodExtras(farm)]);
+  const [input, cost, extras, rateRows, flagReview] = await Promise.all([
+    loadEngineInput(farm),
+    loadCostInput(farm),
+    loadPeriodExtras(farm),
+    listRates(400),
+    loadFlagReview(farm).catch(() => ({ days: [], otherOpen: { unresolved: 0, ledgerIssues: 0 } })),
+  ]);
   const { ctx } = buildFarmCtx(input);
   const choice = readShareChoice(ctx, sp, todayIST());
   const why = cannotShare(choice.inc, { farmLevel: choice.flockIds.length === 0, compare: choice.view === "compare" });
   if (why) return new Response(why, { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } });
-  const file = buildShare(ctx, cost, extras, choice, new Date());
+  // V24: the file opens with the same answer as the screen (verdict, Needs you, money and stock)
+  const file = buildShare(ctx, cost, extras, choice, new Date(), { rates: rateRows.map((r) => ({ date: r.date, rate: r.bafta })), today: todayIST(), flags: openFlags(flagReview) });
   const head = (type: string, name: string) => ({ "Content-Type": type, "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" });
   if (format === "csv") {
     if (file.sheets.length === 1) return new Response(buildCsv(file.sheets[0], file.meta), { headers: head("text/csv; charset=utf-8", `${file.stem}.csv`) });
