@@ -155,7 +155,10 @@ export function flockEggsMeaning(ctx: Ctx, c: FlockCard, asOf: string): Meaning 
 export function needsYou(ctx: Ctx, asOf: string, extra: NeedsExtra = {}): NeedItem[] {
   const items = new Map<string, NeedItem>();
   const order: string[] = [];
-  const add = (x: Omit<NeedItem, "id" | "alerts" | "from" | "detail"> & { alerts?: Alert[]; from: string; detail?: string[] }) => {
+  // the engine's alert words write a day as 2026-12-25; the owner reads "25 Dec 2026" (words only, the alert is unchanged)
+  const days = (t: string) => t.replace(/\b(20\d\d-\d\d-\d\d)\b/g, (d) => dmy(d));
+  const add = (x0: Omit<NeedItem, "id" | "alerts" | "from" | "detail"> & { alerts?: Alert[]; from: string; detail?: string[] }) => {
+    const x = { ...x0, text: days(x0.text), detail: x0.detail?.map(days) };
     const who = x.flockId ?? x.segment ?? "farm";
     const id = `${who}|${x.cause}`;
     const cur = items.get(id);

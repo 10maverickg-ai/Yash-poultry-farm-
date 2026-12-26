@@ -8,7 +8,7 @@ import type { CostInput } from "../costs/engine";
 import { firstReason, RANK_WORDS, type NeedItem } from "./needsYou";
 import type { Board, RatePoint } from "./board";
 import type { VerdictGroup } from "./periodBoard";
-import { worstTone, type Tone } from "./meaning";
+import type { Tone } from "./meaning";
 import { FARMS, type FarmCode } from "../farm";
 import { n0, n1, n2 } from "../format";
 
@@ -187,4 +187,3 @@ export function bothTrends(sides: readonly Side[], rates: readonly RatePoint[], 
   };
 }
 
-export const sidesTone = (sides: readonly Side[]) => worstTone(sides.map((s) => s.verdict?.tone ?? "ok"));

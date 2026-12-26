@@ -55,6 +55,13 @@ export default function AnalyticsHelp() {
         <h2 className="bd-h">Missing figures</h2>
         <p>A figure that was not entered says <b>not entered</b>. It is never shown as 0, and never guessed. A flag means a person should look at that figure: it may be read wrong or assumed. <Link href="/flagged">Review flags →</Link></p>
       </section>
+      <section className="card">
+        <h2 className="bd-h">Both farms</h2>
+        <p>Both farms is read-only. To enter or change anything, choose one farm at the top.</p>
+        <p>It starts with which farm to look at first, and why. Then one list of what needs you on both farms, each item with its farm&apos;s name.</p>
+        <p>The two farms are compared per bird or per egg, so a big farm and a small farm compare fairly. When a comparison is not fair (very different ages, a figure not recorded), a note under the table says so.</p>
+        <p>Birds or chicks moved from one farm to the other are a move, not a loss: they leave one farm&apos;s count and join the other&apos;s. <Link href="/changes">What changed →</Link></p>
+      </section>
     </>
   );
 }

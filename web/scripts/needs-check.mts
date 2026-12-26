@@ -9,6 +9,8 @@ import { attachHeat } from "../lib/analytics/heat.ts";
 import { buildToday } from "../lib/analytics/today.ts";
 import { needsYou, needsCount, firstReason } from "../lib/analytics/needsYou.ts";
 import { loadInput, loadCostFixture } from "./fixtureInput.mts";
+import { buildBoard, missingInputs } from "../lib/analytics/board.ts";
+import { buildShare, readShareChoice } from "../lib/export/analytics.ts";
 
 let failed = 0;
 const ok = (n: string, c: boolean, x = "") => { if (!c) failed++; console.log(`${c ? "PASS" : "FAIL"}  ${n}${c ? "" : "  " + x}`); };
@@ -57,7 +59,24 @@ if (fx) {
     ok("counts: total and animals at risk", c.total === list.length && c.animals >= 1);
     // the slip items, if any, are in the list once (they used to be a separate "what can go wrong" line)
     for (const s of slipItems(ctx)) ok(`slip ${s.id} is in the list once`, list.filter((x) => x.flockId === s.id).length === 1);
+  
+  // V24 share / export: the file opens with the same answer as the screen, in the same order
+  if (bab4 && ctx.dates.includes(D)) {
+    const cost = loadCostFixture(fx);
+    const extras = { sales: [], deductions: [], birdSales: [] };
+    const board = buildBoard(ctx, extras, cost, D, { rates: [], today: D, flags: null, missing: missingInputs(cost, [], D) }); // as the screen builds it
+    const file = buildShare(ctx, cost, extras, readShareChoice(ctx, { view: "board", from: addDays(D, -6), to: D }, D), new Date("2026-12-20T08:00:00Z"), { rates: [], today: D });
+    const ans = file.sheets[0];
+    ok("share: the first sheet is the Answer", ans?.name === "Answer", file.sheets.map((x) => x.name).join(", "));
+    const rows = ans?.rows ?? [];
+    ok("share: the first row is the screen's verdict", rows[0]?.text === board.verdict.text, String(rows[0]?.text));
+    const needRows = rows.filter((r) => String(r.block).startsWith("2 Needs you"));
+    ok("share: Needs you in the screen's order, each once", needRows.length === board.needs.length && needRows.every((r, k) => String(r.text).startsWith(board.needs[k].title)), needRows.map((r) => r.text).join(" | ").slice(0, 200));
+    ok("share: BAB-4 is one row, with its dated deaths", needRows.filter((r) => String(r.about).includes("BAB-4")).length === 1 && needRows.some((r) => /14 on 19 Dec and 12 on 20 Dec/.test(String(r.text))));
+    ok("share: a next step is in its own column, not also in the sentence", rows.every((r) => !r.next || !String(r.text).endsWith(String(r.next))));
+    ok("share: money and stock come last", String(rows[rows.length - 1]?.block).startsWith("3 Money"));
   }
+}
 } else {
   console.log("SKIP  no fixture directory given: the BAB-4 case is not checked (made-up farms below still run)");
 }

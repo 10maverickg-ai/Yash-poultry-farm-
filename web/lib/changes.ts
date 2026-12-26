@@ -8,6 +8,19 @@ export interface Change {
 
 export const CHANGES: Change[] = [
   {
+    date: "2026-12-26",
+    title: "Analytics tells you the answer first",
+    points: [
+      "Analytics now starts with the answer: one word (✔ OK, ⚠ Watch or ✖ Act) and one sentence, for example “Eggs are normal. Egg stock is piling up. 6 things need you today.” Under it, for the main and the young flocks: eggs per 100 birds, deaths per 1,000 birds and days of egg stock, each with one line in plain words. Tap “Why?” to see what it is compared with.",
+      "Then “Needs you”: one list, most important first (animals, then money, then eggs, then figures to check). Each thing is there once, with its number, the reason, the next step and a link. 5 are shown; “Show all” shows the rest. “This was real / noise” and “Reviewed” are still there.",
+      "Then money and stock: egg revenue, cost and profit (estimate) for the day and the last 7 days, money per tray sold against cost per tray, and the egg stock in eggs, trays and days with the egg rate of the last 7 days.",
+      "Then the flocks, worst first, one short row each (tap a row for feed, eggs per kg, FCR and more), four small charts of the last 14 days, and Details (closed) with the month table and the rest. “How to read this page” explains the words and the order.",
+      "Week, Month, Year and Dates start the same way. Both farms shows each farm's answer side by side, which farm to look at first and why, one list of what needs you on both farms, the two farms per bird, and four charts with both farms.",
+      "Share / Download: the file starts with the same answer, in the same order.",
+      "No number was changed. A few numbers that were shown twice are now shown once.",
+    ],
+  },
+  {
     date: "2026-12-04",
     title: "Meds made simple, phone screens tidied, egg prices fill in by themselves",
     points: [

@@ -1,6 +1,7 @@
 // V24: small shared pieces of the Analytics board: the tone chip (icon + word, never colour alone), a sentence with its
 // first number in bold, and a 14-day line chart with one or two lines and the board day marked (inline SVG, no library).
 import { TONE_WORD, type Tone } from "@/lib/analytics/meaning";
+import { n0 } from "@/lib/format";
 
 export function ToneChip({ tone, small }: { tone: Tone; small?: boolean }) {
   const t = TONE_WORD[tone];
@@ -62,9 +63,13 @@ const compact = (v: number) => (Math.abs(v) >= 100000 ? `${+(v / 100000).toFixed
  * A missing value is a gap, never a 0. The y axis is labelled with its unit; the x axis with day numbers.
  */
 export function TrendChart({ title, unit, dates, lines, mark, zero, fmt, meaning }: { title: string; unit: string; dates: string[]; lines: TrendLine[]; mark?: number; zero?: boolean; fmt?: (v: number) => string; meaning: string }) {
-  const f = fmt ?? compact;
   const n = dates.length;
   const all = lines.flatMap((l) => l.values).filter((v): v is number => v != null);
+  // big numbers: the axis counts in lakh or in thousands and the caption says so ("2" not "2L": no short forms to decode)
+  const top = all.length ? Math.max(...all.map(Math.abs)) : 0;
+  const scale = fmt ? null : top >= 100000 ? { by: 100000, word: "in lakh" } : top >= 1000 ? { by: 1000, word: "in thousands" } : null;
+  const f = fmt ?? (scale ? (v: number) => String(+(v / scale.by).toFixed(1)) : compact);
+  const full = fmt ?? ((v: number) => (scale ? n0(v) : compact(v))); // the words read aloud: the whole number
   if (n === 0 || all.length === 0) {
     return (
       <figure className="pc-fig bd-trend">
@@ -78,7 +83,8 @@ export function TrendChart({ title, unit, dates, lines, mark, zero, fmt, meaning
   const lo = zero ? 0 : Math.max(0, lo0 - (hi0 - lo0 || Math.abs(hi0) * 0.05 || 1) * 0.25);
   const hi = zero ? niceMax(hi0) : hi0 + (hi0 - lo0 || Math.abs(hi0) * 0.05 || 1) * 0.25;
   const span = hi - lo || 1;
-  const R = 34; // room for the end labels
+  // room for the end labels: a name ("Young") on a two-line chart, else the last value
+  const R = Math.max(34, 10 + 7 * Math.max(...lines.map((l) => (lines.length > 1 ? l.short.length : 0))));
   const iw = W - L - R;
   const ih = H - T - B;
   const x = (i: number) => L + (n === 1 ? iw / 2 : (i / (n - 1)) * iw);
@@ -99,10 +105,10 @@ export function TrendChart({ title, unit, dates, lines, mark, zero, fmt, meaning
   const ends = lines.map((l) => { for (let i = l.values.length - 1; i >= 0; i--) if (l.values[i] != null) return i; return -1; });
   const endY = lines.map((l, k) => (ends[k] >= 0 ? y(l.values[ends[k]]!) : 0));
   if (lines.length === 2 && ends[0] >= 0 && ends[1] >= 0 && Math.abs(endY[0] - endY[1]) < 12) { if (endY[0] <= endY[1]) { endY[0] -= 6; endY[1] += 6; } else { endY[0] += 6; endY[1] -= 6; } }
-  const summary = `${title} (${unit}). ${lines.map((l) => `${l.name}: ${l.values.map((v, i) => (v == null ? `${day(dates[i])} not entered` : `${day(dates[i])} ${f(v)}`)).join(", ")}`).join(". ")}. ${meaning}`;
+  const summary = `${title} (${unit}). ${lines.map((l) => `${l.name}: ${l.values.map((v, i) => (v == null ? `${day(dates[i])} not entered` : `${day(dates[i])} ${full(v)}`)).join(", ")}`).join(". ")}. ${meaning}`;
   return (
     <figure className="pc-fig bd-trend">
-      <figcaption className="pc-cap">{title} <span className="muted">({unit})</span></figcaption>
+      <figcaption className="pc-cap">{title} <span className="muted">({unit}{scale ? `, ${scale.word}` : ""})</span></figcaption>
       {lines.length > 1 && (
         <div className="cmp-legend" aria-hidden="true">
           {lines.map((l, k) => (

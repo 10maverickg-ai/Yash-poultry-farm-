@@ -44,7 +44,7 @@ export async function BothAnalytics({ sp }: { sp: Sp }) {
     return (
       <>
         <h1>Analytics: both farms</h1>
-        <BothIntro day={null} latest={latest} />
+        <BothIntro day={null} latest={latest} short />
         <p className="card muted">Neither farm has figures yet.</p>
       </>
     );
@@ -108,7 +108,7 @@ export async function BothAnalytics({ sp }: { sp: Sp }) {
   return (
     <>
       <h1>Analytics: both farms</h1>
-      <BothIntro day={null} latest={latest} />
+      <BothIntro day={null} latest={latest} short />
       <nav className="pv-switch" aria-label="Analytics view">
         {VIEWS.map((v) => (
           <a key={v.key} href={v.key === "day" ? `/analytics?date=${anchor}` : v.key === "custom" ? "/analytics?view=custom" : `/analytics?view=${v.key}&p=${anchor}`} className={view === v.key ? "on" : ""} aria-current={view === v.key ? "page" : undefined}>
