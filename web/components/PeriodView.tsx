@@ -1,7 +1,7 @@
 import { housedDayWords } from "@/lib/analytics/henHoused";
 import { buildFarmCtx } from "@/lib/analytics/ctx";
 import Link from "next/link";
-import { watchList, lastDayOfData, SEGMENTS, segmentName, type AlertKind, type Ctx, type Segment } from "@/lib/analytics/engine";
+import { lastDayOfData, SEGMENTS, segmentName, type AlertKind, type Ctx, type Segment } from "@/lib/analytics/engine";
 import {
   compare,
   lastYearRange,
@@ -35,6 +35,10 @@ import { CostRows, notEnteredExtras } from "@/components/CostRows";
 import { partialMonthWords } from "@/lib/costs/costWords";
 import { todayIST } from "@/lib/weather/openMeteo";
 import { shareQuery } from "@/lib/export/shareOptions";
+import { periodBoard } from "@/lib/analytics/periodBoard";
+import { missingInputs, type RatePoint } from "@/lib/analytics/board";
+import type { NeedsExtra } from "@/lib/analytics/needsYou";
+import { PeriodTop } from "@/components/board/Period";
 
 const pretty = (d: string) => dmy(d);
 const KIND_LABEL: Record<AlertKind, string> = {
@@ -57,6 +61,14 @@ const VIEWS: { key: "day" | RangeKind; label: string }[] = [
   { key: "year", label: "Year" },
   { key: "custom", label: "Custom" },
 ];
+
+/** V24: what the answer blocks at the top need besides the engine input (loaded once by the page). */
+export interface BoardMore {
+  rates: RatePoint[];
+  today: string;
+  flags?: NeedsExtra["flags"];
+  verdicts?: Map<string, string>;
+}
 
 export function ViewSwitch({ view, anchor, compareHref = "/analytics/compare" }: { view: string; anchor: string; compareHref?: string }) {
   return (
@@ -302,26 +314,6 @@ function Alerts({ s }: { s: PeriodSummary }) {
         <ul className="an-list">{kinds.sort((a, b) => b[1] - a[1]).map(([k, n]) => <li key={k}><b>{KIND_LABEL[k]}</b>: {n}</li>)}</ul>
       )}
       <p className="muted an-foot"><Link href={`/analytics?date=${s.lastDate ?? ""}`}>Open the Day view for the details →</Link></p>
-    </section>
-  );
-}
-
-function Next({ ctx, s }: { ctx: Ctx; s: PeriodSummary }) {
-  const items: string[] = [];
-  const only = s.flockFilter ? new Set(s.flockFilter) : null;
-  if (s.lastDate) {
-    // chosen flocks: only what is about those flocks (farm-wide items belong to "All flocks")
-    for (const w of watchList(ctx, s.lastDate, s.segment)) if (!only || (w.flockId && only.has(w.flockId))) items.push(w.text);
-  }
-  if (s.feed.daysLeftAtEnd != null && s.feed.daysLeftAtEnd < 1.5) items.push(`Feed stock at the end of the period was only ${n1(s.feed.daysLeftAtEnd)} days.`);
-  if (s.feed.eggStockDaysAtEnd != null && s.feed.eggStockDaysAtEnd > 4) items.push(`Egg stock at the end of the period was ${n1(s.feed.eggStockDaysAtEnd)} days of production.`);
-  if (s.money.revenuePerEgg != null && s.money.costPerEgg != null && s.money.revenuePerEgg < s.money.costPerEgg) items.push(`Revenue per egg ₹${n2(s.money.revenuePerEgg)} is below cost per egg ₹${n2(s.money.costPerEgg)}${s.money.costComplete ? "" : " (cost so far — it can only be higher)"}.`);
-  for (const f of s.flocks) if (f.status === "red") items.push(`${f.label} is well below its ${f.breed} standard: ${f.statusNote}`);
-  const uniq = [...new Set(items)];
-  return (
-    <section className="card" aria-label="What can go wrong next">
-      <h2 style={{ marginTop: 0 }}>What can go wrong next</h2>
-      {uniq.length === 0 ? <p className="muted" style={{ margin: 0 }}>Nothing is trending badly, and no stock is running short.</p> : <ul className="an-list">{uniq.map((t, i) => <li key={i}>{t}</li>)}</ul>}
     </section>
   );
 }
@@ -610,8 +602,8 @@ function SegmentBlock({ ctx, input, kind, range, prevR, seg, title, sum, prev, S
           <h3>Compared with {prevLabel}</h3>
           <PartialNote now={sum} prev={prev} prevR={prevR} />
           <CompareTable changes={ch} vsLabel={custom ? "Before" : prev.daysWithData > 0 ? prevR.label : `Previous ${kind}`} lastYear={null} />
-          <Alerts s={sum} />
-          <Next ctx={ctx} s={sum} />
+          {/* V24: the alerts and "what can go wrong next" are in Needs you at the top, once; the alert counts are under Details */}
+          {seg ? null : <Alerts s={sum} />}
         </>
       )}
     </section>
@@ -632,12 +624,15 @@ export function PeriodView({
   extras,
   kind,
   p,
+  more,
 }: {
   input: EngineInput;
   cost: CostInput;
   extras: PeriodExtras;
   kind: PeriodKind;
   p: string | undefined;
+  /** V24: the egg rates, open flags and alert feedback for the answer blocks at the top */
+  more?: BoardMore;
 }) {
   const { ctx } = buildFarmCtx(input);
   const latestDay = lastDayOfData(ctx);
@@ -680,15 +675,17 @@ export function PeriodView({
       <ViewSwitch view={kind} anchor={s.lastDate ?? range.from} />
       <Picker range={range} kind={kind} options={opts} latest={latest} first={first} />
       <h2 style={{ margin: "0 0 0.4rem" }}>{heading}</h2>
-      {s.daysWithData > 0 && <ShareMenu query={shareQuery({ view: kind, from: range.from, to: range.to < today ? range.to : today })} what={`This ${kind}, ${range.label}, all flocks: everything on this screen.`} />}
+      {s.daysWithData > 0 && <ShareMenu query={shareQuery({ view: kind, from: range.from, to: range.to < today ? range.to : today })} what={`This ${kind}, ${range.label}, all flocks: everything on this screen, in the same order.`} />}
       {s.daysWithData === 0 ? (
         <p className="card muted">No data in this {kind}. Pick another from the list.</p>
       ) : (
         <>
+          {more && <PeriodTop pb={periodBoard(ctx, extras, cost, range, { rates: more.rates, today: more.today, flags: more.flags, missing: s.lastDate ? missingInputs(cost, more.rates, s.lastDate) : [], verdicts: more.verdicts })} current={current} returnTo={`/analytics?view=${kind}&p=${range.from}`} verdicts={more.verdicts} />}
           {SEGMENTS.map((g) => (
             <SegmentBlock key={g} ctx={ctx} input={input} kind={kind} range={range} prevR={prevR} seg={g} sum={segSums[g]} prev={segPrev[g]} Sg={Sg} months={segMonths[g]} />
           ))}
-          <section aria-label="Whole farm">
+          <details className="card bd-details" id="details">
+            <summary><span className="bd-h">Details</span> <span className="muted an-tiny">whole farm, money line by line, sales, alert counts</span></summary>
             <h2 className="seg-h">Whole farm</h2>
             <p className="muted an-sub" style={{ marginTop: 0 }}>The sum of the groups above — it mixes mature and young birds, so its HD % is not a measure of either. {s.dataNote}.</p>
             <Headline s={s} c={changes} />
@@ -698,8 +695,7 @@ export function PeriodView({
             {kind !== "year" && <SalesSplit s={s} />}
             <Money s={s} month={kind === "month" ? range.from.slice(0, 7) : undefined} />
             <Alerts s={s} />
-            <Next ctx={ctx} s={s} />
-          </section>
+          </details>
           <p className="muted an-foot">
             Download this {kind} to Excel:{" "}
             {(["main", "young", "all"] as const).map((g, i) => (
@@ -758,7 +754,7 @@ function RangePicker({ ctx, range, flockIds, today }: { ctx: Ctx; range: PeriodR
   );
 }
 
-export function RangeView({ input, cost, extras, sp, today }: { input: EngineInput; cost: CostInput; extras: PeriodExtras; sp: { from?: Param; to?: Param; f?: Param }; today: string }) {
+export function RangeView({ input, cost, extras, sp, today, more }: { input: EngineInput; cost: CostInput; extras: PeriodExtras; sp: { from?: Param; to?: Param; f?: Param }; today: string; more?: BoardMore }) {
   const { ctx } = buildFarmCtx(input);
   const choice = readRange(ctx, sp, today);
   const { range, flockIds, flockLabels } = choice;
@@ -790,10 +786,12 @@ export function RangeView({ input, cost, extras, sp, today }: { input: EngineInp
         </>
       ) : (
         <>
+          {more && <PeriodTop pb={periodBoard(ctx, extras, cost, range, { rates: more.rates, today: more.today, flags: more.flags, missing: s.lastDate ? missingInputs(cost, more.rates, s.lastDate) : [], verdicts: more.verdicts })} returnTo={`/analytics?view=custom&from=${range.from}&to=${range.to}`} verdicts={more.verdicts} />}
           {SEGMENTS.map((g) => (
             <SegmentBlock key={g} ctx={ctx} input={input} kind="custom" range={range} prevR={prevR} seg={g} sum={S(range, g)} prev={S(prevR, g)} Sg={S} months={[]} />
           ))}
-          <section aria-label="Whole farm">
+          <details className="card bd-details" id="details">
+            <summary><span className="bd-h">Details</span> <span className="muted an-tiny">whole farm, money line by line, sales, alert counts</span></summary>
             <h2 className="seg-h">Whole farm</h2>
             <p className="muted an-sub" style={{ marginTop: 0 }}>The sum of the groups above — it mixes mature and young birds, so its HD % is not a measure of either. {s.dataNote}.</p>
             <Headline s={s} c={changes} />
@@ -803,8 +801,7 @@ export function RangeView({ input, cost, extras, sp, today }: { input: EngineInp
             <SalesSplit s={s} />
             <Money s={s} />
             <Alerts s={s} />
-            <Next ctx={ctx} s={s} />
-          </section>
+          </details>
         </>
       )}
       {s.daysWithData > 0 && <RangeDownloads from={range.from} to={range.to} flockLabels={flockLabels} />}

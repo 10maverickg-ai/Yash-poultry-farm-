@@ -47,7 +47,9 @@ export function periodBoard(ctx: Ctx, extras: PeriodExtras, cost: CostInput, ran
   const allPrev0 = summarizePeriod(ctx, cost, extras, before, "all");
   const allPrev = allPrev0.daysWithData > 0 ? allPrev0 : null;
   const lastDate = all.lastDate;
-  const board = lastDate ? buildBoard(ctx, extras, cost, lastDate, more) : null;
+  // the open flags are today's list, so they belong only to a period that reaches the latest day
+  const reachesLatest = !!lastDate && ctx.dates.length > 0 && lastDate === lastDayOfData(ctx);
+  const board = lastDate ? buildBoard(ctx, extras, cost, lastDate, reachesLatest ? more : { ...more, flags: null }) : null;
   const prevWord = periodWords(range).replace(/^the/, "The");
   const span = range.kind === "week" && all.daysWithData === 7 ? "this week" : `a week on average over these ${all.daysWithData} days`;
 

@@ -133,7 +133,7 @@ export async function BothAnalytics({ sp }: { sp: Sp }) {
       {notes.map((n, i) => <p key={i} className="muted an-tiny">{n}</p>)}
 
       {/* 1. each farm's answer, and which to look at first */}
-      <SidesBlock sides={sides} first={first} when={when} />
+      <SidesBlock sides={sides} first={first} when={when} span={view === "day" ? undefined : range.kind === "custom" ? "these days" : range.from <= today && range.to >= today ? `this ${range.kind} so far` : `in ${range.label}`} />
       {/* 2. one list for both farms */}
       <NeedsBlock
         items={needs}

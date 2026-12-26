@@ -11,7 +11,7 @@ import { ToneChip, TrendChart } from "./parts";
 import { VerdictBlock } from "./Blocks";
 import { stockShort } from "@/lib/analytics/meaning";
 
-export function SidesBlock({ sides, first, when }: { sides: Side[]; first: { farm: FarmCode | null; text: string }; when: (s: Side) => string }) {
+export function SidesBlock({ sides, first, when, span }: { sides: Side[]; first: { farm: FarmCode | null; text: string }; when: (s: Side) => string; span?: string }) {
   return (
     <>
       <section className={`card bd-first ${first.farm ? "bd-watch" : "bd-ok"}`} aria-label="Which farm first">
@@ -22,7 +22,7 @@ export function SidesBlock({ sides, first, when }: { sides: Side[]; first: { far
       </section>
       <div className="bd-sides">
         {sides.map((s) => s.verdict ? (
-          <VerdictBlock key={s.farm} id={`bd-verdict-${s.farm}`} verdict={s.verdict} groups={s.groups} title={<><FarmTag farm={s.farm} /> {when(s)}</>} />
+          <VerdictBlock key={s.farm} id={`bd-verdict-${s.farm}`} verdict={s.verdict} groups={s.groups} span={span} title={<><FarmTag farm={s.farm} /> {when(s)}</>} />
         ) : (
           <section key={s.farm} className="card"><h2 className="bd-h"><FarmTag farm={s.farm} /></h2><p className="muted">No figures for these days: not entered.</p></section>
         ))}

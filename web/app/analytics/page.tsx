@@ -56,6 +56,10 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
     loadFlagReview(farm).catch(() => ({ days: [], otherOpen: { unresolved: 0, ledgerIssues: 0 } })), // a slow read never stops the board
   ]);
   const { ctx } = buildFarmCtx(engineInput);
+  const rates = rateRows.map((r) => ({ date: r.date, rate: r.bafta }));
+  const verdicts = new Map<string, string>(feedbackRows.rows.map((r) => [r.alert_key, r.verdict]));
+  const flags = openFlags(flagReview);
+  const boardMore = { rates, today: todayIST(), flags, verdicts };
   after(() => refreshWeatherQuietly()); // after the page is sent: the page never waits for the weather service
   const view = sp.view === "week" || sp.view === "month" || sp.view === "year" ? sp.view : "day";
 
@@ -64,7 +68,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
       <>
         <h1>Analytics <FarmTag farm={farm} /></h1>
         <DataStamp latest={lastDayOfData(ctx)} today={new Date().toISOString().slice(0, 10)} />
-        <RangeView input={engineInput} cost={costInput} extras={extras} sp={sp} today={todayIST()} />
+        <RangeView input={engineInput} cost={costInput} extras={extras} sp={sp} today={todayIST()} more={boardMore} />
       </>
     );
   }
@@ -74,7 +78,7 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
       <>
         <h1>Analytics <FarmTag farm={farm} /></h1>
         <DataStamp latest={lastDayOfData(ctx)} today={new Date().toISOString().slice(0, 10)} />
-        <PeriodView input={engineInput} cost={costInput} extras={extras} kind={view} p={sp.p} />
+        <PeriodView input={engineInput} cost={costInput} extras={extras} kind={view} p={sp.p} more={boardMore} />
       </>
     );
   }
@@ -93,9 +97,6 @@ async function FarmAnalytics({ farm, sp }: { farm: FarmCode; sp: AnalyticsParams
   const month = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : asOf.slice(0, 7);
   const months = [...new Set(ctx.dates.map((d) => d.slice(0, 7)))];
   const returnTo = `/analytics?date=${asOf}&month=${month}`;
-  const verdicts = new Map<string, string>(feedbackRows.rows.map((r) => [r.alert_key, r.verdict]));
-  const rates = rateRows.map((r) => ({ date: r.date, rate: r.bafta }));
-  const flags = openFlags(flagReview);
   const missing = missingInputs(costInput, rates, asOf);
 
   const board = buildBoard(ctx, extras, costInput, asOf, { rates, today: todayIST(), flags, missing, verdicts });

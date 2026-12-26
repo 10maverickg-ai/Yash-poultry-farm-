@@ -22,23 +22,23 @@ import { Lead, MeaningLine, ToneChip, TrendChart } from "./parts";
 import { FlockEffLine, FlockFcrLine, FlockFeedLines, FlockHHLine } from "./FlockLines";
 
 // ---- Block 1 -----------------------------------------------------------------------------------------------------------------
-export function VerdictBlock({ verdict, groups, title, id = "bd-verdict-h" }: { verdict: Board["verdict"]; groups: VerdictGroup[]; title: ReactNode; id?: string }) {
+export function VerdictBlock({ verdict, groups, title, id = "bd-verdict-h", span = "last 7 days" }: { verdict: Board["verdict"]; groups: VerdictGroup[]; title: ReactNode; id?: string; /** the window of the numbers, in the labels ("last 7 days", "this month") */ span?: string }) {
   return (
     <section className={`card bd-verdict bd-${verdict.tone}`} aria-labelledby={id}>
       <h2 id={id} className="bd-h">{title}</h2>
       <p className="bd-sentence"><ToneChip tone={verdict.tone} /> {verdict.text}</p>
-      {groups.filter((g) => g.hasData).map((g) => <GroupLines key={g.segment} g={g} />)}
+      {groups.filter((g) => g.hasData).map((g) => <GroupLines key={g.segment} g={g} span={span} />)}
     </section>
   );
 }
 
-export function GroupLines({ g, heading = true }: { g: VerdictGroup; heading?: boolean }) {
+export function GroupLines({ g, heading = true, span = "last 7 days" }: { g: VerdictGroup; heading?: boolean; span?: string }) {
   return (
     <div className="bd-group">
       {heading && <h3 className="bd-group-h">{g.name}</h3>}
-      <MeaningLine label="Eggs per 100 birds, last 7 days" m={g.eggs.meaning} />
-      <MeaningLine label="Deaths per 1,000 birds, last 7 days" m={g.deaths.meaning} />
-      {g.stock && <MeaningLine label="Egg stock" m={stockShort(g.stock.facts)} />}
+      <MeaningLine label={`Eggs per 100 birds, ${span}`} m={g.eggs.meaning} />
+      <MeaningLine label={`Deaths per 1,000 birds, ${span}`} m={g.deaths.meaning} />
+      {g.stock && <MeaningLine label={span === "last 7 days" ? "Egg stock" : "Egg stock at the end"} m={stockShort(g.stock.facts)} />}
     </div>
   );
 }
